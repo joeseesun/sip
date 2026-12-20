@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SubscriptionManagement 的离线账户、播客与频道检索。
- * [OUTPUT]: 验证面板高度、分类、平台、空状态、增量结果、失败重试、键盘目标与视口滚动。
+ * [OUTPUT]: 验证四种语言、手动刷新、面板高度、分类、平台、空状态、增量结果、失败重试、键盘目标与视口滚动。
  * [POS]: Cmd+K 的跨来源回归。用测试时钟控制各来源的返回顺序。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -8,8 +8,8 @@ import { expect, open, test } from "nsh/test";
 
 const input = "id:command-input";
 const podcast = "id:cmd-card-media-feeds.megaphone.fm/latentspace";
-async function openSearch() {
-  const app = await open("./SubscriptionManagement.tsx", { platform: "macos", locale: "zh-CN", clock: {} });
+async function openSearch(locale = "zh-CN") {
+  const app = await open("./SubscriptionManagement.tsx", { platform: "macos", locale, clock: {} });
   await app.setViewport(980, 640);
   await app.waitFor("id:sidebar-cmd-btn");
   await app.press("id:sidebar-cmd-btn");
@@ -142,3 +142,35 @@ test("命令面板与单条结果贴合内容，长列表在窄窗内滚动", as
   expect(height() > short && height() <= 552).toBe(true);
   expect(app.layout("id:command-surface")?.clipped).toBe(false);
 });
+
+test("同词手动刷新保留卡片，连续点击不会重复发送", async () => {
+  using app = await openSearch();
+  await app.type(input, "fresh");
+  await app.waitFor("text:Latent Space Notes");
+  await app.wait(100);
+  await app.press("id:command-submit-btn");
+  await app.press("id:command-submit-btn");
+  expect(app.shows("text:Latent Space Notes")).toBe(true);
+  await app.waitFor("text:更新后的独立博客 2");
+  expect(app.shows("text:更新后的独立博客 3")).toBe(false);
+  expect(app.value(input)).toBe("fresh");
+});
+
+for (const [locale, local, retry] of [
+  ["zh-CN", "站内已有", "重试"], ["zh-TW", "我的資料庫", "重試"],
+  ["en", "Library", "Retry"], ["ja", "ライブラリ", "再試行"],
+]) {
+  test("窄窗中搜索分类、失败和重试跟随界面语言 · " + locale, async () => {
+    using app = await openSearch(locale);
+    await app.type(input, "timeout");
+    await app.waitFor("id:cmd-retry-sources");
+    await app.wait(120);
+    expect(app.accessibility("id:cmd-scope-local")?.label?.startsWith(local)).toBe(true);
+    expect(app.shows("text:" + retry)).toBe(true);
+    for (const id of ["cmd-scope-rss", "cmd-scope-books", "cmd-source-error", "cmd-retry-sources", "command-submit-btn"]) {
+      expect(app.layout("id:" + id)?.clipped).toBe(false);
+    }
+    await app.press("id:cmd-retry-sources");
+    await app.waitFor("text:Latent Space Notes");
+  });
+}

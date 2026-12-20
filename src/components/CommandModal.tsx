@@ -1,11 +1,12 @@
 /**
- * [INPUT]: commandSearch 分开调度本地和在线结果。depends on nsh primitives (computed, effect, keymap, Scroll, signal, Text, View), Dialog/Input from "nsh/base", sipApi, appStore, bookStore, hackerBooks, discoverSearch, commandCatalog, CommandSearchCanvas, PreviewDrawer, SipArt (SipSpinner), Icons, format utilities, tokens
- * [OUTPUT]: CommandModal 按内容限定面板高度。dismissCommandStep 依次退出预览和搜索。
+ * [INPUT]: i18n 提供搜索提示。commandSearch 分开调度本地和在线结果。depends on nsh primitives (computed, effect, keymap, Scroll, signal, Text, View), Dialog/Input from "nsh/base", sipApi, appStore, bookStore, hackerBooks, discoverSearch, commandCatalog, CommandSearchCanvas, PreviewDrawer, SipArt (SipSpinner), Icons, format utilities, tokens
+ * [OUTPUT]: CommandModal 区分自动查询和手动刷新。按内容限定面板高度。dismissCommandStep 依次退出预览和搜索。
  * [POS]: 全局命令与搜索入口。优先读取本地库，异步补齐各平台结果，按键值跟随选择。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { cleanup, computed, effect, keymap, Scroll, signal, Text, View, type ViewRef } from "nsh";
 import { Dialog, Input } from "nsh/base";
+import { t } from "../utils/i18n";
 import { sipApi } from "../api/client";
 import {
   commandOpen,
@@ -233,16 +234,17 @@ export function CommandModal() {
     return matches;
   });
 
-  function runUnifiedSearch(rawQ: string) {
+  function runUnifiedSearch(rawQ: string, manual = false) {
     const q = rawQ.trim();
     clearTimer();
     if (!q || q.startsWith(">") || looksLikeLink(q)) {
       clearSearchResults();
       return;
     }
+    const refresh = manual && !searchPending();
     searchPending.set(false);
     localCatalogQuery.set(q);
-    search.searchAll(q, sipSettings().showSocial !== false);
+    search.searchAll(q, sipSettings().showSocial !== false, refresh);
   }
 
   effect(() => {
@@ -354,7 +356,7 @@ export function CommandModal() {
       navList[idx]!.run();
       return;
     }
-    runUnifiedSearch(query());
+    runUnifiedSearch(query(), true);
   }
 
   function handleOpenLocalHit(h: BrainSearchHit) {
@@ -401,7 +403,7 @@ export function CommandModal() {
         closeModal();
         return;
       }
-      notify(`订阅「${opts.label}」失败：${String(e)}`, "error");
+      notify(t("command.sourceSubscribeError", { name: opts.label, error: String(e) }), "error");
     } finally {
       subscribingKey.set(null);
     }
@@ -457,7 +459,7 @@ export function CommandModal() {
         closeModal();
         return;
       }
-      notify(`订阅失败：${String(e)}`, "error");
+      notify(t("command.subscribeError", { error: String(e) }), "error");
     } finally {
       linkSubscribing.set(false);
     }
@@ -510,7 +512,7 @@ export function CommandModal() {
                   testID="command-input"
                   value={query()}
                   autoFocus
-                  placeholder="搜内容、粘贴链接，或 > 搜命令"
+                  placeholder={t("command.hint")}
                   onChange={(e) => query.set(e.value)}
                   onSubmit={handleSubmit}
                   class="flex-1 text-[14px] text-foreground"
@@ -521,20 +523,18 @@ export function CommandModal() {
                 <If when={isWideSearchMode() && !isLinkMode()}>
                   <View
                     testID="command-submit-btn"
-                    accessibilityLabel="执行搜索"
-                    onPress={() => {
-                      runUnifiedSearch(query());
-                    }}
+                    accessibilityLabel={t("command.runSearch")}
+                    onPress={() => runUnifiedSearch(query(), true)}
                     role="button"
                     style={{ cursor: "pointer" }}
                     class="rounded-lg bg-primary px-3 py-1 hover:opacity-90 active:opacity-80"
                   >
-                    <Text class="text-[12px] font-medium text-primary-foreground">搜索</Text>
+                    <Text class="text-[12px] font-medium text-primary-foreground">{t("command.search")}</Text>
                   </View>
                 </If>
                 <View
                   testID="command-clear-btn"
-                  accessibilityLabel={query().trim() !== "" ? "清空搜索词" : "关闭命令面板"}
+                  accessibilityLabel={query().trim() !== "" ? t("common.clearSearch") : t("command.close")}
                   onPress={() => {
                     if (query().trim() !== "") {
                       query.set("");
@@ -558,14 +558,14 @@ export function CommandModal() {
                     <View class="p-2.5 gap-0.5 shrink-0" onLayout={e => commandHeight.set(Math.ceil(e.bounds.size.height))}>
                     <If when={isCommandOnlyMode()}>
                       <Text class="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted-foreground">
-                        命令面板
+                        {t("command.panel")}
                       </Text>
                     </If>
                     <If
                       when={visibleCommands().length > 0}
                       else={
                         <View class="py-10 items-center">
-                          <Text class="text-[13px] text-muted-foreground">没有匹配的命令</Text>
+                          <Text class="text-[13px] text-muted-foreground">{t("command.noCommands")}</Text>
                         </View>
                       }
                     >
@@ -669,7 +669,7 @@ export function CommandModal() {
                   onSubscribeSource={(opts) => void handleSubscribeSource(opts)}
                   onOpenSubscribedChannel={handleOpenSubscribedChannel}
                   onLoadMore={(scope, pf) => {
-                    void search.loadMore(scope, pf).catch(() => notify("加载更多结果失败，请重试", "error"));
+                    void search.loadMore(scope, pf).catch(() => notify(t("command.loadError"), "error"));
                   }}
                   onOpenBookDiscover={(bq) => {
                     closeModal();
@@ -693,18 +693,18 @@ export function CommandModal() {
                   <Ico icon={CommandIcon} size={11} class="text-muted-foreground" />
                   <Text class="text-[11px] text-muted-foreground">
                     {isWideSearchMode()
-                      ? "↑↓ 选择 · ↵ 打开 · > 搜命令"
-                      : "↑↓ 选择 · ↵ 执行 · 输入关键词即搜"}
+                      ? t("command.navigate")
+                      : t("command.run")}
                   </Text>
                 </View>
-                <Text class="text-[11px] text-muted-foreground">ESC 关闭</Text>
+                <Text class="text-[11px] text-muted-foreground">{t("command.escape")}</Text>
               </View>
         </View>
         <If when={previewTarget()}>
-          {(t) => (
+          {(target) => (
             <PreviewDrawer
-              target={t}
-              backLabel="返回搜索结果"
+              target={target}
+              backLabel={t("command.back")}
               embedded
               onBack={() => previewTarget.set(null)}
               onOpenContent={closeModal}

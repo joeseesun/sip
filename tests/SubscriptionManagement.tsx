@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SipShell、sipApi 与全类型订阅（乔木精选/RSS/动态/音视频/本地文件夹）合成数据。
- * [OUTPUT]: 模拟快播客、慢视频和一次性频道故障。模拟移组失败、首次 RSS 退订失败和断网搜索。覆盖全局搜索慢响应与同词并发。为 SubscriptionManagement.test.tsx 提供离线隔离窗口，含多平台社交订阅与批量移组/标已读/退订/撤销模拟接口。
+ * [OUTPUT]: 模拟手动刷新、快播客、慢视频和频道故障。模拟移组失败、首次 RSS 退订失败和断网搜索。覆盖全局搜索慢响应与同词并发。为 SubscriptionManagement.test.tsx 提供离线隔离窗口，含多平台社交订阅与批量移组/标已读/退订/撤销模拟接口。
  * [POS]: 回归测试专用宿主入口，不读写本机数据库。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -171,20 +171,23 @@ sipApi.refreshSocial = async () => ({ added: 0, count: 0, personalFeeds: persona
 sipApi.hackerbooksFetch = async () => ({ data: [] });
 let searchAttempts = 0;
 let slowSearchInFlight = false;
+let refreshAttempts = 0;
 sipApi.queryDiscovery = async (_col, q) => {
   if (q === "timeout" && ++searchAttempts === 1) throw new Error("模拟断网");
   const duplicate = q === "slow" && slowSearchInFlight;
+  const refresh = q === "fresh" && ++refreshAttempts > 1;
+  if (refresh) await new Promise<void>(resolve => setTimeout(resolve, 240));
   if (q === "slow") {
     slowSearchInFlight = true;
     await new Promise<void>((resolve) => setTimeout(resolve, 400));
     slowSearchInFlight = false;
   }
   return {
-  items: ["latent", "timeout", "slow"].includes(q?.toLowerCase() ?? "")
+  items: ["latent", "timeout", "slow", "fresh"].includes(q?.toLowerCase() ?? "")
     ? [
         {
           id: "blog-latent",
-          name: duplicate ? "重复请求" : "Latent Space Notes",
+          name: duplicate ? "重复请求" : refresh ? "更新后的独立博客 " + refreshAttempts : "Latent Space Notes",
           subtitle: "独立博客",
           description: "AI Engineering Notes",
           collection: "blogs",

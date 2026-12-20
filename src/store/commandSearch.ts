@@ -1,21 +1,22 @@
 /**
- * [INPUT]: sipApi 提供本地库、目录、博主、播客和视频频道查询。
- * [OUTPUT]: createCommandSearch 按来源返回进度与结果。只重试失败的来源。
+ * [INPUT]: i18n 提供来源名称。sipApi 提供本地库、目录、博主、播客和视频频道查询。
+ * [OUTPUT]: createCommandSearch 按来源返回进度与结果。显式刷新去重。部分失败时只补查失败来源。
  * [POS]: 每个 CommandModal 持有一份会话。新词和关闭操作使所有旧请求失效。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { computed, signal } from "nsh";
+import { t } from "../utils/i18n";
 import { sipApi } from "../api/client";
 import type { BrainSearchHit, DiscoveryItem, MediaSearchResult, SocialSearchPerson } from "../types";
 import { normDiscoverUrl, type CommandSearchScope } from "../utils/discoverSearch";
 
 const labels = {
-  local: "站内已有",
-  rss: "RSS 与精选",
-  social: "博主账号",
-  podcast: "播客",
-  bilibili: "哔哩哔哩",
-  youtube: "YouTube",
+  local: () => t("command.local"),
+  rss: () => t("command.rss"),
+  social: () => t("command.social"),
+  podcast: () => t("command.podcast"),
+  bilibili: () => t("command.bilibili"),
+  youtube: () => "YouTube",
 };
 type Source = keyof typeof labels;
 type Channel =
@@ -27,7 +28,7 @@ function channelResult(channel: Channel): MediaSearchResult {
   return {
     title: channel.title, origTitle: channel.title, author: channel.author,
     intro: channel.intro ?? "", cover: channel.cover, feedUrl: channel.feedUrl,
-    genre: bili ? "B 站 UP 主" : "YouTube 频道",
+    genre: bili ? t("command.biliCreator") : t("command.ytChannel"),
     episodes: bili ? channel.episodes ?? null : null, source: channel.source,
     isVideo: true, hasDeep: false, curated: false, subscribed: channel.subscribed,
   };
@@ -66,7 +67,7 @@ export function createCommandSearch() {
   const feedsMedia = (source: Source) => ["rss", "podcast", "bilibili", "youtube"].includes(source);
   const searchingMedia = () => pending().some(feedsMedia);
   const searchingDiscover = () => pending().some(s => s !== "local");
-  const failedSources = computed(() => failed().map(s => labels[s]).join("、"));
+  const failedSources = computed(() => failed().map(s => labels[s]()).join(t("command.sourceSeparator")));
 
   function failedIn(scope: CommandSearchScope) {
     if (scope === "all") return failed().length > 0;
@@ -153,7 +154,16 @@ export function createCommandSearch() {
     start(current, retry);
   }
 
-  function searchAll(q: string, social: boolean) {
+  function searchAll(q: string, social: boolean, refresh = false) {
+    // 同一次提交只发一轮请求。显式刷新保留旧卡片，等新数据到达再替换。
+    if (refresh && q === current && !pending().length && !loadingMoreScope()) {
+      if (failed().length) {
+        retryFailed();
+        return;
+      }
+      started.clear();
+      deepFetchedKeys.set({});
+    }
     const sources: Source[] = ["local", "rss", "podcast", "bilibili", "youtube"];
     if (social) sources.push("social");
     start(q, sources);

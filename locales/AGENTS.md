@@ -1,6 +1,8 @@
 # locales/
 > L2 | Parent: ../AGENTS.md
 
+command 统一搜索分类、键盘提示、空结果和分来源重试文案。
+
 zh-CN.json: 简体中文界面词典。nsh 生成翻译键类型。
 zh-TW.json: 繁體中文介面詞典。鍵名與參數對齊簡體中文。
 en.json: 英文界面词典。与系统语言解析共用 BCP 47 标签。

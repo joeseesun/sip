@@ -1,11 +1,12 @@
 /**
- * [INPUT]: CommandModal 提供查询与分批结果。commandSources 生成稳定的预览目标。
+ * [INPUT]: i18n 提供分类和恢复操作。CommandModal 提供查询与分批结果。commandSources 生成稳定的预览目标。
  * [OUTPUT]: CommandSearchCanvas 显示分区、范围与空状态。CommandNavItem 向键盘提供同一批可见行。
  * [POS]: 向面板报告可见结果高度。保留当前范围。新词重置滚动和展开状态。关窗由 CommandModal 决定。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { computed, effect, Image, Scroll, type ScrollRef, signal, Text, untracked, View } from "nsh";
 import { sipSettings } from "../store/appStore";
+import { t } from "../utils/i18n";
 import { SIP_ACCENT } from "../utils/tokens";
 import type {
   BrainSearchHit,
@@ -154,10 +155,10 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
       ? ["social", "media", "local", "qiaomu", "rss", "books"]
       : ["local", "media", "social", "qiaomu", "rss", "books"];
   });
-  const sectionLabels: Record<AllSectionKey, string> = {
-    local: "站内已有", media: "视频与播客", social: "社交博主与账号",
-    qiaomu: "乔木精选栏目", rss: "RSS 与独立博客", books: "发现图书 · Hacker Books",
-  };
+  const sectionLabels = computed<Record<AllSectionKey, string>>(() => ({
+    local: t("command.local"), media: t("command.sectionMedia"), social: t("command.sectionAccounts"),
+    qiaomu: t("command.sectionQiaomu"), rss: t("command.sectionRSS"), books: t("command.sectionBooks"),
+  }));
   function count(key: AllSectionKey) {
     switch (key) {
       case "local": return props.knowledgeHits().length;
@@ -323,7 +324,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
             <View class="flex-row items-center gap-1.5">
               <SipSpinner size={11} color={SIP_ACCENT.mark} />
               <Text class="text-[11px] text-muted-foreground">
-                {p.loadingLabel || "检索中…"}
+                {p.loadingLabel || t("command.searching")}
               </Text>
             </View>
           </If>
@@ -338,7 +339,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
               class="rounded-md px-2 py-0.5 hover:bg-accent active:opacity-75"
             >
               <Text class="text-[11.5px] font-medium text-muted-foreground">
-                {`查看全部 (${p.totalCount?.() ?? 0}) →`}
+                {t("command.allResults", { n: p.totalCount?.() ?? 0 })}
               </Text>
             </View>
           </If>
@@ -364,7 +365,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
                 <SipButton
                   size="xs"
                   variant="secondary"
-                  label={`查看全部 ${p.total()} 个结果 →`}
+                  label={t("command.viewCount", { n: p.total() })}
                   testID={`cmd-section-more-scope-${p.sectionKey}`}
                   onPress={() => switchScope(p.targetScope)}
                 />
@@ -374,7 +375,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
             <SipButton
               size="xs"
               variant="secondary"
-              label={`展开更多（显示 ${Math.min(10, p.total())} / ${p.total()}）`}
+              label={t("command.expand", { n: Math.min(10, p.total()), total: p.total() })}
               testID={`cmd-section-expand-${p.sectionKey}`}
               onPress={() => toggleSectionExpand(p.sectionKey)}
             />
@@ -398,7 +399,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
             <SipButton
               size="xs"
               variant="secondary"
-              label={`展开更多（显示 ${Math.min(scopeVisibleLimit() + 10, scopeTotal())} / ${scopeTotal()}）`}
+              label={t("command.expand", { n: Math.min(scopeVisibleLimit() + 10, scopeTotal()), total: scopeTotal() })}
               testID="cmd-scope-expand-more"
               onPress={() => scopeVisibleLimit.set(scopeVisibleLimit() + 10)}
             />
@@ -408,10 +409,10 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
               size="xs"
               variant="secondary"
               icon={Search}
-              label="搜索更多结果"
+              label={t("command.more")}
               loading={() => props.loadingMoreScope() === deepKey()}
               disabled={() => Boolean(props.loadingMoreScope() && props.loadingMoreScope() !== deepKey())}
-              loadingLabel="搜索更多中…"
+              loadingLabel={t("command.morePending")}
               testID="cmd-scope-search-more"
               onPress={() => props.onLoadMore(activeScope(), activeSocialPlatform())}
             />
@@ -443,9 +444,9 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     const target = key === "qiaomu" ? "rss" : key;
     const title = () => {
       const total = count(key);
-      if (!total) return sectionLabels[key];
+      if (!total) return sectionLabels()[key];
       const extra = key === "local" && props.knowledgeTotal() > total ? ` / ${props.knowledgeTotal()}` : "";
-      return `${sectionLabels[key]}（${total}${extra}）`;
+      return t("command.heading", { label: sectionLabels()[key], n: `${total}${extra}` });
     };
     return (
       <If when={visible[key]().length > 0 || loading(key)}>
@@ -472,18 +473,18 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
       <If when={!props.isLinkMode()}>
         <View class="flex-col gap-2 px-5 py-2.5 border-b border-border bg-background/95">
           <View class="flex-row items-center gap-1.5 flex-wrap">
-            <ScopePill id="cmd-scope-all" label="全部" active={overview} onPress={() => switchScope("all")} />
-            <ScopePill id="cmd-scope-local" label={`站内已有 (${count("local")})`}
+            <ScopePill id="cmd-scope-all" label={t("stream.all")} active={overview} onPress={() => switchScope("all")} />
+            <ScopePill id="cmd-scope-local" label={`${t("command.local")} (${count("local")})`}
               active={() => activeScope() === "local"} onPress={() => switchScope("local")} />
-            <ScopePill id="cmd-scope-media" label={`播客与视频 (${count("media")})`}
+            <ScopePill id="cmd-scope-media" label={`${t("command.media")} (${count("media")})`}
               active={() => activeScope() === "media"} onPress={() => switchScope("media")} />
             <If when={socialVisible()}>
-              <ScopePill id="cmd-scope-social" label={`博主账号 (${props.socialResults().length})`}
+              <ScopePill id="cmd-scope-social" label={`${t("command.social")} (${props.socialResults().length})`}
                 active={() => activeScope() === "social"} onPress={() => switchScope("social")} />
             </If>
-            <ScopePill id="cmd-scope-rss" label={`RSS 与精选 (${rssCombinedTotal()})`}
+            <ScopePill id="cmd-scope-rss" label={`${t("command.rss")} (${rssCombinedTotal()})`}
               active={() => activeScope() === "rss"} onPress={() => switchScope("rss")} />
-            <ScopePill id="cmd-scope-books" label={`图书 (${count("books")})`}
+            <ScopePill id="cmd-scope-books" label={`${t("command.books")} (${count("books")})`}
               active={() => activeScope() === "books"} onPress={() => switchScope("books")} />
           </View>
 
@@ -491,7 +492,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
             <View class="flex-row items-center gap-1.5 flex-wrap">
               <ScopePill
                 id="cmd-social-pf-all"
-                label={`全部平台 (${props.socialResults().length})`}
+                label={`${t("command.platforms")} (${props.socialResults().length})`}
                 active={() => activeSocialPlatform() === "all"}
                 onPress={() => switchSocialPlatform("all")}
               />
@@ -516,13 +517,13 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
       <If when={!props.isLinkMode() && Boolean(props.failedSources())}>
         <View testID="cmd-source-error" class="mx-5 mt-3 flex-row items-center gap-3 rounded-lg bg-muted px-3 py-2">
           <Text class="text-[12px] text-muted-foreground flex-1 min-w-0">
-            {props.failedSources()} 暂时无法加载
+            {t("command.sourceFailure", { sources: props.failedSources() })}
           </Text>
           <SipButton
             testID="cmd-retry-sources"
             size="xs"
             variant="secondary"
-            label="重试"
+            label={t("command.retry")}
             onPress={props.onRetry}
           />
         </View>
@@ -553,14 +554,14 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
             <If when={showEmpty()}>
               <View testID="cmd-empty" class="py-10 items-center px-6 gap-3">
                 <Text class="text-[13px] text-muted-foreground text-center line-clamp-2">
-                  {overview() ? `未找到「${trimmedQ()}」，可换词、粘贴链接或输入 > 搜命令` : "当前范围没有匹配结果"}
+                  {overview() ? t("command.noResults", { query: trimmedQ() }) : t("command.emptyScope")}
                 </Text>
                 <If when={!overview()}>
                   <If when={activeScope() === "social" && activeSocialPlatform() !== "all" && props.socialResults().length > 0}
                     else={<SipButton testID="cmd-empty-all" size="sm" variant="secondary"
-                      label={hasAnyResults() ? "查看全部结果" : "搜索全部范围"} onPress={() => switchScope("all")} />}>
+                      label={hasAnyResults() ? t("command.allScope") : t("command.searchAll")} onPress={() => switchScope("all")} />}>
                     <SipButton testID="cmd-empty-platform" size="sm" variant="secondary"
-                      label="查看全部平台" onPress={() => switchSocialPlatform("all")} />
+                      label={t("command.viewPlatforms")} onPress={() => switchSocialPlatform("all")} />
                   </If>
                 </If>
               </View>
@@ -589,7 +590,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
                           ? "搜前 5 候选（免费）"
                           : "搜前 5 候选（≤¥1）"
                       }
-                      loadingLabel="搜索中…"
+                      loadingLabel={t("command.searching")}
                       loading={() => wechatSearching()}
                       onPress={() => {
                         const q = trimmedQ();
@@ -698,11 +699,11 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
               <View class="flex-row items-center gap-2 flex-1 min-w-0">
                 <Ico icon={Compass} size={14} class="text-muted-foreground" />
                 <Text class="line-clamp-1 text-[12px] text-muted-foreground">
-                  前往「探索发现」逛更多源与在线书库
+                  {t("command.discoverHint")}
                 </Text>
               </View>
               <Text class="text-[12px] font-medium text-foreground" style={{ flexShrink: 0 }}>
-                前往探索发现 →
+                {t("command.discover")}
               </Text>
             </View>
           </View>
