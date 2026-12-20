@@ -1,6 +1,6 @@
 /**
  * [INPUT]: rss_fts 升级并维护全文索引键。rss_unsubscribe 在单个事务内移除订阅和普通缓存。depends on rusqlite::{Connection, params}, crate::discovery::lookup_bestblogs_wechat_for_legacy_t5t6, serde, serde_json, chrono
- * [OUTPUT]: 先筛选有效划线再分页。单源统计仅读取该源。批量已读区分文章 ID 和订阅源 ID。目录检查与名称查询跳过未读聚合。已退订源的保留文章不再混入订阅流。提供 `list_articles_paged` 偏移分页、记忆闪电多池召回（`AmbientArticleCandidate`/`recall_ambient_article_candidates`，含剪藏/收藏/剔除批量已读后的真实已读/库内延伸）与持久缓存/忽略表（`ambient_recall_cache`/`ambient_dismissed`）、旧 `rss.t5t6.com` 微信公众号订阅自动迁移至 BestBlogs 源及 `FTS5 trigram + 零分配 INSTR/LIKE 正文与作者融合召回`（覆盖 1–2 字中文短词、英文缩写与中英混合检索）。支持精选源本地别名/跨模态分组/订阅态覆盖与公众号目录默认收敛、节目自定义名称与批量更新（含事务删除、恢复与批量标已读）、侧栏排序模式与展开记忆（`sidebarSortMode`/`sidebarExpandedFolders`）、任意订阅桶手动排序（`subscription_order`）与拖拽重排（`reorder_feed_folders`）以及订阅入库时间/内容活跃度聚合。支持社交动态与学习统计开关、动态元字段、study_pulse 与 hn_discussions 讨论缓存表。阅读状态和收藏独立保存，保留历史数据表。 保存频道倍速、精读语速。按名称移动现有分组，保留订阅关系。exports RssDb, HnDiscussionRow and core RSS domain models (PersonalFeed, QiaomuSource, RssArticle, SipSettings 含海报与 HN 双轨默认值)
+ * [OUTPUT]: 最新列表按末行 ID 续读。先筛选有效划线再分页。单源统计仅读取该源。批量已读区分文章 ID 和订阅源 ID。目录检查与名称查询跳过未读聚合。已退订源的保留文章不再混入订阅流。提供 `list_articles_paged` 偏移分页、记忆闪电多池召回（`AmbientArticleCandidate`/`recall_ambient_article_candidates`，含剪藏/收藏/剔除批量已读后的真实已读/库内延伸）与持久缓存/忽略表（`ambient_recall_cache`/`ambient_dismissed`）、旧 `rss.t5t6.com` 微信公众号订阅自动迁移至 BestBlogs 源及 `FTS5 trigram + 零分配 INSTR/LIKE 正文与作者融合召回`（覆盖 1–2 字中文短词、英文缩写与中英混合检索）。支持精选源本地别名/跨模态分组/订阅态覆盖与公众号目录默认收敛、节目自定义名称与批量更新（含事务删除、恢复与批量标已读）、侧栏排序模式与展开记忆（`sidebarSortMode`/`sidebarExpandedFolders`）、任意订阅桶手动排序（`subscription_order`）与拖拽重排（`reorder_feed_folders`）以及订阅入库时间/内容活跃度聚合。支持社交动态与学习统计开关、动态元字段、study_pulse 与 hn_discussions 讨论缓存表。阅读状态和收藏独立保存，保留历史数据表。 保存频道倍速、精读语速。按名称移动现有分组，保留订阅关系。exports RssDb, HnDiscussionRow and core RSS domain models (PersonalFeed, QiaomuSource, RssArticle, SipSettings 含海报与 HN 双轨默认值)
  * [POS]: Local SQLite persistence layer for Sip RSS feeds, Qiaomu cache, read/bookmark state, and typography preferences
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -2014,8 +2014,27 @@ impl RssDb {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<RssArticle>> {
+        self.list_articles_after(
+            origin, source_id, divider, group_name, only_bookmarked, only_unread,
+            query, limit, offset, None,
+        )
+    }
+
+    pub(super) fn list_articles_after(
+        &self,
+        origin: Option<&str>,
+        source_id: Option<&str>,
+        divider: Option<&str>,
+        group_name: Option<&str>,
+        only_bookmarked: bool,
+        only_unread: bool,
+        query: Option<&str>,
+        limit: i64,
+        offset: i64,
+        after_id: Option<&str>,
+    ) -> Result<Vec<RssArticle>> {
         let safe_limit = limit.clamp(1, 501);
-        let safe_offset = offset.max(0);
+        let mut safe_offset = offset.max(0);
         let mut parsed = query
             .map(str::trim)
             .filter(|s| !s.is_empty())
@@ -2052,6 +2071,23 @@ impl RssDb {
              WHERE 1=1",
         );
         let mut bind: Vec<String> = Vec::new();
+        // 用主表定位已读或取消收藏的末行。后台新增文章不改变下一页的起点。
+        // 末行已删除时沿用偏移量。排序的最后一项为正序，比较时反转符号。
+        if let Some(id) = after_id.filter(|s| !s.is_empty()) {
+            let cursor = self.conn.prepare_cached(
+                "SELECT published_ts, fetched_at, rowid FROM articles WHERE id=?"
+            )?.query_row([id], |r| {
+                Ok([r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?])
+            }).optional()?;
+            if let Some(keys) = cursor {
+                sql.push_str(
+                    " AND (a.published_ts, a.fetched_at, -a.rowid) <
+                      (CAST(? AS INTEGER), CAST(? AS INTEGER), -CAST(? AS INTEGER))",
+                );
+                bind.extend(keys.map(|key| key.to_string()));
+                safe_offset = 0;
+            }
+        }
         let has_explicit_source = source_id.is_some_and(|s| !s.is_empty());
         // 退订后，收藏与笔记仍可打开原文。订阅流只展示未被移除的源。
         if !only_bookmarked && !has_explicit_source && matches!(origin, Some("all" | "article" | "personal" | "social")) {

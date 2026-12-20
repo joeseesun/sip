@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 读取测试存储中的订阅规模和显示偏好。使用真实 SipShell。
- * [OUTPUT]: 按已读状态分页。第 245 集有字幕，属于指定分组。
+ * [OUTPUT]: 分页前模拟外部同步已读标记。第 245 集有字幕，属于指定分组。
  * [POS]: 大库首屏、切文、搜索与窄窗回归的独立入口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -34,6 +34,7 @@ const articles: RssArticle[] = Array.from({ length: 120 }, (_, i) => ({
   isRead: false, isBookmarked: false, hasRewrite: false, hasTranslation: false, readingMinutes: 3,
 }));
 let paged = false;
+let syncBeforeNextPage = false;
 let feeds: PersonalFeed[] = [];
 let settings = {
   sip: { ...sipSettings(), autoTranslateTitles: false, autoTranslateSubtitles: false,
@@ -43,7 +44,9 @@ let settings = {
 activeChannel.set({ mode: "all", label: "全部订阅" });
 sipApi.bootstrap = async () => {
   const count = Number(await Storage.getItem("audit.size")) || 1000;
-  paged = Boolean(await Storage.getItem("audit.paged"));
+  const paging = await Storage.getItem("audit.paged");
+  paged = Boolean(paging);
+  syncBeforeNextPage = paging === "sync";
   const grouped = await Storage.getItem("audit.group");
   const wide = await Storage.getItem("audit.wide");
   if (wide) Object.assign(settings.sip, { sidebarWidth: 320, streamWidth: 460, inspectorWidth: 480 });
@@ -62,7 +65,9 @@ sipApi.bootstrap = async () => {
       duration: 60, progress: 0, hasTranscript: i === 244, deep: false,
     }));
     sipApi.listEpisodes = async (_, limit = 80, offset = 0, _collection, _platform, scope, filters) => {
-      const list = episodes.filter(e =>
+      const start = episodes.findIndex(e => e.id === filters?.afterId) + 1;
+      if (start) offset = 0;
+      const list = episodes.slice(start).filter(e =>
         (!scope || scope.includes(e.showId)) &&
         (!filters?.titleQuery || e.title.includes(filters.titleQuery)) &&
         (filters?.playbackFilter !== "transcribed" || e.hasTranscript));
@@ -87,10 +92,15 @@ sipApi.bootstrap = async () => {
 sipApi.getSettings = async () => settings;
 sipApi.saveSettings = async (patch) => settings = { ...settings, ...patch };
 sipApi.listArticles = async (opts) => {
-  const matched = articles.filter(a => (!opts.query || a.title.includes(opts.query)) &&
+  if (syncBeforeNextPage && opts.onlyUnread && (opts.afterId || opts.offset)) {
+    syncBeforeNextPage = false;
+    for (const row of articles.slice(0, 13)) row.isRead = true;
+  }
+  const start = articles.findIndex(a => a.id === opts.afterId) + 1;
+  const matched = articles.slice(start).filter(a => (!opts.query || a.title.includes(opts.query)) &&
     (!opts.onlyBookmarked || a.isBookmarked) && (!opts.onlyUnread || !a.isRead) &&
     (!opts.sourceId || a.sourceId === opts.sourceId));
-  const offset = opts.offset ?? 0;
+  const offset = start ? 0 : opts.offset ?? 0;
   const limit = paged ? 12 : opts.limit ?? 120;
   return {
     articles: matched.slice(offset, offset + limit).map(a => ({ ...a })),

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: ReaderScale 和 Player 提供侧栏、阅读器与播放器。
- * [OUTPUT]: 验证分组检索、连续翻页、输入焦点、订阅行复用与窄窗列宽。
+ * [OUTPUT]: 验证分组检索、跨设备标记已读后连续翻页、输入焦点、订阅行复用与窄窗列宽。
  * [POS]: 用可重复的渲染工作量检查退化。耗时留给单独的性能对照。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -204,15 +204,17 @@ test("输入框内打字不切文，点选结果后 J 和 K 只遍历匹配的�
   expect(app.shows("text:河畔观察手记 · 1 篇")).toBe(true);
 });
 
-test("未读列表逐篇阅读时，跨两次分页不漏读", async () => {
-  using app = await openReader({ "audit.size": "12", "audit.paged": "1" });
-  await app.waitFor("text:河畔观察手记 · 1 篇");
-  await app.press("id:stream-filter-btn");
-  await app.press("id:stream-filter-unread");
-  await app.waitFor("id:stream-article-article-1");
-  await app.press("id:stream-article-article-1");
-  for (let n = 2; n <= 30; n++) {
-    await app.waitFor("text:河畔观察手记 · " + n + " 篇");
-    if (n < 30) await app.keyboard.press("j");
-  }
-});
+for (const mode of ["local", "sync"]) {
+  test("未读列表逐篇阅读时，跨两次分页不漏读 · " + mode, async () => {
+    using app = await openReader({ "audit.size": "12", "audit.paged": mode });
+    await app.waitFor("text:河畔观察手记 · 1 篇");
+    await app.press("id:stream-filter-btn");
+    await app.press("id:stream-filter-unread");
+    await app.waitFor("id:stream-article-article-1");
+    await app.press("id:stream-article-article-1");
+    for (let n = 2; n <= 30; n++) {
+      await app.waitFor("text:河畔观察手记 · " + n + " 篇");
+      if (n < 30) await app.keyboard.press("j");
+    }
+  });
+}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 使用 RssDb、临时文件和固定的合成文章。
- * [OUTPUT]: 分别计时入库、重复同步、标题变更、单源统计和首页查询。
+ * [OUTPUT]: 验证跨页同步。分别计时入库、重复同步、标题变更、单源统计和首页查询。
  * [POS]: 本地索引迁移、分页和性能回归。每次从空库开始。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -59,9 +59,14 @@ fn rss_library_scale() -> Result<()> {
         let hits = db.list_articles(None, None, None, None, false, false, Some("晨间散步"), 120)?;
         assert_eq!(hits.len(), 120);
         let search = t.elapsed();
-        println!("SIP_DB round={round} repeat_ms={:.3} translate_ms={:.3} feed_ms={:.3} all_ms={:.3} search_ms={:.3}",
-            same.as_secs_f64()*1000.0, change.as_secs_f64()*1000.0, single.as_secs_f64()*1000.0,
-            all.as_secs_f64()*1000.0, search.as_secs_f64()*1000.0);
+        println!(
+            "SIP_DB round={round} repeat_ms={:.3} translate_ms={:.3} feed_ms={:.3} all_ms={:.3} search_ms={:.3}",
+            same.as_secs_f64() * 1000.0,
+            change.as_secs_f64() * 1000.0,
+            single.as_secs_f64() * 1000.0,
+            all.as_secs_f64() * 1000.0,
+            search.as_secs_f64() * 1000.0
+        );
     }
     Ok(())
 }
@@ -316,5 +321,45 @@ fn single_feed_counts_match_all_feeds_and_exclude_other_sources() -> Result<()> 
         (2, 1, 2)
     );
     assert!(db.get_personal_feed("missing")?.is_none());
+    Ok(())
+}
+
+#[test]
+fn cursor_paging_follows_unread_ties_during_sync_and_falls_back_after_deletion() -> Result<()> {
+    let db = RssDb::open(":memory:".as_ref())?;
+    let conn = db.conn();
+    conn.execute_batch(
+        "INSERT INTO articles(id,source_id,origin,title,published_ts,fetched_at) VALUES
+            ('a','demo','personal','甲',4,8), ('b','demo','personal','乙',4,8),
+            ('c','demo','personal','丙',4,8), ('d','demo','personal','丁',4,5),
+            ('e','demo','personal','戊',3,9), ('f','demo','personal','己',2,10);",
+    )?;
+    let page = |id: Option<&str>, offset| -> Result<Vec<String>> {
+        let list = db.list_articles_after(
+            Some("all"),
+            None,
+            None,
+            None,
+            false,
+            true,
+            None,
+            2,
+            offset,
+            id,
+        )?;
+        Ok(list.into_iter().map(|a| a.id).collect())
+    };
+    assert_eq!(page(None, 0)?, ["a", "b"]);
+    conn.execute_batch(
+        "INSERT INTO read_state(article_id,read_at) VALUES('a',1),('b',1);
+         INSERT INTO articles(id,source_id,origin,title,published_ts)
+         VALUES('new','demo','personal','新到',10);",
+    )?;
+    assert_eq!(page(Some("b"), 2)?, ["c", "d"]);
+    assert_eq!(page(Some("d"), 4)?, ["e", "f"]);
+    assert_eq!(page(Some("f"), 5)?, Vec::<String>::new());
+    // 末行已经清除。此时前面还剩新到的一篇。
+    conn.execute("DELETE FROM articles WHERE id='b'", [])?;
+    assert_eq!(page(Some("b"), 1)?, ["c", "d"]);
     Ok(())
 }

@@ -1,11 +1,12 @@
 /**
  * [INPUT]: 从媒体库和 media_titles 取原始标题、译名及节目状态。RSS 库提供频道别名。
- * [OUTPUT]: list 组合分组、合集、平台、标题和播放条件。返回当前页及远端历史状态。
+ * [OUTPUT]: list 组合分组、合集、平台、标题和播放条件。按上一页末集续查，返回远端历史状态。
  * [POS]: /media/episodes 与 media 的 CLI 入口共用。所有筛选先于排序和分页。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 use crate::state::SipState;
 use anyhow::Result;
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -23,6 +24,7 @@ pub(super) struct EpisodeQuery {
     pub playback_filter: Option<PlaybackFilter>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
+    pub after_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -109,7 +111,7 @@ fn page_from_db(
     let platform = platform.as_deref();
     let scope = query.scope_show_ids.as_deref();
     let limit = query.limit.unwrap_or(80).clamp(1, 200);
-    let offset = query.offset.unwrap_or(0).max(0);
+    let mut offset = query.offset.unwrap_or(0).max(0);
     // 只生成有效条件，让单频道查询直接使用 episodes_show。
     let mut filters = Vec::new();
     let mut values = Vec::<rusqlite::types::Value>::new();
@@ -162,6 +164,25 @@ fn page_from_db(
             );
         }
         None => {}
+    }
+    // 已看状态和新增节目会使 OFFSET 漂移。按上一页末集续查，空发布时间排在最后。
+    if let Some(id) = query.after_id.as_deref().filter(|id| !id.is_empty()) {
+        let cursor = conn
+            .prepare_cached("SELECT published, rowid FROM episodes WHERE id=?")?
+            .query_row([id], |r| {
+                Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?))
+            })
+            .optional()?;
+        if let Some((published, row)) = cursor {
+            if let Some(ts) = published {
+                filters.push("((e.published,e.rowid) < (?,?) OR e.published IS NULL)");
+                values.push(ts.into());
+            } else {
+                filters.push("(e.published IS NULL AND e.rowid < ?)");
+            }
+            values.push(row.into());
+            offset = 0;
+        }
     }
     values.push((limit + 1).into());
     values.push(offset.into());
@@ -406,5 +427,40 @@ fn filters_the_whole_library_before_paging_and_preserves_visible_matches() -> Re
         request(json!({"titleQuery":"外部电台"}))?["episodes"],
         json!([])
     );
+    Ok(())
+}
+
+#[test]
+fn cursor_paging_handles_equal_dates_new_episodes_and_missing_dates() -> Result<()> {
+    let conn = db::open(std::path::Path::new(":memory:"))?;
+    conn.execute_batch(
+        "INSERT INTO shows(id,kind,title,feed_url) VALUES('a','podcast','A','a');
+         INSERT INTO episodes(id,show_id,guid,title,published) VALUES
+         ('1','a','1','无日期甲',NULL),('2','a','2','无日期乙',NULL),
+         ('3','a','3','同日甲',3),('4','a','4','同日乙',3);",
+    )?;
+    let page = |id: &str| -> Result<Value> {
+        page_from_db(
+            &conn,
+            &EpisodeQuery {
+                show_id: Some("a".into()),
+                after_id: Some(id.into()),
+                offset: Some(1),
+                limit: Some(1),
+                ..Default::default()
+            },
+            None,
+        )
+    };
+    conn.execute(
+        "INSERT INTO episodes(id,show_id,guid,title,published) VALUES('5','a','5','新到',5)",
+        [],
+    )?;
+    assert_eq!(page("4")?["episodes"][0]["id"], "3");
+    assert_eq!(page("3")?["episodes"][0]["id"], "2");
+    assert_eq!(page("2")?["episodes"][0]["id"], "1");
+    assert_eq!(page("2")?["hasMore"], false);
+    assert_eq!(page("1")?["episodes"], json!([]));
+    assert_eq!(page("missing")?["episodes"][0]["id"], "4");
     Ok(())
 }

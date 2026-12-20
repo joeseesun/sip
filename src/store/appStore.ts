@@ -1,6 +1,6 @@
 /**
  * [INPUT]: workspaceLayout 提供伴读栏下限。depends on signal/computed/colorScheme/Storage from "nsh", sipApi from ../api/client, types from ../types, theme helpers from ../utils/tokens, font helpers from ../utils/fonts
- * [OUTPUT]: visibleEpisodes 统一筛选结果。分页按仍符合条件的行计数。mediaPanelVisible 供布局与快捷键共用。节目首屏、续页与静默刷新共用分组。过期响应不改推荐会话。列表标已读使用当前筛选后的文章 ID。visibleArticles 统一列表、快捷键和后台预取的排序。首次加载去除重复同步。deleteMediaShowById 返回移除结果供批量退订计数。新增全频道分级后台自动刷新（`startAutoFeedRefresh`/`runBackgroundFeedRefresh`：精选栏目/个人 RSS/本地文件夹每 15 分钟、社交动态/音视频每 30 分钟静默同步并在有真实新增时无感更新列表）与全通道精准新增计数提示；导出 `isProviderReadyInSettings` 并在 `syncChatModelFromSettings` 中自动越过未配置 Key 的旧服务商同步到就绪的默认引擎/本机 Agent；跨全类型频道切换与窗口前后台切换时完整刷盘文章阅读心跳（`flushActiveReadTracker`/`handleAppLifecycleChange`），阅读或切换已读态实时同步个人源/动态源/本地文件夹未读角标（`adjustSourceUnread`），文章与收藏列表支持 `offset` 分页加载与 `J` 键按可见筛选列表导航预取（`loadOlderArticles`/`moreArticles`/`pagingArticles`/`navigateStream`），单源刷新免 `/bootstrap` 直更订阅计数，并提供 `openHighlightFromCommand`/`pendingHighlightFocus` 直达深层金句定位与短摘要单次异步全文补抓。管理五套界面主题与浅色/深色/跟随系统偏好（`setAppTheme`/`setAppColorMode`/`toggleAppColorMode`/`initSavedAppearance`）、常用本机字体置顶列表（`pinnedSystemFonts`/`pinSystemFont`/`unpinSystemFont`）、单篇预览会话、按需水合文章原位回写（`applyHydratedArticle`）、社交动态源与批量订阅整理（`restorePersonalFeedsBatch`/`batchMuteSocialFeeds`/`batchMarkSourcesRead`）、侧栏分组排序与订阅拖拽顺序（`subscriptionOrder`/`reorderFeedFolders`/`saveSubscriptionOrderBucket`/`saveSubscriptionOrderMap`/`setSidebarSortMode`/`setSidebarExpandedFolders`/`moveSubscriptionToFolder`）、书房合并导航记忆（`lastSavedTab`/`lastKnowledgeTab`/`openSavedHub`/`openKnowledgeHub`）、跨模态阅读心跳、Cmd+K 直达发现预览/图书搜索/音视频单集（`openDiscoverPreviewFromCommand`/`openDiscoverBookFromCommand`/`openEpisodeFromCommand`）。保存摘录时按操作显示确认。翻译期间仅同步有变化的译文。恢复字幕只刷新发起恢复的单集。停止识别保留当前播放位置。全部音视频按页追加。节目转写传递所选引擎、模型和语言。分组按名称索引订阅。exports appStore reactive signals and high-level actions for Sip (细品) including 本地文件夹订阅与别名、Readwise navigation, Knowledge Highlights, Posters, and Vocab SRS
+ * [OUTPUT]: visibleEpisodes 统一筛选结果。最新列表按末行续查。推荐列表保留会话偏移。mediaPanelVisible 供布局与快捷键共用。节目首屏、续页与静默刷新共用分组。过期响应不改推荐会话。列表标已读使用当前筛选后的文章 ID。visibleArticles 统一列表、快捷键和后台预取的排序。首次加载去除重复同步。deleteMediaShowById 返回移除结果供批量退订计数。新增全频道分级后台自动刷新（`startAutoFeedRefresh`/`runBackgroundFeedRefresh`：精选栏目/个人 RSS/本地文件夹每 15 分钟、社交动态/音视频每 30 分钟静默同步并在有真实新增时无感更新列表）与全通道精准新增计数提示；导出 `isProviderReadyInSettings` 并在 `syncChatModelFromSettings` 中自动越过未配置 Key 的旧服务商同步到就绪的默认引擎/本机 Agent；跨全类型频道切换与窗口前后台切换时完整刷盘文章阅读心跳（`flushActiveReadTracker`/`handleAppLifecycleChange`），阅读或切换已读态实时同步个人源/动态源/本地文件夹未读角标（`adjustSourceUnread`），文章与收藏列表支持 `offset` 分页加载与 `J` 键按可见筛选列表导航预取（`loadOlderArticles`/`moreArticles`/`pagingArticles`/`navigateStream`），单源刷新免 `/bootstrap` 直更订阅计数，并提供 `openHighlightFromCommand`/`pendingHighlightFocus` 直达深层金句定位与短摘要单次异步全文补抓。管理五套界面主题与浅色/深色/跟随系统偏好（`setAppTheme`/`setAppColorMode`/`toggleAppColorMode`/`initSavedAppearance`）、常用本机字体置顶列表（`pinnedSystemFonts`/`pinSystemFont`/`unpinSystemFont`）、单篇预览会话、按需水合文章原位回写（`applyHydratedArticle`）、社交动态源与批量订阅整理（`restorePersonalFeedsBatch`/`batchMuteSocialFeeds`/`batchMarkSourcesRead`）、侧栏分组排序与订阅拖拽顺序（`subscriptionOrder`/`reorderFeedFolders`/`saveSubscriptionOrderBucket`/`saveSubscriptionOrderMap`/`setSidebarSortMode`/`setSidebarExpandedFolders`/`moveSubscriptionToFolder`）、书房合并导航记忆（`lastSavedTab`/`lastKnowledgeTab`/`openSavedHub`/`openKnowledgeHub`）、跨模态阅读心跳、Cmd+K 直达发现预览/图书搜索/音视频单集（`openDiscoverPreviewFromCommand`/`openDiscoverBookFromCommand`/`openEpisodeFromCommand`）。保存摘录时按操作显示确认。翻译期间仅同步有变化的译文。恢复字幕只刷新发起恢复的单集。停止识别保留当前播放位置。全部音视频按页追加。节目转写传递所选引擎、模型和语言。分组按名称索引订阅。exports appStore reactive signals and high-level actions for Sip (细品) including 本地文件夹订阅与别名、Readwise navigation, Knowledge Highlights, Posters, and Vocab SRS
  * [POS]: 启动直接读信息流。仅在用户请求时打开使用指南。漫步不加载普通信息流。Central client state hub coordinating RSS, SubCast Media, Knowledge Studio, Keyboard Flow, and Settings
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -883,7 +883,7 @@ async function appendShowHistory(showId: string, count = SHOW_LOAD_MORE_PAGE_SIZ
   const request = streamReqSeq;
   const query = searchQuery().trim();
   const snapshot = episodes();
-  const page = await fetchEpisodeListPage(ch, visibleEpisodes().length, count);
+  const page = await fetchEpisodeListPage(ch, visibleEpisodes().length, count, snapshot[snapshot.length - 1]?.id);
   if (generation !== mediaPage || request !== streamReqSeq || activeChannel() !== ch ||
       query !== searchQuery().trim() || snapshot !== episodes() || pagingEpisodes()) return;
   appendEpisodePage(page);
@@ -1071,9 +1071,10 @@ function buildArticleListParams(
   }
 }
 
-async function fetchArticleListPage(ch: ChannelSelection, offset: number) {
+async function fetchArticleListPage(ch: ChannelSelection, offset: number, afterId?: string) {
   const params = buildArticleListParams(ch, offset);
   if (!params) return null;
+  if (afterId && params.sort !== "recommended") params.afterId = afterId;
   const generation = articlePageGen;
   const request = streamReqSeq;
   const query = searchQuery().trim();
@@ -1105,7 +1106,7 @@ export async function loadOlderArticles() {
     const offset = params?.sort === "recommended" && streamRankSessionId ? loaded.length :
       params?.onlyUnread ? loaded.filter(a => !a.isRead).length :
       params?.onlyBookmarked ? loaded.filter(a => a.isBookmarked).length : loaded.length;
-    const page = await fetchArticleListPage(ch, offset);
+    const page = await fetchArticleListPage(ch, offset, loaded[loaded.length - 1]?.id);
     if (!page || stale()) return;
     const seen = new Set(articles().map((a) => a.id));
     const fresh = page.articles.filter((a) => !seen.has(a.id));
@@ -1126,7 +1127,9 @@ export async function loadOlderArticles() {
 // 分组在原生查询中先筛选再分页。空数组代表没有频道，省略参数代表不限频道。
 export const linkPlatformFilter = signal<"all" | "youtube" | "bilibili" | "xiaoyuzhou" | "other">("all");
 
-function fetchEpisodeListPage(ch: ChannelSelection, offset: number, requestedLimit?: number) {
+function fetchEpisodeListPage(
+  ch: ChannelSelection, offset: number, requestedLimit?: number, afterId?: string,
+) {
   const showId = ch.mode === "media" ? ch.showId : undefined;
   const collection = ch.mode === "media" ? ch.collection : undefined;
   const scopeShowIds = ch.mode === "personal" && ch.groupName
@@ -1136,6 +1139,7 @@ function fetchEpisodeListPage(ch: ChannelSelection, offset: number, requestedLim
   const platform = collection === "link" && linkPlatformFilter() !== "all" ? linkPlatformFilter() : undefined;
   const status = streamFilter();
   return sipApi.listEpisodes(showId, limit, offset, collection, platform, scopeShowIds, {
+    afterId,
     titleQuery: searchQuery().trim() || undefined,
     playbackFilter: status === "transcribed" || status === "unread" ? status : undefined,
   });
@@ -1162,7 +1166,8 @@ export async function loadOlderEpisodes() {
     query !== searchQuery().trim() || !isEffectiveMediaView();
   pagingEpisodes.set(true);
   try {
-    const page = await fetchEpisodeListPage(ch, visibleEpisodes().length);
+    const loaded = episodes();
+    const page = await fetchEpisodeListPage(ch, visibleEpisodes().length, undefined, loaded[loaded.length - 1]?.id);
     if (stale()) return;
     appendEpisodePage(page);
   } catch (e) {
