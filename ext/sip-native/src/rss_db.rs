@@ -1,6 +1,6 @@
 /**
  * [INPUT]: rss_fts 升级并维护全文索引键。rss_unsubscribe 在单个事务内移除订阅和普通缓存。depends on rusqlite::{Connection, params}, crate::discovery::lookup_bestblogs_wechat_for_legacy_t5t6, serde, serde_json, chrono
- * [OUTPUT]: 最新列表按末行 ID 续读。先筛选有效划线再分页。单源统计仅读取该源。批量已读区分文章 ID 和订阅源 ID。目录检查与名称查询跳过未读聚合。已退订源的保留文章不再混入订阅流。提供 `list_articles_paged` 偏移分页、记忆闪电多池召回（`AmbientArticleCandidate`/`recall_ambient_article_candidates`，含剪藏/收藏/剔除批量已读后的真实已读/库内延伸）与持久缓存/忽略表（`ambient_recall_cache`/`ambient_dismissed`）、旧 `rss.t5t6.com` 微信公众号订阅自动迁移至 BestBlogs 源及 `FTS5 trigram + 零分配 INSTR/LIKE 正文与作者融合召回`（覆盖 1–2 字中文短词、英文缩写与中英混合检索）。支持精选源本地别名/跨模态分组/订阅态覆盖与公众号目录默认收敛、节目自定义名称与批量更新（含事务删除、恢复与批量标已读）、侧栏排序模式与展开记忆（`sidebarSortMode`/`sidebarExpandedFolders`）、任意订阅桶手动排序（`subscription_order`）与拖拽重排（`reorder_feed_folders`）以及订阅入库时间/内容活跃度聚合。支持社交动态与学习统计开关、动态元字段、study_pulse 与 hn_discussions 讨论缓存表。阅读状态和收藏独立保存，保留历史数据表。 保存频道倍速、精读语速。按名称移动现有分组，保留订阅关系。exports RssDb, HnDiscussionRow and core RSS domain models (PersonalFeed, QiaomuSource, RssArticle, SipSettings 含海报与 HN 双轨默认值)
+ * [OUTPUT]: 重复同步内容相同时只更新抓取时间。最新列表按末行 ID 续读。先筛选有效划线再分页。单源统计仅读取该源。批量已读区分文章 ID 和订阅源 ID。目录检查与名称查询跳过未读聚合。已退订源的保留文章不再混入订阅流。提供 `list_articles_paged` 偏移分页、记忆闪电多池召回（`AmbientArticleCandidate`/`recall_ambient_article_candidates`，含剪藏/收藏/剔除批量已读后的真实已读/库内延伸）与持久缓存/忽略表（`ambient_recall_cache`/`ambient_dismissed`）、旧 `rss.t5t6.com` 微信公众号订阅自动迁移至 BestBlogs 源及 `FTS5 trigram + 零分配 INSTR/LIKE 正文与作者融合召回`（覆盖 1–2 字中文短词、英文缩写与中英混合检索）。支持精选源本地别名/跨模态分组/订阅态覆盖与公众号目录默认收敛、节目自定义名称与批量更新（含事务删除、恢复与批量标已读）、侧栏排序模式与展开记忆（`sidebarSortMode`/`sidebarExpandedFolders`）、任意订阅桶手动排序（`subscription_order`）与拖拽重排（`reorder_feed_folders`）以及订阅入库时间/内容活跃度聚合。支持社交动态与学习统计开关、动态元字段、study_pulse 与 hn_discussions 讨论缓存表。阅读状态和收藏独立保存，保留历史数据表。 保存频道倍速、精读语速。按名称移动现有分组，保留订阅关系。exports RssDb, HnDiscussionRow and core RSS domain models (PersonalFeed, QiaomuSource, RssArticle, SipSettings 含海报与 HN 双轨默认值)
  * [POS]: Local SQLite persistence layer for Sip RSS feeds, Qiaomu cache, read/bookmark state, and typography preferences
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -1838,10 +1838,18 @@ impl RssDb {
         let tx = self.conn.transaction()?;
         let mut added = 0usize;
         {
-            let mut exists_stmt =
-                tx.prepare_cached("SELECT 1 FROM articles WHERE id = ?1 LIMIT 1")?;
-            let mut tombstone_stmt = tx.prepare_cached(
-                "SELECT 1 FROM rss_sync_tombstones WHERE scope = 'article' AND item_id = ?1 LIMIT 1",
+            let mut status = tx.prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM rss_sync_tombstones WHERE scope='article' AND item_id=?1),
+                        EXISTS(SELECT 1 FROM articles WHERE id=?1)",
+            )?;
+            // 重复拉取保留抓取时间语义。内容完全相同时，不触发发布字段索引或全文索引更新。
+            // 与下方插入共用参数顺序。IS 同时比较空值和非空值。
+            let mut touch = tx.prepare_cached(
+                "UPDATE articles SET fetched_at=?18 WHERE id=?1 AND
+                 (source_id,source_name,origin,title,title_zh,summary,link,image,
+                  audio_url,video_url,published,published_ts,content_html,
+                  rewrite_title,rewrite_body,translation_md,social_meta_json)
+                 IS (?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?19)",
             )?;
             let mut upsert = tx.prepare_cached(
                 "INSERT INTO articles(
@@ -1924,11 +1932,12 @@ impl RssDb {
                    END",
             )?;
             for a in articles {
-                if tombstone_stmt.exists(params![a.id])? {
+                let (removed, existed): (bool, bool) = status
+                    .query_row([&a.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                if removed {
                     continue;
                 }
-                let existed = exists_stmt.exists(params![a.id])?;
-                upsert.execute(params![
+                let values = params![
                     a.id,
                     a.source_id,
                     a.source_name,
@@ -1948,7 +1957,11 @@ impl RssDb {
                     a.translation_md,
                     now,
                     a.social_meta_json
-                ])?;
+                ];
+                if existed && touch.execute(values)? == 1 {
+                    continue;
+                }
+                upsert.execute(values)?;
                 if !existed {
                     added += 1;
                 }

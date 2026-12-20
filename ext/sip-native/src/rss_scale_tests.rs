@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 使用 RssDb、临时文件和固定的合成文章。
- * [OUTPUT]: 验证跨页同步。分别计时入库、重复同步、标题变更、单源统计和首页查询。
+ * [OUTPUT]: 验证跨页同步和重复内容的写入列。分别计时入库、重复同步、标题变更、单源统计和首页查询。
  * [POS]: 本地索引迁移、分页和性能回归。每次从空库开始。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -361,5 +361,50 @@ fn cursor_paging_follows_unread_ties_during_sync_and_falls_back_after_deletion()
     // 末行已经清除。此时前面还剩新到的一篇。
     conn.execute("DELETE FROM articles WHERE id='b'", [])?;
     assert_eq!(page(Some("b"), 1)?, ["c", "d"]);
+    Ok(())
+}
+
+#[test]
+fn repeat_sync_touches_only_the_fetch_time_and_still_merges_changes() -> Result<()> {
+    let mut db = RssDb::open(":memory:".as_ref())?;
+    let mut item = RssArticle {
+        id: "repeat".into(),
+        origin: "personal".into(),
+        source_id: "s1".into(),
+        title: "相同的标题".into(),
+        summary: "原摘要".into(),
+        content_html: Some("<p>原始内容</p>".into()),
+        published_ts: 810,
+        ..Default::default()
+    };
+    assert_eq!(db.upsert_articles(std::slice::from_ref(&item))?, 1);
+    db.set_read("repeat", true)?;
+    db.set_bookmark("repeat", true)?;
+    // 捕获 SQL 更新的列，避免仅通过运行时间判断优化是否生效。
+    db.conn().execute_batch(
+        "UPDATE articles SET fetched_at=1 WHERE id='repeat';
+         CREATE TEMP TABLE payload_updates (item TEXT);
+         CREATE TEMP TRIGGER count_content_changes AFTER UPDATE OF title, content_html, published_ts ON articles
+         BEGIN INSERT INTO payload_updates VALUES(NEW.id); END;",
+    )?;
+    assert_eq!(db.upsert_articles(std::slice::from_ref(&item))?, 0);
+    let (ts, updates): (i64, i64) = db.conn().query_row(
+        "SELECT fetched_at, (SELECT count(*) FROM payload_updates) FROM articles WHERE id='repeat'",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    assert!(ts > 1);
+    assert_eq!(updates, 0);
+    item.content_html = Some("<p>补全正文</p>".into());
+    item.title_zh = Some("更新后的译名".into());
+    assert_eq!(db.upsert_articles(std::slice::from_ref(&item))?, 0);
+    let stored = db.get_article("repeat")?.unwrap();
+    assert_eq!(stored.content_html, item.content_html);
+    assert_eq!(stored.title_zh, item.title_zh);
+    assert!(stored.is_read && stored.is_bookmarked);
+    db.record_sync_tombstone("article", "repeat", 2)?;
+    item.title = "已删除的内容不再覆盖".into();
+    assert_eq!(db.upsert_articles(&[item])?, 0);
+    assert_eq!(db.get_article("repeat")?.unwrap().title, "相同的标题");
     Ok(())
 }
