@@ -364,7 +364,13 @@
     "discoverHint": "前往「探索发现」逛更多源与在线书库",
     "discover": "前往探索发现 →",
     "subscribeError": "订阅失败，请重试（%{error}）",
-    "sourceSubscribeError": "订阅「%{name}」失败（%{error}）"
+    "sourceSubscribeError": "订阅「%{name}」失败（%{error}）",
+    "groupView": "视图",
+    "toggleSidebar": "切换左侧栏",
+    "toggleInspector": "切换右侧伴读栏",
+    "toggleCaptions": "切换字幕栏",
+    "focusReading": "专注阅读",
+    "leaveFocus": "退出专注阅读"
   },
   "time": {
     "justNow": "刚刚",

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: depends on Clipboard from "nsh", sipApi, appStore, bookStore, openSubscriptionManager from FeedGroups, Icons, PLATFORM_ORDER/platformBadgeMeta from socialMeta, SIP_THEMES from tokens
- * [OUTPUT]: exports CommandAction interface (含精简展示标签与隐藏 keywords 检索词) and buildCommandCatalog() reactive command list builder (含订阅整理台快捷指令) for Spotlight Cmd+K
+ * [INPUT]: SipShell 提供当前可用的分栏操作。depends on Clipboard from "nsh", sipApi, appStore, bookStore, openSubscriptionManager from FeedGroups, Icons, PLATFORM_ORDER/platformBadgeMeta from socialMeta, SIP_THEMES from tokens
+ * [OUTPUT]: WorkspaceCommands 区分文章和播放器。exports CommandAction interface (含精简展示标签与隐藏 keywords 检索词) and buildCommandCatalog() reactive command list builder (含订阅整理台快捷指令) for Spotlight Cmd+K
  * [POS]: Static + subscribed-channel command registry extracted from CommandModal to keep modal UI concise and modular
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -8,7 +8,6 @@ import { Clipboard } from "nsh";
 import { sipApi } from "../api/client";
 import {
   enterSidebarEditMode,
-  inspectorVisible,
   loadCurrentStream,
   markCurrentAllRead,
   mediaShows,
@@ -20,7 +19,6 @@ import {
   setAppColorMode,
   setAppTheme,
   setAppUiLanguage,
-  sidebarVisible,
   sipSettings,
   socialFeeds,
   subscribedQiaomuSources,
@@ -66,7 +64,9 @@ import {
   Headphones,
   Highlighter,
   Inbox,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   Monitor,
   Palette,
   PanelLeftClose,
@@ -90,7 +90,15 @@ export interface CommandAction {
   run: () => void;
 }
 
-export function buildCommandCatalog(): CommandAction[] {
+export interface WorkspaceCommands {
+  toggleNavigation: () => void;
+  toggleCompanion?: () => void;
+  toggleFocus?: () => void;
+  focused: boolean;
+  media: boolean;
+}
+
+export function buildCommandCatalog(workspace: WorkspaceCommands): CommandAction[] {
   const base: CommandAction[] = [
     {
       id: "nav-inbox",
@@ -395,22 +403,31 @@ export function buildCommandCatalog(): CommandAction[] {
     },
     {
       id: "act-focus",
-      label: "切换左侧栏",
-      group: "视图",
-      keywords: "sidebar focus 专注阅读",
+      label: t("command.toggleSidebar"),
+      group: t("command.groupView"),
+      keywords: "sidebar navigation 导航",
       shortcut: "[",
       icon: PanelLeftClose,
-      run: () => sidebarVisible.update((v) => !v),
+      run: workspace.toggleNavigation,
     },
-    {
+    ...(workspace.toggleFocus ? [{
+      id: "act-reading-focus",
+      label: workspace.focused ? t("command.leaveFocus") : t("command.focusReading"),
+      group: t("command.groupView"),
+      keywords: "reading focus 专注阅读",
+      shortcut: "F",
+      icon: workspace.focused ? Minimize2 : Maximize2,
+      run: workspace.toggleFocus,
+    }] : []),
+    ...(workspace.toggleCompanion ? [{
       id: "act-inspector",
-      label: "切换右侧伴读栏",
-      group: "视图",
-      keywords: "inspector ai 助手 笔记栏",
+      label: workspace.media ? t("command.toggleCaptions") : t("command.toggleInspector"),
+      group: t("command.groupView"),
+      keywords: workspace.media ? "transcript 字幕" : "inspector ai 助手 笔记栏",
       shortcut: "]",
       icon: PanelRightOpen,
-      run: () => inspectorVisible.update((v) => !v),
-    },
+      run: workspace.toggleCompanion,
+    }] : []),
     {
       id: "act-toggle-color-mode",
       label: "切换浅色 / 深色模式",

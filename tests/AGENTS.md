@@ -56,7 +56,7 @@ BriefingStudio.tsx: 预载首访模块，供 macOS 和无头测试使用。以�
 BriefingVideo.test.ts: 验证日报预制限制、偏好、进度文案和换风格的选择、取消与确认。
 
 ReaderScale.tsx: 模拟另一设备批量已读和分组末集带字幕。用合成订阅和文章挂载 SipShell。模拟大库阅读、换栏和收藏。
-ReaderScale.test.tsx: 覆盖同步后跨页阅读、查找节目、保留播放、输入焦点和窄窗。验证千条订阅的挂载上限、滚动、切换、分组和隐藏恢复。
+ReaderScale.test.tsx: 验证专注、伴读和字幕命令。覆盖同步后跨页阅读、查找节目、保留播放、输入焦点和窄窗。验证千条订阅的挂载上限、滚动、切换、分组和隐藏恢复。
 
 mediaContextMenu.test.ts: 验证节目菜单和后台下载。
 globalShortcuts.test.ts: 验证系统快捷键。

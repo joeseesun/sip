@@ -364,7 +364,13 @@
     "discoverHint": "他のフィードやオンライン書庫を探す",
     "discover": "見つける →",
     "subscribeError": "購読できませんでした（%{error}）",
-    "sourceSubscribeError": "「%{name}」を購読できませんでした（%{error}）"
+    "sourceSubscribeError": "「%{name}」を購読できませんでした（%{error}）",
+    "groupView": "表示",
+    "toggleSidebar": "サイドバーの表示切替",
+    "toggleInspector": "読書パネルの表示切替",
+    "toggleCaptions": "字幕パネルの表示切替",
+    "focusReading": "集中して読む",
+    "leaveFocus": "集中モードを終了"
   },
   "time": {
     "justNow": "たった今",

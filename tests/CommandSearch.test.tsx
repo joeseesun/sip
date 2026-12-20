@@ -8,8 +8,8 @@ import { expect, open, test } from "nsh/test";
 
 const input = "id:command-input";
 const podcast = "id:cmd-card-media-feeds.megaphone.fm/latentspace";
-async function openSearch(locale = "zh-CN") {
-  const app = await open("./SubscriptionManagement.tsx", { platform: "macos", locale, clock: {} });
+async function openSearch() {
+  const app = await open("./SubscriptionManagement.tsx", { platform: "macos", locale: "zh-CN", clock: {} });
   await app.setViewport(980, 640);
   await app.waitFor("id:sidebar-cmd-btn");
   await app.press("id:sidebar-cmd-btn");
@@ -156,12 +156,17 @@ test("同词手动刷新保留卡片，连续点击不会重复发送", async ()
   expect(app.value(input)).toBe("fresh");
 });
 
-for (const [locale, local, retry] of [
-  ["zh-CN", "站内已有", "重试"], ["zh-TW", "我的資料庫", "重試"],
-  ["en", "Library", "Retry"], ["ja", "ライブラリ", "再試行"],
+for (const [locale, name, local, retry] of [
+  ["zh-CN", "简体中文", "站内已有", "重试"], ["zh-TW", "繁體中文", "我的資料庫", "重試"],
+  ["en", "English", "Library", "Retry"], ["ja", "日本語", "ライブラリ", "再試行"],
 ]) {
   test("窄窗中搜索分类、失败和重试跟随界面语言 · " + locale, async () => {
-    using app = await openSearch(locale);
+    using app = await openSearch();
+    await app.type(input, ">" + name);
+    await app.waitFor("id:lang-" + locale);
+    await app.press("id:lang-" + locale);
+    await app.keyboard.press("mod+k");
+    await app.waitFor(input);
     await app.type(input, "timeout");
     await app.waitFor("id:cmd-retry-sources");
     await app.wait(120);

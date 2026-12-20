@@ -1,5 +1,5 @@
 /**
- * [INPUT]: i18n 提供搜索提示。commandSearch 分开调度本地和在线结果。depends on nsh primitives (computed, effect, keymap, Scroll, signal, Text, View), Dialog/Input from "nsh/base", sipApi, appStore, bookStore, hackerBooks, discoverSearch, commandCatalog, CommandSearchCanvas, PreviewDrawer, SipArt (SipSpinner), Icons, format utilities, tokens
+ * [INPUT]: SipShell 传入 WorkspaceCommands。i18n 提供搜索提示。commandSearch 分开调度本地和在线结果。depends on nsh primitives (computed, effect, keymap, Scroll, signal, Text, View), Dialog/Input from "nsh/base", sipApi, appStore, bookStore, hackerBooks, discoverSearch, commandCatalog, CommandSearchCanvas, PreviewDrawer, SipArt (SipSpinner), Icons, format utilities, tokens
  * [OUTPUT]: CommandModal 区分自动查询和手动刷新。按内容限定面板高度。dismissCommandStep 依次退出预览和搜索。
  * [POS]: 全局命令与搜索入口。优先读取本地库，异步补齐各平台结果，按键值跟随选择。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -37,7 +37,7 @@ import type {
 import { buildLinkDirectSpec, normDiscoverUrl } from "../utils/discoverSearch";
 import { looksLikeLink } from "../utils/format";
 import { SIP_ACCENT } from "../utils/tokens";
-import { buildCommandCatalog, type CommandAction } from "./commandCatalog";
+import { buildCommandCatalog, type CommandAction, type WorkspaceCommands } from "./commandCatalog";
 import { type CommandNavItem, CommandSearchCanvas } from "./CommandSearchCanvas";
 import { loadCatalog, matchesBookName, type Catalog } from "./hackerBooks";
 import { CommandIcon, Ico, Link2, Search, X } from "./Icons";
@@ -53,7 +53,7 @@ export function dismissCommandStep(): boolean {
   return true;
 }
 
-export function CommandModal() {
+export function CommandModal(props: { workspace: WorkspaceCommands }) {
   const query = signal("");
   const localCatalogQuery = signal("");
   const previewTarget = signal<DiscoverPreviewTarget | null>(null);
@@ -161,7 +161,7 @@ export function CommandModal() {
     }
   });
 
-  const allCommands = computed<CommandAction[]>(() => buildCommandCatalog());
+  const allCommands = computed<CommandAction[]>(() => buildCommandCatalog(props.workspace));
   const isCommandOnlyMode = computed(() => query().trim().startsWith(">"));
   const isLinkMode = computed(() => {
     const raw = query().trim();

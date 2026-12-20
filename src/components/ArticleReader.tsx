@@ -1,6 +1,6 @@
 /**
- * [INPUT]: workspaceLayout 提供正文最小宽度。videoSource 提供原文。useChatVideoGen 隔离单次联网与视频编辑。Popup 在根层显示菜单。SelectionBar 传递原始文章、上下文和选区起点。WordCard 提供选词与语境收藏。WalkView 提供漫步返回按钮。SipTooltip 提供自定义图标悬停提示。SIP_ACCENT 提供品牌橙。bilingual 分批翻译长文。articlePrefetch 按文章缓存成功译文，articleImages 提供文档内联图片归一化与全屏灯箱入口，AdaptiveMediaGrid 提供自适应自然比例画廊，SocialVideoPlayer 提供行内视频播放，HnReaderPane 提供 Hacker News 原文×速读×评论双核阅读。depends on nsh primitives (AudioPlayer, Clipboard, openUrl, Overlay), TextView/Input from "nsh/base", appStore, fonts, socialMeta (incl. formatDisplaySocialHandle), textHighlights, Icons, MediaCardDeckPanel, SipPixelFriend, ReadingType
- * [OUTPUT]: 按实际正文宽度换行语言选项、调整页边距和限制伴读栏。按文章 ID 区分问答忙碌状态。防止重复保存和导出。用收藏夹保存文章，非中文文章、动态与引用分批显示译文。重试只补缺段（失败或空返回时就近展示行内重试/AI 设置/仅看原文恢复条，零静默吞错），支持微博截断长文与引用按需展开（`/social/weibo-hydrate`）、行内视频播放、外链抓全文与 Hacker News 双核精读，正文/外链/问答图片点击直达全局 MediaLightbox。 exports ArticleReader with Readwise-style header, custom toolbar tooltips, persistent in-article TextView highlights, anchored selection pill, and 3-tab Inspector (AI 对话 | 卡片 | 摘录笔记)
+ * [INPUT]: SipShell 提供专注状态及切换操作。workspaceLayout 提供正文最小宽度。videoSource 提供原文。useChatVideoGen 隔离单次联网与视频编辑。Popup 在根层显示菜单。SelectionBar 传递原始文章、上下文和选区起点。WordCard 提供选词与语境收藏。WalkView 提供漫步返回按钮。SipTooltip 提供自定义图标悬停提示。SIP_ACCENT 提供品牌橙。bilingual 分批翻译长文。articlePrefetch 按文章缓存成功译文，articleImages 提供文档内联图片归一化与全屏灯箱入口，AdaptiveMediaGrid 提供自适应自然比例画廊，SocialVideoPlayer 提供行内视频播放，HnReaderPane 提供 Hacker News 原文×速读×评论双核阅读。depends on nsh primitives (AudioPlayer, Clipboard, openUrl, Overlay), TextView/Input from "nsh/base", appStore, fonts, socialMeta (incl. formatDisplaySocialHandle), textHighlights, Icons, MediaCardDeckPanel, SipPixelFriend, ReadingType
+ * [OUTPUT]: 专注模式为系统窗口控件保留空间。按实际正文宽度换行语言选项、调整页边距和限制伴读栏。按文章 ID 区分问答忙碌状态。防止重复保存和导出。用收藏夹保存文章，非中文文章、动态与引用分批显示译文。重试只补缺段（失败或空返回时就近展示行内重试/AI 设置/仅看原文恢复条，零静默吞错），支持微博截断长文与引用按需展开（`/social/weibo-hydrate`）、行内视频播放、外链抓全文与 Hacker News 双核精读，正文/外链/问答图片点击直达全局 MediaLightbox。 exports ArticleReader with Readwise-style header, custom toolbar tooltips, persistent in-article TextView highlights, anchored selection pill, and 3-tab Inspector (AI 对话 | 卡片 | 摘录笔记)
  * [POS]: 信息流或正文加载时先显示骨架。加载结束仍未选文时显示阅读提示。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -239,7 +239,9 @@ import {
   Languages,
   Layers,
   Link2,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -279,8 +281,11 @@ export function ArticleReader(props: {
   hideSidebarToggle?: boolean;
   sidebarInline?: boolean;
   onToggleNavigation?: () => void;
+  focused?: boolean;
+  onToggleFocus?: () => void;
 } = {}) {
   const navigationVisible = () => props.sidebarInline ?? sidebarVisible();
+  const focusLabel = () => t(props.focused ? "command.leaveFocus" : "command.focusReading");
   const toggleNavigation = () => {
     if (props.onToggleNavigation) props.onToggleNavigation();
     else sidebarVisible.update(v => !v);
@@ -1871,7 +1876,8 @@ export function ArticleReader(props: {
   const separateModes = () => {
     const width = readerWidth();
     const modeWidth = (hasMultipleVersions() ? 210 : 0) + (isForeignBody() ? 210 : 0);
-    const navigation = (isFromWalk() ? 105 : 0) + (readerReturnStack().length ? 125 : 0);
+    const navigation = (isFromWalk() ? 105 : 0) + (readerReturnStack().length ? 125 : 0)
+      + (props.onToggleFocus ? 36 : 0) + (props.focused ? SIP_LAYOUT.TRAFFIC_LIGHT_SAFE_LEFT : 0);
     return width > 0 && width < 410 + modeWidth + navigation;
   };
   function ReadingModes() {
@@ -1967,7 +1973,7 @@ export function ArticleReader(props: {
           class="flex-row items-center justify-between gap-2 pr-4 border-b border-border bg-background"
           style={{
             height: SIP_LAYOUT.TOP_BAR_H,
-            paddingLeft: isFromWalk() && !sidebarVisible() ? SIP_LAYOUT.TRAFFIC_LIGHT_SAFE_LEFT : 16,
+            paddingLeft: props.focused || (isFromWalk() && !sidebarVisible()) ? SIP_LAYOUT.TRAFFIC_LIGHT_SAFE_LEFT : 16,
           }}
         >
         <View class="flex-row items-center gap-2 min-w-0">
@@ -1975,9 +1981,9 @@ export function ArticleReader(props: {
             <View
               testID="article-navigation"
               onPress={toggleNavigation}
-              accessibilityLabel={navigationVisible() ? "收起左侧栏" : "展开左侧栏"}
+              accessibilityLabel={navigationVisible() ? t("common.collapseSidebar") : t("common.expandSidebar")}
               role="button"
-              tooltip={<SipTooltip label={() => (navigationVisible() ? "收起左侧栏" : "展开左侧栏")} />}
+              tooltip={<SipTooltip label={() => navigationVisible() ? t("common.collapseSidebar") : t("common.expandSidebar")} shortcut="[" />}
               style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, width: SIP_LAYOUT.TOOLBAR_BTN_H, flexShrink: 0 }}
               class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
             >
@@ -1986,6 +1992,26 @@ export function ArticleReader(props: {
                 size={15}
                 class="text-muted-foreground"
               />
+            </View>
+          </If>
+
+          <If when={Boolean(props.onToggleFocus) && Boolean(activeArticle() || props.focused)}>
+            <View
+              testID="article-focus"
+              onPress={() => props.onToggleFocus?.()}
+              accessibilityLabel={focusLabel()}
+              accessibilityState={{ selected: Boolean(props.focused) }}
+              role="button"
+              tooltip={<SipTooltip label={focusLabel} shortcut="F" />}
+              style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, flexShrink: 0, minWidth: SIP_LAYOUT.TOOLBAR_BTN_H }}
+              class={props.focused
+                ? "flex-row items-center gap-1.5 px-2 rounded-md hover:bg-accent active:opacity-75"
+                : "items-center justify-center rounded-md hover:bg-accent active:opacity-75"}
+            >
+              <Ico icon={props.focused ? Minimize2 : Maximize2} size={15} class="text-muted-foreground" />
+              <If when={props.focused && readerWidth() >= 760 && !hasModes() && !readerReturnStack().length}>
+                <Text class="text-[12px] text-muted-foreground">{focusLabel()}</Text>
+              </If>
             </View>
           </If>
 

@@ -364,7 +364,13 @@
     "discoverHint": "前往「探索發現」瀏覽更多來源與線上書庫",
     "discover": "前往探索發現 →",
     "subscribeError": "訂閱失敗，請重試（%{error}）",
-    "sourceSubscribeError": "無法訂閱「%{name}」（%{error}）"
+    "sourceSubscribeError": "無法訂閱「%{name}」（%{error}）",
+    "groupView": "檢視",
+    "toggleSidebar": "切換側邊欄",
+    "toggleInspector": "切換右側伴讀欄",
+    "toggleCaptions": "切換字幕欄",
+    "focusReading": "專注閱讀",
+    "leaveFocus": "退出專注閱讀"
   },
   "time": {
     "justNow": "剛剛",

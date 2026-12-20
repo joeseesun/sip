@@ -1,6 +1,6 @@
 /**
  * [INPUT]: workspaceLayout 分配窗口宽度。SipDialog 提供跨弹窗的反馈层。FontPicker 提供全局本机字体选择器。自定义选文工具时屏蔽页面快捷键。 study 区分字幕搜索和弹窗。playback 在节目页接收快捷键。MediaLightbox 提供全局全屏图片灯箱。depends on nsh primitives (keymap), appStore, useFolderScan, FeedGroupDialog, LocalFolderDialog, SelectionTools, WordCard, WalkView, walk, Sidebar, StreamList, ArticleReader, MediaWorkspace, DiscoverView, HighlightsView, VocabView, SettingsView, CommandModal, PosterModal, OnboardingOverlay
- * [OUTPUT]: 窄窗按需显示订阅侧栏。Esc 先关弹层，再收起侧栏或伴读栏。Mod+F 重新聚焦列表搜索。输入结束后可用 J/K 浏览结果，在播放页查找字幕。窗口前后台切换同步触发阅读心跳刷盘（`handleAppLifecycleChange`）。裸单键快捷键严格按活跃视图作用域隔离（文章阅读 / 音视频 / 电子书 / 漫步 / 灯箱 / 动态卡片），知识本（含生词拼写）、书架、发现与设置页不响应文章/媒体单字母快捷键。L 仅在媒体页快进，灯箱激活时 ←/→/H/L/Home/End 切图、=/−/0 缩放、O 打开原图、Esc 优先退出灯箱。Toast 用底色区分错误。T 键在阅读与动态页循环切换双语模式。漫步页支持 ←/→、J/K 与空格切换并受弹层守卫拦截。启动直接进入工作区。使用指南仅手动打开。exports SipShell borderless Readwise-style desktop workspace with scoped global keyboard shortcuts and zero redundant top TitleBar
+ * [OUTPUT]: 专注阅读保留当前文章和伴读状态。窄窗按需显示订阅侧栏。Esc 先关弹层，再收起侧栏或伴读栏。Mod+F 重新聚焦列表搜索。输入结束后可用 J/K 浏览结果，在播放页查找字幕。窗口前后台切换同步触发阅读心跳刷盘（`handleAppLifecycleChange`）。裸单键快捷键严格按活跃视图作用域隔离（文章阅读 / 音视频 / 电子书 / 漫步 / 灯箱 / 动态卡片），知识本（含生词拼写）、书架、发现与设置页不响应文章/媒体单字母快捷键。L 仅在媒体页快进，灯箱激活时 ←/→/H/L/Home/End 切图、=/−/0 缩放、O 打开原图、Esc 优先退出灯箱。Toast 用底色区分错误。T 键在阅读与动态页循环切换双语模式。漫步页支持 ←/→、J/K 与空格切换并受弹层守卫拦截。启动直接进入工作区。使用指南仅手动打开。exports SipShell borderless Readwise-style desktop workspace with scoped global keyboard shortcuts and zero redundant top TitleBar
  * [POS]: Top-level UI shell orchestrating full-height 3-pane layout, Knowledge Studio views, global keymap, and modals
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -397,8 +397,19 @@ export function SipShell(props: PosterOptions = {}) {
   const isArticleReadingView = () =>
     (!isStudioMode() && !isEffectiveMediaView()) ||
     (fromWalk() && activeChannel().mode !== "media");
-  // True only when StreamList is mounted alongside ArticleReader
+  // 专注阅读仍可用 J/K 浏览同一列表。
   const isStreamNavigableView = () => !isStudioMode() && !isEffectiveMediaView();
+  const focusChannel = signal<ReturnType<typeof activeChannel> | null>(null);
+  const readingFocus = computed(() => focusChannel() === activeChannel() && isStreamNavigableView());
+  const canFocus = () => isStreamNavigableView() && Boolean(activeArticle());
+  const toggleFocus = () => {
+    if (readingFocus()) focusChannel.set(null);
+    else if (canFocus()) focusChannel.set(activeChannel());
+  };
+  const revealSearch = () => {
+    focusChannel.set(null);
+    focusStreamSearch();
+  };
   const drawerOpen = signal(false);
   const columns = computed(() => fitWorkspace({
     width: windowSize().width || 1380,
@@ -412,12 +423,39 @@ export function SipShell(props: PosterOptions = {}) {
   }));
   const closeDrawer = () => drawerOpen.set(false);
   const toggleNavigation = () => {
+    if (readingFocus()) {
+      focusChannel.set(null);
+      if (columns().drawer) drawerOpen.set(true);
+      else {
+        sidebarVisible.set(true);
+        sidebarCollapsed.set(false);
+      }
+      return;
+    }
     if (columns().drawer) drawerOpen.update(open => !open);
     else sidebarVisible.update(visible => !visible);
+  };
+  const toggleSidebarShortcut = () => {
+    if (readingFocus() || columns().drawer) return toggleNavigation();
+    if (!sidebarVisible()) {
+      sidebarVisible.set(true);
+      sidebarCollapsed.set(false);
+    } else {
+      sidebarCollapsed.update(v => !v);
+    }
+  };
+  const canToggleCompanion = () => isEffectiveMediaView()
+    ? !mediaFullscreen() && Boolean(activeEpisodeDetail())
+    : isArticleReadingView() || readingBook();
+  const toggleCompanion = () => {
+    if (!canToggleCompanion()) return;
+    if (isEffectiveMediaView()) mediaPanelVisible.update(v => !v);
+    else inspectorVisible.update(v => !v);
   };
   let drawerChannel = activeChannel();
   effect(() => {
     const channel = activeChannel();
+    if (focusChannel() && !readingFocus()) focusChannel.set(null);
     if (drawerOpen() && (channel !== drawerChannel || !columns().drawer)) closeDrawer();
     drawerChannel = channel;
   });
@@ -452,7 +490,7 @@ export function SipShell(props: PosterOptions = {}) {
       return;
     }
     if (overlayBlocked()) return;
-    if (isStreamNavigableView() || searchOpen()) focusStreamSearch();
+    if (isStreamNavigableView() || searchOpen()) revealSearch();
     else if (!pane()) media("find");
   }, { when: "notEditing" });
   keymap.bind("mod+[", ({ keystroke }) => {
@@ -556,6 +594,7 @@ export function SipShell(props: PosterOptions = {}) {
         return;
       }
       if (drawerOpen()) { closeDrawer(); return; }
+      if (readingFocus()) { toggleFocus(); return; }
       if (searchOpen()) {
         closeStreamSearch();
         return;
@@ -726,29 +765,15 @@ export function SipShell(props: PosterOptions = {}) {
       "[": () => {
         if (drawerOpen() && !commandOpen()) { closeDrawer(); return; }
         if (overlayBlocked() || activeChannel().mode === "vocab") return;
-        if (columns().drawer) { toggleNavigation(); return; }
-        if (!sidebarVisible()) {
-          sidebarVisible.set(true);
-          sidebarCollapsed.set(false);
-        } else {
-          sidebarCollapsed.update((v) => !v);
-        }
+        toggleSidebarShortcut();
       },
       "]": () => {
         if (overlayBlocked()) return;
-        if (isEffectiveMediaView()) {
-          if (!mediaFullscreen()) mediaPanelVisible.update(v => !v);
-          return;
-        }
-        if (isArticleReadingView() || readingBook()) {
-          inspectorVisible.update((v) => !v);
-        }
+        toggleCompanion();
       },
       "/": () => {
         if (overlayBlocked()) return;
-        if (!isStudioMode()) {
-          searchOpen.set(true);
-        }
+        if (!isStudioMode()) revealSearch();
       },
       e: () => {
         if (!overlayBlocked() && isStreamNavigableView()) void archiveAndAdvance();
@@ -764,7 +789,7 @@ export function SipShell(props: PosterOptions = {}) {
         if (art) void toggleArticleBookmark(art);
       },
       f: () => {
-        if (!overlayBlocked()) media("full");
+        if (!overlayBlocked() && !media("full")) toggleFocus();
       },
       c: () => {
         if (!overlayBlocked()) media("captions");
@@ -888,19 +913,21 @@ export function SipShell(props: PosterOptions = {}) {
     <View class="flex-1 bg-background flex-row overflow-hidden">
       {/* Left Warm Editorial Navigation Rail + Draggable Splitter (hidden in Cinema Fullscreen) */}
       <If when={columns().inline && !mediaFullscreen()}>
-        <Sidebar width={columns().sidebar} />
-        <If when={!sidebarCollapsed()}>
-          <Splitter
-            testID="splitter-sidebar"
-            value={() => columns().sidebar}
-            min={184}
-            max={() => columns().maxSidebar}
-            defaultValue={226}
-            edge="right"
-            onChange={(w) => sidebarWidth.set(w)}
-            onCommit={(w) => void updateSipTypography({ sidebarWidth: w })}
-          />
-        </If>
+        <View class="flex-row shrink-0" style={{ display: readingFocus() ? "none" : "flex" }}>
+          <Sidebar width={columns().sidebar} />
+          <If when={!sidebarCollapsed()}>
+            <Splitter
+              testID="splitter-sidebar"
+              value={() => columns().sidebar}
+              min={184}
+              max={() => columns().maxSidebar}
+              defaultValue={226}
+              edge="right"
+              onChange={(w) => sidebarWidth.set(w)}
+              onCommit={(w) => void updateSipTypography({ sidebarWidth: w })}
+            />
+          </If>
+        </View>
       </If>
 
       {/* Main Content Area: Either Full-Width Knowledge Studio OR StreamList + Draggable Splitter + Reader/Media */}
@@ -909,21 +936,28 @@ export function SipShell(props: PosterOptions = {}) {
         else={
           <View class="flex-1 min-w-0 flex-row overflow-hidden">
             <If when={!mediaFullscreen()}>
-              <StreamList width={columns().stream} sidebarInline={columns().inline} />
-              <Splitter
-                testID="splitter-stream"
-                value={() => columns().stream}
-                min={250}
-                max={() => columns().maxStream}
-                defaultValue={320}
-                edge="right"
-                onChange={(w) => streamWidth.set(w)}
-                onCommit={(w) => void updateSipTypography({ streamWidth: w })}
-              />
+              <StreamList width={columns().stream} sidebarInline={columns().inline} hidden={readingFocus()} />
+              <If when={!readingFocus()}>
+                <Splitter
+                  testID="splitter-stream"
+                  value={() => columns().stream}
+                  min={250}
+                  max={() => columns().maxStream}
+                  defaultValue={320}
+                  edge="right"
+                  onChange={(w) => streamWidth.set(w)}
+                  onCommit={(w) => void updateSipTypography({ streamWidth: w })}
+                />
+              </If>
             </If>
             <If
               when={isEffectiveMediaView()}
-              else={<ArticleReader onToggleNavigation={toggleNavigation} sidebarInline={columns().inline} />}
+              else={<ArticleReader
+                onToggleNavigation={toggleNavigation}
+                sidebarInline={columns().inline && !readingFocus()}
+                focused={readingFocus()}
+                onToggleFocus={toggleFocus}
+              />}
             >
               <MediaWorkspace onToggleNavigation={toggleNavigation} sidebarInline={columns().inline} />
             </If>
@@ -981,7 +1015,13 @@ export function SipShell(props: PosterOptions = {}) {
       <LocalFolderDialog />
       <FeedGroupDialog />
       <SubscriptionActionDialog />
-      <CommandModal />
+      <CommandModal workspace={{
+        toggleNavigation: toggleSidebarShortcut,
+        toggleCompanion: canToggleCompanion() ? toggleCompanion : undefined,
+        toggleFocus: canFocus() ? toggleFocus : undefined,
+        focused: readingFocus(),
+        media: isEffectiveMediaView(),
+      }} />
       <ActivityCenterDialog />
       <AiMemoryDialog />
       <PosterModal renderPoster={props.renderPoster} />

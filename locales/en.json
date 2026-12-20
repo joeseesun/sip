@@ -364,7 +364,13 @@
     "discoverHint": "Browse more feeds and online libraries",
     "discover": "Discover →",
     "subscribeError": "Couldn’t subscribe (%{error})",
-    "sourceSubscribeError": "Couldn’t subscribe to “%{name}” (%{error})"
+    "sourceSubscribeError": "Couldn’t subscribe to “%{name}” (%{error})",
+    "groupView": "View",
+    "toggleSidebar": "Toggle sidebar",
+    "toggleInspector": "Toggle reading panel",
+    "toggleCaptions": "Toggle transcript panel",
+    "focusReading": "Focus on article",
+    "leaveFocus": "Exit reading focus"
   },
   "time": {
     "justNow": "Just now",

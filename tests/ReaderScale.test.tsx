@@ -1,6 +1,6 @@
 /**
  * [INPUT]: ReaderScale 和 Player 提供侧栏、阅读器与播放器。
- * [OUTPUT]: 验证分组检索、跨设备标记已读后连续翻页、输入焦点、订阅行复用与窄窗列宽。
+ * [OUTPUT]: 验证专注模式、伴读和字幕命令、分组检索、跨设备标记已读后连续翻页、输入焦点、订阅行复用与窄窗列宽。
  * [POS]: 用可重复的渲染工作量检查退化。耗时留给单独的性能对照。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -218,3 +218,61 @@ for (const mode of ["local", "sync"]) {
     }
   });
 }
+
+test("专注阅读保留笔记、连续切文与分栏偏好，Esc 先退出专注", async () => {
+  using app = await openReader({ "audit.size": "36" });
+  await app.waitFor("text:河畔观察手记 · 1 篇");
+  const width = (id: string) => app.layout("id:" + id)!.width;
+  const focus = "id:article-focus";
+  expect(app.accessibility(focus)?.selected).toBe(false);
+  await app.press(focus);
+  await app.wait(100);
+  expect(app.accessibility(focus)?.selected).toBe(true);
+  expect(width("article-column")).toBeGreaterThanOrEqual(1378);
+  expect(app.layout("id:article-navigation")!.x).toBeGreaterThanOrEqual(70);
+  await app.keyboard.press("h");
+  await app.waitFor("id:article-inspector");
+  await app.setViewport(980, 640);
+  await app.wait(100);
+  expect(width("article-column")).toBeGreaterThanOrEqual(498);
+  expect(app.layout(focus)?.clipped).toBe(false);
+  await app.keyboard.press("j");
+  await app.waitFor("text:河畔观察手记 · 2 篇");
+  await app.keyboard.press("escape");
+  expect(app.accessibility(focus)?.selected).toBe(false);
+  expect(app.shows("id:article-inspector")).toBe(true);
+  expect(app.accessibility("id:stream-article-article-1")?.selected).toBe(true);
+  await app.keyboard.press("escape");
+  await app.setViewport(1380, 860);
+  await app.wait(100);
+  expect(width("sidebar-expanded")).toBe(226);
+  expect(width("stream-column")).toBe(320);
+  await app.keyboard.press("f");
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:stream-search-input");
+  expect(app.accessibility(focus)?.selected).toBe(false);
+});
+
+test("命令面板的专注和字幕切换与键盘使用相同的目标", async () => {
+  using app = await openReader({ "audit.size": "12" });
+  await app.waitFor("text:河畔观察手记 · 1 篇");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("id:command-input");
+  await app.type("id:command-input", ">专注阅读");
+  await app.waitFor("id:act-reading-focus");
+  await app.press("id:act-reading-focus");
+  expect(app.accessibility("id:article-focus")?.selected).toBe(true);
+  await app.keyboard.press("[");
+  expect(app.accessibility("id:article-focus")?.selected).toBe(false);
+  expect(app.shows("id:sidebar-expanded")).toBe(true);
+  using player = await open("./Player.tsx", { locale: "zh-CN", platform: "macos", clock: {} });
+  await player.waitFor("id:media-companion");
+  await player.keyboard.press("mod+k");
+  await player.waitFor("id:command-input");
+  await player.type("id:command-input", ">切换字幕栏");
+  await player.waitFor("id:act-inspector");
+  await player.press("id:act-inspector");
+  expect(player.shows("id:media-companion")).toBe(false);
+  await player.keyboard.press("]");
+  await player.waitFor("id:media-companion");
+});
