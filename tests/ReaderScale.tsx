@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 读取测试存储中的订阅规模和显示偏好。使用真实 SipShell。
- * [OUTPUT]: 分页前模拟外部同步已读标记。第 245 集有字幕，属于指定分组。
+ * [OUTPUT]: 可生成百段编号长文。分页前模拟外部同步已读标记。第 245 集有字幕，属于指定分组。
  * [POS]: 大库首屏、切文、搜索与窄窗回归的独立入口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -33,6 +33,7 @@ const articles: RssArticle[] = Array.from({ length: 120 }, (_, i) => ({
   summary: paragraphs[i % paragraphs.length], link: "", publishedTs: Math.floor(Date.now()/1000) - i * 1350 - 180,
   isRead: false, isBookmarked: false, hasRewrite: false, hasTranslation: false, readingMinutes: 3,
 }));
+let longArticle = false;
 let paged = false;
 let syncBeforeNextPage = false;
 let feeds: PersonalFeed[] = [];
@@ -44,6 +45,7 @@ let settings = {
 activeChannel.set({ mode: "all", label: "全部订阅" });
 sipApi.bootstrap = async () => {
   const count = Number(await Storage.getItem("audit.size")) || 1000;
+  longArticle = Boolean(await Storage.getItem("audit.long"));
   const paging = await Storage.getItem("audit.paged");
   paged = Boolean(paging);
   syncBeforeNextPage = paging === "sync";
@@ -110,7 +112,9 @@ sipApi.listArticles = async (opts) => {
 sipApi.getArticle = async (id, opts) => {
   const row = articles.find(a => a.id === id)!;
   if (opts?.markRead !== false) row.isRead = true;
-  const copy = [row.summary, ...paragraphs.filter(p => p !== row.summary)];
+  const copy = longArticle
+    ? Array.from({ length: 100 }, (_, i) => `第 ${i + 1} 段 · ${paragraphs[i % paragraphs.length]}`)
+    : [row.summary, ...paragraphs.filter(p => p !== row.summary)];
   copy.push("河畔观察手记 · " + (Number(id.slice(8)) + 1) + " 篇");
   return { article: { ...row, contentHtml: copy.map(p => "<p>" + p + "</p>").join("") } };
 };

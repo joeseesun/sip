@@ -1,6 +1,6 @@
 /**
  * [INPUT]: ReaderScale 和 Player 提供侧栏、阅读器与播放器。
- * [OUTPUT]: 验证专注模式、伴读和字幕命令、分组检索、跨设备标记已读后连续翻页、输入焦点、订阅行复用与窄窗列宽。
+ * [OUTPUT]: 验证长文换栏、专注模式、伴读和字幕命令、分组检索、跨设备标记已读后连续翻页、输入焦点、订阅行复用与窄窗列宽。
  * [POS]: 用可重复的渲染工作量检查退化。耗时留给单独的性能对照。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -218,6 +218,53 @@ for (const mode of ["local", "sync"]) {
     }
   });
 }
+
+test("百段长文在专注与分栏之间切换时保持阅读位置", async () => {
+  using app = await openReader({ "audit.size": "20", "audit.long": "1" });
+  await app.setViewport(980, 640);
+  await app.waitFor("id:article-document");
+  await app.keyboard.press("h");
+  await app.wait(200);
+  const layout = (id: string) => app.layout("id:article-" + id)!;
+  const progress = () => (layout("progress")?.width ?? 0) / layout("column").width;
+  await app.scroll("id:article-scroll", 5600);
+  await app.wait(250);
+  const location = () => (layout("scroll").y - layout("document").y + 100) / layout("document").height;
+  const start = location();
+  await app.keyboard.press("f");
+  await app.wait(250);
+  expect(layout("column").width).toBeGreaterThan(580);
+  const focused = location();
+  await app.keyboard.press("escape");
+  await app.wait(250);
+  const back = location();
+  await app.keyboard.press("]");
+  await app.wait(250);
+  expect(app.shows("id:article-inspector")).toBe(false);
+  const noNotes = location();
+  await app.setViewport(1380, 860);
+  await app.wait(250);
+  const wider = location();
+  await app.setViewport(980, 640);
+  await app.wait(250);
+  const smaller = location();
+  await app.scroll("id:article-scroll", 12000);
+  await app.wait(250);
+  await app.keyboard.press("f");
+  await app.wait(250);
+  const bottom = (id: string) => layout(id).y + layout(id).height;
+  expect(Math.abs(bottom("scroll") - bottom("document"))).toBeLessThan(48);
+  expect(progress()).toBeGreaterThan(0.99);
+  await app.keyboard.press("j");
+  await app.waitFor("text:河畔观察手记 · 2 篇");
+  await app.wait(150);
+  expect(progress()).toBe(0);
+  expect(location()).toBeLessThan(0.02);
+  expect(start).toBeGreaterThan(0.12);
+  for (const position of [focused, back, noNotes, wider, smaller]) {
+    expect(Math.abs(position - start)).toBeLessThan(0.015);
+  }
+});
 
 test("专注阅读保留笔记、连续切文与分栏偏好，Esc 先退出专注", async () => {
   using app = await openReader({ "audit.size": "36" });

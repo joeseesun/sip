@@ -1,6 +1,6 @@
 /**
- * [INPUT]: SipShell 提供专注状态及切换操作。workspaceLayout 提供正文最小宽度。videoSource 提供原文。useChatVideoGen 隔离单次联网与视频编辑。Popup 在根层显示菜单。SelectionBar 传递原始文章、上下文和选区起点。WordCard 提供选词与语境收藏。WalkView 提供漫步返回按钮。SipTooltip 提供自定义图标悬停提示。SIP_ACCENT 提供品牌橙。bilingual 分批翻译长文。articlePrefetch 按文章缓存成功译文，articleImages 提供文档内联图片归一化与全屏灯箱入口，AdaptiveMediaGrid 提供自适应自然比例画廊，SocialVideoPlayer 提供行内视频播放，HnReaderPane 提供 Hacker News 原文×速读×评论双核阅读。depends on nsh primitives (AudioPlayer, Clipboard, openUrl, Overlay), TextView/Input from "nsh/base", appStore, fonts, socialMeta (incl. formatDisplaySocialHandle), textHighlights, Icons, MediaCardDeckPanel, SipPixelFriend, ReadingType
- * [OUTPUT]: 专注模式为系统窗口控件保留空间。按实际正文宽度换行语言选项、调整页边距和限制伴读栏。按文章 ID 区分问答忙碌状态。防止重复保存和导出。用收藏夹保存文章，非中文文章、动态与引用分批显示译文。重试只补缺段（失败或空返回时就近展示行内重试/AI 设置/仅看原文恢复条，零静默吞错），支持微博截断长文与引用按需展开（`/social/weibo-hydrate`）、行内视频播放、外链抓全文与 Hacker News 双核精读，正文/外链/问答图片点击直达全局 MediaLightbox。 exports ArticleReader with Readwise-style header, custom toolbar tooltips, persistent in-article TextView highlights, anchored selection pill, and 3-tab Inspector (AI 对话 | 卡片 | 摘录笔记)
+ * [INPUT]: Scroll 与正文上报布局。SipShell 提供专注状态及切换操作。workspaceLayout 提供正文最小宽度。videoSource 提供原文。useChatVideoGen 隔离单次联网与视频编辑。Popup 在根层显示菜单。SelectionBar 传递原始文章、上下文和选区起点。WordCard 提供选词与语境收藏。WalkView 提供漫步返回按钮。SipTooltip 提供自定义图标悬停提示。SIP_ACCENT 提供品牌橙。bilingual 分批翻译长文。articlePrefetch 按文章缓存成功译文，articleImages 提供文档内联图片归一化与全屏灯箱入口，AdaptiveMediaGrid 提供自适应自然比例画廊，SocialVideoPlayer 提供行内视频播放，HnReaderPane 提供 Hacker News 原文×速读×评论双核阅读。depends on nsh primitives (AudioPlayer, Clipboard, openUrl, Overlay), TextView/Input from "nsh/base", appStore, fonts, socialMeta (incl. formatDisplaySocialHandle), textHighlights, Icons, MediaCardDeckPanel, SipPixelFriend, ReadingType
+ * [OUTPUT]: 正文宽度变化时保留阅读位置。专注模式为系统窗口控件保留空间。按实际正文宽度换行语言选项、调整页边距和限制伴读栏。按文章 ID 区分问答忙碌状态。防止重复保存和导出。用收藏夹保存文章，非中文文章、动态与引用分批显示译文。重试只补缺段（失败或空返回时就近展示行内重试/AI 设置/仅看原文恢复条，零静默吞错），支持微博截断长文与引用按需展开（`/social/weibo-hydrate`）、行内视频播放、外链抓全文与 Hacker News 双核精读，正文/外链/问答图片点击直达全局 MediaLightbox。 exports ArticleReader with Readwise-style header, custom toolbar tooltips, persistent in-article TextView highlights, anchored selection pill, and 3-tab Inspector (AI 对话 | 卡片 | 摘录笔记)
  * [POS]: 信息流或正文加载时先显示骨架。加载结束仍未选文时显示阅读提示。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -511,6 +511,32 @@ export function ArticleReader(props: {
   const audioTime = signal(0);
   const audioDur = signal(0);
   const readProgress = signal(0);
+  let viewportHeight = 0;
+  let articleBox: Bounds | null = null;
+  function recordScroll(y: number, maxY: number) {
+    currentArticleScrollY = y;
+    lastArticleScrollMaxY = Math.max(0, maxY);
+    const ratio = maxY > 0 ? Math.min(1, Math.max(0, y / maxY)) : 0;
+    readProgress.set(Math.round(ratio * 100));
+  }
+
+  function layoutArticle(id: string, next: Bounds) {
+    if (id !== activeArticle()?.id || next.size.height <= 0) return;
+    const prev = articleBox;
+    articleBox = next;
+    if (!prev || prev.size.width === next.size.width || !articleScrollRef || !viewportHeight ||
+        currentArticleScrollY <= 0 || articleLoading() || pendingArticleScrollRestore()?.articleId === id) return;
+    // 以视口上方的正文为参照。忽略图片载入等只改变高度的事件。
+    const anchor = Math.min(100, viewportHeight / 4);
+    const ratio = (currentArticleScrollY - prev.origin.y + anchor) / prev.size.height;
+    const atEnd = lastArticleScrollMaxY > 0 && currentArticleScrollY >= lastArticleScrollMaxY - 1;
+    // Scroll 上下留白对称。重新排版后，已读到末尾的文章仍贴在底部。
+    const maxY = Math.max(0, next.size.height + next.origin.y * 2 - viewportHeight);
+    const target = next.origin.y + ratio * next.size.height - anchor;
+    const y = atEnd ? maxY : Math.max(0, Math.min(maxY, target));
+    recordScroll(y, maxY);
+    articleScrollRef.scrollTo({ y, animated: false });
+  }
   const ARTICLE_TTS_OWNER = "article-reader";
   const ttsOpen = signal(false);
   const ttsLoading = computed(() => ttsOpen() && sipTts.isOwner(ARTICLE_TTS_OWNER) && sipTts.state() === "loading");
@@ -588,6 +614,7 @@ export function ArticleReader(props: {
       void saveArticleMeta(flushId, { docNote: flushText });
     }
     lastResetArticleId = nextId;
+    articleBox = null;
     const pendingScroll = nextId ? pendingArticleScrollRestore() : null;
     if (pendingScroll && pendingScroll.articleId === nextId) {
       if (!articleLoading()) {
@@ -595,10 +622,8 @@ export function ArticleReader(props: {
       }
     } else {
       clearScrollRestoreTimer();
-      currentArticleScrollY = 0;
-      lastArticleScrollMaxY = 0;
+      recordScroll(0, 0);
       articleScrollRef?.scrollTo({ y: 0, animated: false });
-      readProgress.set(0);
     }
     selectedText.set("");
     selectionAnchor.set(null);
@@ -1092,13 +1117,13 @@ export function ArticleReader(props: {
     const v = articleVersion();
     if (v !== lastScrollVersion) {
       lastScrollVersion = v;
+      articleBox = null;
       const curId = activeArticle()?.id;
       const pending = pendingArticleScrollRestore();
       if (pending && curId && pending.articleId === curId) {
         return;
       }
-      currentArticleScrollY = 0;
-      lastArticleScrollMaxY = 0;
+      recordScroll(0, 0);
       articleScrollRef?.scrollTo({ y: 0, animated: false });
     }
   });
@@ -2639,6 +2664,7 @@ export function ArticleReader(props: {
       <If when={Boolean(activeArticle())}>
         <View class="w-full bg-muted" style={{ height: 1.5 }}>
           <View
+            testID="article-progress"
             class="h-full"
             style={{
               width: `${readProgress()}%`,
@@ -2664,6 +2690,7 @@ export function ArticleReader(props: {
       {/* Main Article Scroll Canvas */}
       <Scroll
         testID="article-scroll"
+        onLayout={e => { viewportHeight = e.bounds.size.height; }}
         ref={(r) => { articleScrollRef = r; }}
         smoothWheel
         scrollEventThrottle={48}
@@ -2678,20 +2705,8 @@ export function ArticleReader(props: {
           narrow() ? "px-6 py-7 items-center"
             : readerWidth() < 640 ? "px-8 py-8 items-center" : "px-12 py-10 items-center"
         }
-        onScroll={(e) => {
-          currentArticleScrollY = e.offset.y;
-          const maxY = Math.max(1, e.contentSize.height - e.size.height);
-          lastArticleScrollMaxY = maxY;
-          readProgress.set(Math.round(Math.min(1, Math.max(0, e.offset.y / maxY)) * 100));
-        }}
-        onScrollEnd={(e) => {
-          currentArticleScrollY = e.offset.y;
-          if (lastArticleScrollMaxY > 0) {
-            readProgress.set(
-              Math.round(Math.min(1, Math.max(0, e.offset.y / lastArticleScrollMaxY)) * 100)
-            );
-          }
-        }}
+        onScroll={e => recordScroll(e.offset.y, e.contentSize.height - e.size.height)}
+        onScrollEnd={e => recordScroll(e.offset.y, lastArticleScrollMaxY)}
       >
           <If
             when={activeArticle()}
@@ -2745,7 +2760,12 @@ export function ArticleReader(props: {
             }
           >
             {(art) => (
-              <View class="w-full gap-7" style={{ maxWidth: sipSettings().maxWidth }}>
+              <View
+                testID="article-document"
+                onLayout={e => layoutArticle(art().id, e.bounds)}
+                class="w-full gap-7"
+                style={{ maxWidth: sipSettings().maxWidth }}
+              >
                 {/* Masthead: Social Author Card for social posts vs Editorial Masthead for long-form articles */}
                 <If
                   when={isSocialArticle() && Boolean(socialMeta()) && !isHnArticle()}
