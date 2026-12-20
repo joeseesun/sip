@@ -1,6 +1,6 @@
 #![recursion_limit = "256"]
 /**
- * [INPUT]: rss_fts 维护全文索引。测试构建注入 test_state、media_request_tests 和 rss_scale_tests。rss_unsubscribe 统一订阅移除与保留规则。epub_digest 提供跨栏目/音视频混编 EPUB 3 电子书与极简排印封面打包。library_transfer 提供 16 格式稍后阅读自动识别迁移与全库主权 ZIP 备份。video_gen 编排导演、素材研究、原生渲染和交付。briefing_audio_export 提供每日早报多段音频拼接、静音留白、EBU R128 响度均衡、章节元数据与 MP3/M4A 导出。card_ai 提供卡片 AI 提炼与容错解析。system_fonts 扫描并缓存本机已安装字体供原生界面与电子书安全加载。study 接入精听。shadow_rpc 接入跟读打分。pdf_export 提供原生 A4 PDF 导出。http_client 提供动态代理客户端。transcript_history 保存上一版。cohere_worker 读取暂停标记。SubCast worker_main 解码音频并执行 Whisper。social_filter 提供非 AI NSFW 与垃圾小号过滤。weibo 提供微博登录校验、长文展开、超话、关注导入、搜索与单条剪藏。zhihu 提供知乎登录校验、懒图/外链归一、答主与专栏混排、关注与专栏导入、全站搜索及单篇剪藏。xiaohongshu 提供小红书 WKWebView 串行限流引擎、15 分钟风控熔断、xsec_token 缓存、博主搜索、主页笔记流与单篇按需水合。depends on nsh_core::prelude::*, router::dispatch
+ * [INPUT]: media_titles 缓存节目标题。rss_fts 维护全文索引。测试构建注入 test_state、media_request_tests、knowledge_search_tests 和 rss_scale_tests。rss_unsubscribe 统一订阅移除与保留规则。epub_digest 提供跨栏目/音视频混编 EPUB 3 电子书与极简排印封面打包。library_transfer 提供 16 格式稍后阅读自动识别迁移与全库主权 ZIP 备份。video_gen 编排导演、素材研究、原生渲染和交付。briefing_audio_export 提供每日早报多段音频拼接、静音留白、EBU R128 响度均衡、章节元数据与 MP3/M4A 导出。card_ai 提供卡片 AI 提炼与容错解析。system_fonts 扫描并缓存本机已安装字体供原生界面与电子书安全加载。study 接入精听。shadow_rpc 接入跟读打分。pdf_export 提供原生 A4 PDF 导出。http_client 提供动态代理客户端。transcript_history 保存上一版。cohere_worker 读取暂停标记。SubCast worker_main 解码音频并执行 Whisper。social_filter 提供非 AI NSFW 与垃圾小号过滤。weibo 提供微博登录校验、长文展开、超话、关注导入、搜索与单条剪藏。zhihu 提供知乎登录校验、懒图/外链归一、答主与专栏混排、关注与专栏导入、全站搜索及单篇剪藏。xiaohongshu 提供小红书 WKWebView 串行限流引擎、15 分钟风控熔断、xsec_token 缓存、博主搜索、主页笔记流与单篇按需水合。depends on nsh_core::prelude::*, router::dispatch
  * [OUTPUT]: 转写子进程在窗口创建前退出。exports SipEngine NSH native module (`request(route, body)`) to TSX
  * [POS]: Crate root of ext/sip-native registered via #[native_module("sip-native")]
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -9,6 +9,8 @@
 mod test_state;
 #[cfg(test)]
 mod media_request_tests;
+#[cfg(test)]
+mod knowledge_search_tests;
 #[cfg(test)]
 mod rss_scale_tests;
 mod activity_history;
@@ -70,6 +72,7 @@ mod mcp_handlers;
 mod mcp_omni;
 pub mod mcp_server;
 pub mod media;
+mod media_titles;
 pub mod media_save;
 mod models_catalog;
 mod obsidian_db;
