@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 读取测试存储中的订阅规模和显示偏好。使用真实 SipShell。
- * [OUTPUT]: 挂载离线文章和阅读标记。分组节目排在全库第 121 集之后。
+ * [OUTPUT]: 按已读状态分页。第 245 集有字幕，属于指定分组。
  * [POS]: 大库首屏、切文、搜索与窄窗回归的独立入口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -33,6 +33,7 @@ const articles: RssArticle[] = Array.from({ length: 120 }, (_, i) => ({
   summary: paragraphs[i % paragraphs.length], link: "", publishedTs: Math.floor(Date.now()/1000) - i * 1350 - 180,
   isRead: false, isBookmarked: false, hasRewrite: false, hasTranslation: false, readingMinutes: 3,
 }));
+let paged = false;
 let feeds: PersonalFeed[] = [];
 let settings = {
   sip: { ...sipSettings(), autoTranslateTitles: false, autoTranslateSubtitles: false,
@@ -42,6 +43,7 @@ let settings = {
 activeChannel.set({ mode: "all", label: "全部订阅" });
 sipApi.bootstrap = async () => {
   const count = Number(await Storage.getItem("audit.size")) || 1000;
+  paged = Boolean(await Storage.getItem("audit.paged"));
   const grouped = await Storage.getItem("audit.group");
   const wide = await Storage.getItem("audit.wide");
   if (wide) Object.assign(settings.sip, { sidebarWidth: 320, streamWidth: 460, inspectorWidth: 480 });
@@ -57,10 +59,13 @@ sipApi.bootstrap = async () => {
     const episodes = Array.from({ length: 245 }, (_, i) => ({
       id: "ep-" + i, guid: "guid-" + i, title: i < 120 ? "组外节目 " + i : "组内节目 " + (i - 119),
       showId: i < 120 ? "elsewhere" : "scope", published: 1790000000 - i,
-      duration: 60, progress: 0, hasTranscript: false, deep: false,
+      duration: 60, progress: 0, hasTranscript: i === 244, deep: false,
     }));
-    sipApi.listEpisodes = async (_, limit = 80, offset = 0, _collection, _platform, scope) => {
-      const list = episodes.filter(e => !scope || scope.includes(e.showId));
+    sipApi.listEpisodes = async (_, limit = 80, offset = 0, _collection, _platform, scope, filters) => {
+      const list = episodes.filter(e =>
+        (!scope || scope.includes(e.showId)) &&
+        (!filters?.titleQuery || e.title.includes(filters.titleQuery)) &&
+        (filters?.playbackFilter !== "transcribed" || e.hasTranscript));
       return { episodes: list.slice(offset, offset + limit), hasMore: offset + limit < list.length };
     };
     sipApi.listShows = async () => ({ shows });
@@ -81,12 +86,17 @@ sipApi.bootstrap = async () => {
 };
 sipApi.getSettings = async () => settings;
 sipApi.saveSettings = async (patch) => settings = { ...settings, ...patch };
-sipApi.listArticles = async (opts) => ({
-  articles: articles.filter(a => (!opts.query || a.title.includes(opts.query)) &&
+sipApi.listArticles = async (opts) => {
+  const matched = articles.filter(a => (!opts.query || a.title.includes(opts.query)) &&
     (!opts.onlyBookmarked || a.isBookmarked) && (!opts.onlyUnread || !a.isRead) &&
-    (!opts.sourceId || a.sourceId === opts.sourceId)).map(a => ({ ...a })),
-  hasMore: false,
-});
+    (!opts.sourceId || a.sourceId === opts.sourceId));
+  const offset = opts.offset ?? 0;
+  const limit = paged ? 12 : opts.limit ?? 120;
+  return {
+    articles: matched.slice(offset, offset + limit).map(a => ({ ...a })),
+    hasMore: offset + limit < matched.length,
+  };
+};
 sipApi.getArticle = async (id, opts) => {
   const row = articles.find(a => a.id === id)!;
   if (opts?.markRead !== false) row.isRead = true;

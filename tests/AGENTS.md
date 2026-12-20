@@ -55,8 +55,8 @@ BriefingMiniPlayer.test.ts: 验证可拖拽悬浮播控条的持久化 JSON 解�
 BriefingStudio.tsx: 预载首访模块，供 macOS 和无头测试使用。以两版成片校验日报重绘请求和偏好。
 BriefingVideo.test.ts: 验证日报预制限制、偏好、进度文案和换风格的选择、取消与确认。
 
-ReaderScale.tsx: 生成全库首屏没有组内节目的样本。用合成订阅和文章挂载 SipShell。模拟大库阅读、换栏和收藏。
-ReaderScale.test.tsx: 覆盖分组分页、窄窗阅读和播放。验证千条订阅的挂载上限、滚动、切换、分组和隐藏恢复。
+ReaderScale.tsx: 生成未读分页与末集带字幕的分组样本。用合成订阅和文章挂载 SipShell。模拟大库阅读、换栏和收藏。
+ReaderScale.test.tsx: 覆盖跨页阅读、查找节目、保留播放、输入焦点和窄窗。验证千条订阅的挂载上限、滚动、切换、分组和隐藏恢复。
 
 mediaContextMenu.test.ts: 验证节目菜单和后台下载。
 globalShortcuts.test.ts: 验证系统快捷键。

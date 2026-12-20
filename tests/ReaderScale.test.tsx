@@ -1,6 +1,6 @@
 /**
  * [INPUT]: ReaderScale 和 Player 提供侧栏、阅读器与播放器。
- * [OUTPUT]: 验证订阅行复用、分组分页、窄窗列宽与快捷键。
+ * [OUTPUT]: 验证分组检索、连续翻页、输入焦点、订阅行复用与窄窗列宽。
  * [POS]: 用可重复的渲染工作量检查退化。耗时留给单独的性能对照。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -150,4 +150,69 @@ test("窄窗保留播放与字幕操作，右方括号切换字幕栏", async ()
   await app.keyboard.press("]");
   await app.waitFor("id:media-companion");
   expect(app.shows("id:media-play-toggle")).toBe(true);
+});
+
+test("分组查找末集、清空和只看有字幕都保留当前单集", async () => {
+  using app = await openReader({ "audit.group": "audio", "audit.size": "12" });
+  await app.waitFor("text:我的频道");
+  await app.press("text:我的频道");
+  await app.waitFor("text:80 集");
+  await app.waitUntil(() => app.count("text:组内节目 1") >= 2);
+  await app.press("id:stream-search-toggle");
+  const input = "id:stream-search-input";
+  await app.waitFor(input);
+  await app.type(input, "125");
+  await app.submit(input);
+  const lastEpisode = "id:stream-episode-ep-244";
+  await app.waitFor(lastEpisode);
+  expect(app.accessibility(lastEpisode)?.selected).toBe(false);
+  expect(app.shows("id:stream-episode-ep-120")).toBe(false);
+  expect(app.shows("text:组内节目 1")).toBe(true);
+  await app.press("id:stream-search-clear");
+  await app.waitFor("id:stream-episode-ep-120");
+  expect(app.accessibility("id:stream-episode-ep-120")?.selected).toBe(true);
+  await app.keyboard.press("escape");
+  await app.press("id:stream-filter-btn");
+  await app.press("id:stream-filter-transcribed");
+  await app.waitFor(lastEpisode);
+  expect(app.accessibility(lastEpisode)?.selected).toBe(false);
+  expect(app.shows("text:组内节目 1")).toBe(true);
+});
+
+test("输入框内打字不切文，点选结果后 J 和 K 只遍历匹配的文章", async () => {
+  using app = await openReader({ "audit.size": "12" });
+  await app.waitFor("text:河畔观察手记 · 1 篇");
+  const input = "id:stream-search-input";
+  await app.keyboard.press("mod+f");
+  await app.waitFor(input);
+  await app.wait(30);
+  await app.keyboard.press("j");
+  expect(app.value(input)).toBe("j");
+  expect(app.shows("text:河畔观察手记 · 1 篇")).toBe(true);
+  await app.clear(input);
+  await app.type(input, "城市");
+  await app.submit(input);
+  await app.waitUntil(() => !app.shows("id:stream-article-article-1"));
+  await app.press("id:stream-article-article-0");
+  await app.keyboard.press("j");
+  await app.waitFor("text:河畔观察手记 · 6 篇");
+  await app.keyboard.press("k");
+  await app.waitFor("text:河畔观察手记 · 1 篇");
+  await app.keyboard.press("mod+f");
+  await app.keyboard.press("j");
+  expect(app.value(input)).toBe("j");
+  expect(app.shows("text:河畔观察手记 · 1 篇")).toBe(true);
+});
+
+test("未读列表逐篇阅读时，跨两次分页不漏读", async () => {
+  using app = await openReader({ "audit.size": "12", "audit.paged": "1" });
+  await app.waitFor("text:河畔观察手记 · 1 篇");
+  await app.press("id:stream-filter-btn");
+  await app.press("id:stream-filter-unread");
+  await app.waitFor("id:stream-article-article-1");
+  await app.press("id:stream-article-article-1");
+  for (let n = 2; n <= 30; n++) {
+    await app.waitFor("text:河畔观察手记 · " + n + " 篇");
+    if (n < 30) await app.keyboard.press("j");
+  }
 });

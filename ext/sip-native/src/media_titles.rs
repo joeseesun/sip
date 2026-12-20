@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 从同一条媒体库连接读取节目、频道名、标题译文和数据库版本。
+ * [INPUT]: 从同一条媒体库连接读取节目自定义标题、单集作者、频道名、标题译文和数据库版本。
  * [OUTPUT]: MediaTitles 提供按发布时间倒序的只读标题快照。
  * [POS]: SipState 持有一个有界快照。全局搜索每次重读用户的频道别名和字幕命中。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -98,7 +98,11 @@ fn read_titles(conn: &Connection) -> Result<Vec<MediaTitle>> {
             .optional()
     };
     let mut statement = conn.prepare_cached(
-        "SELECT e.id, e.show_id, e.title, COALESCE(s.title, ''), COALESCE(e.duration, 0.0),
+        "SELECT e.id, e.show_id, COALESCE(NULLIF(e.user_title, ''), e.title),
+                CASE WHEN e.show_id='single' OR s.kind='single' THEN COALESCE(
+                   (SELECT data FROM blobs WHERE episode_id=e.id AND kind='single-author'), s.title, '')
+                   ELSE COALESCE(s.title,'') END,
+                COALESCE(e.duration, 0.0),
                 (e.video_id IS NOT NULL AND e.video_id != ''), COALESCE(e.link, ''), e.published, b.data
          FROM episodes e LEFT JOIN shows s ON s.id=e.show_id
          LEFT JOIN blobs b ON b.episode_id=e.id AND b.kind='title-zh'
