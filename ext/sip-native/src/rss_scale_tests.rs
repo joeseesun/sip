@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 使用 RssDb、临时文件和固定的合成文章。
- * [OUTPUT]: 验证检索字面量、跨页同步和重复内容的写入列。分别计时入库、重复同步、标题变更、单源统计和首页查询。
+ * [OUTPUT]: 验证中英混排、检索字面量、跨页同步和重复内容的写入列。分别计时入库、重复同步、标题变更、单源统计和首页查询。
  * [POS]: 本地索引迁移、分页和性能回归。每次从空库开始。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -414,10 +414,10 @@ fn search_treats_wildcards_literally_in_short_terms_body_and_author() -> Result<
     let db = RssDb::open(":memory:".as_ref())?;
     db.conn().execute_batch(
         "INSERT INTO articles(id,source_id,origin,title,content_html) VALUES
-         ('a','s','personal','River','<p>水位🎧标定 dev_api 99% !</p>'),
+         ('a','s','personal','River','<p>水位🎧标定 观测Ai dev_api 99% !</p>'),
          ('b','s','personal','Sea','<p>水位变化 devXapi 990</p>');
          INSERT INTO highlights (id,source_kind,source_author,quote_orig,created_at) VALUES
-         ('ha','article','dev_api','水位🎧标定 99% !',1),
+         ('ha','article','dev_api','水位🎧标定 观测Ai 99% !',1),
          ('hb','article','devXapi','水位变化 990',2);",
     )?;
     for token in [
@@ -426,6 +426,8 @@ fn search_treats_wildcards_literally_in_short_terms_body_and_author() -> Result<
         "99%",
         "dev_api",
         "DEV_API",
+        "观测AI",
+        "测a",
         "!",
         "🎧",
         "标定",

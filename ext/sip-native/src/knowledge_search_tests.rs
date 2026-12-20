@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 用独立的 SipState 写入文章、节目、译名和字幕。
- * [OUTPUT]: 验证正文与字幕片段、单集作者、完整标题优先与跨连接失效。测量不同检索条件的端到端耗时。
+ * [INPUT]: 用独立的 SipState 写入文章和节目。与记忆闪电测试共用合成媒体库。
+ * [OUTPUT]: 验证混排字面量、正文与字幕片段、单集作者、完整标题优先与跨连接失效。测量不同检索条件的端到端耗时。
  * [POS]: 只在测试中加载。每次重建三个库，不读取用户数据。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -63,7 +63,7 @@ fn keeps_matches_only_in_article_body_and_translation() -> Result<()> {
     Ok(())
 }
 
-fn seed_media(state: &SipState, count: i64) -> Result<()> {
+pub(super) fn seed_media(state: &SipState, count: i64) -> Result<()> {
     let db = state.subcast.db.lock();
     let tx = db.unchecked_transaction()?;
     tx.execute(
@@ -202,6 +202,31 @@ fn episode_snippets_center_long_lines_and_ignore_timing_keys() -> Result<()> {
     }
     for key in ["start", "text", "end"] {
         assert_eq!(search(key)?["total"], 0, "不匹配字幕结构字段 {key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn episode_search_treats_punctuation_as_literal_and_folds_english() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = make_test_state(dir.path());
+    seed_media(&state, 2)?;
+    {
+        let conn = state.subcast.db.lock();
+        for (id, line) in [
+            ("audio-0", "观测Ai_2026 增长10% 岸边[芦苇]+水鸟。"),
+            ("audio-1", "观测AiX2026 增长100 岸边芦水鸟。"),
+        ] {
+            conn.execute(
+                "UPDATE transcripts SET segments=? WHERE episode_id=?",
+                [serde_json::json!([{"text": line}]).to_string(), id.into()],
+            )?;
+        }
+    }
+    for query in ["观测AI_2026", "10%", "岸边[芦苇]+水鸟"] {
+        let hits = hybrid_search_knowledge(&state, query, Some(&["episode".into()]), 12)?;
+        assert_eq!(hits["hits"][0]["id"], "audio-0", "{query}");
+        assert_eq!(hits["total"], 1, "{query}");
     }
     Ok(())
 }

@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 从同一条媒体库连接读取节目自定义标题、单集作者、频道名、标题译文和数据库版本。
- * [OUTPUT]: MediaTitles 提供按发布时间倒序的只读标题快照。
+ * [OUTPUT]: TitleLookup 按键查译名。MediaTitles 提供只读标题快照。
  * [POS]: SipState 持有一个有界快照。全局搜索每次重读用户的频道别名和字幕命中。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 use parking_lot::Mutex;
-use rusqlite::{Connection, OptionalExtension, Result};
+use rusqlite::{CachedStatement, Connection, Result};
 use std::sync::Arc;
 use subcast_core::model::short_hash;
 
@@ -88,15 +88,41 @@ impl MediaTitles {
     }
 }
 
+// 全局检索和阅读关联共用优先级。每集只执行一次，跳过正文和逐句翻译。
+pub(super) struct TitleLookup<'a>(CachedStatement<'a>);
+
+impl<'a> TitleLookup<'a> {
+    pub(super) fn new(conn: &'a Connection) -> Result<Self> {
+        conn.prepare_cached(
+            "SELECT COALESCE(
+              NULLIF((SELECT value FROM tr_cache WHERE key=?1),''),
+              NULLIF((SELECT value FROM tr_cache WHERE key=?2),'')
+            )",
+        )
+        .map(Self)
+    }
+
+    pub(super) fn get(&mut self, title: &str, fallback: Option<String>) -> Result<Option<String>> {
+        let keys = [
+            short_hash(&format!("bilingual-ai-v2|zh-CN|{title}"), 24),
+            short_hash(&format!("zh-CN|{title}"), 24),
+        ];
+        let translated: Option<String> = self.0.query_row(keys, |row| row.get(0))?;
+        Ok(translated.or(fallback).and_then(|mut text| {
+            let trimmed = text.trim();
+            if trimmed.is_empty() || trimmed == title.trim() {
+                return None;
+            }
+            if trimmed.len() != text.len() {
+                text = trimmed.to_owned();
+            }
+            Some(text)
+        }))
+    }
+}
+
 fn read_titles(conn: &Connection) -> Result<Vec<MediaTitle>> {
-    // 按键取标题译文。长篇正文和逐句翻译也在 tr_cache，不随搜索读入内存。
-    let mut translated = conn.prepare_cached("SELECT value FROM tr_cache WHERE key=?1")?;
-    let mut lookup = |source: &str, title: &str| {
-        let key = short_hash(&format!("{source}|{title}"), 24);
-        translated
-            .query_row([key], |row| row.get::<_, String>(0))
-            .optional()
-    };
+    let mut translated = TitleLookup::new(conn)?;
     let mut statement = conn.prepare_cached(
         "SELECT e.id, e.show_id, COALESCE(NULLIF(e.user_title, ''), e.title),
                 CASE WHEN e.show_id='single' OR s.kind='single' THEN COALESCE(
@@ -111,15 +137,7 @@ fn read_titles(conn: &Connection) -> Result<Vec<MediaTitle>> {
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
         let title: String = row.get(2)?;
-        let zh = match lookup("bilingual-ai-v2|zh-CN", &title)? {
-            Some(value) => Some(value),
-            None => lookup("zh-CN", &title)?.or(row.get(8)?),
-        };
-        let zh = zh
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && *s != title.trim())
-            .map(str::to_owned);
+        let zh = translated.get(&title, row.get(8)?)?;
         let folded = format!("{}\n{}", title, zh.as_deref().unwrap_or_default()).to_lowercase();
         result.push(MediaTitle {
             id: row.get(0)?,

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 复用 rss_db 的字面量转义。使用 media_titles 的只读快照。从 SipState 读取划线、文章、单集和图书。复用 ambient_brain 分词和相似度计算。
+ * [INPUT]: 使用固定字面量预筛字幕和导读。使用 media_titles 的只读快照。从 SipState 读取划线、文章、单集和图书。复用 ambient_brain 分词和相似度计算。
  * [OUTPUT]: hybrid_search_knowledge 和带排序的入口返回正文或字幕命中片段。
  * [POS]: 供全局搜索与 MCP 共用。先筛候选，再合并精确匹配和语义匹配。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -166,25 +166,31 @@ fn episode_excerpts(conn: &rusqlite::Connection, needle: &str) -> Result<HashMap
     if needle.is_empty() {
         return Ok(snippets);
     }
-    let pattern = crate::rss_db::literal_pattern(needle);
-    // 只有匹配正文的文档才占名额。同一集优先展示原句，再取译文和精读。
+    // 逐行借用原数据。只解析包含关键词的字幕，避免解码几万行无关 JSON。
+    // 保留 LIKE 对 ASCII 的大小写规则。搜索词中的 %、_ 和正则符号都按原文匹配。
+    let find = regex::bytes::RegexBuilder::new(&regex::escape(needle))
+        .unicode(false)
+        .case_insensitive(true)
+        .build()?;
     for sql in [
-        "SELECT episode_id, 'transcript', segments FROM transcripts
-         WHERE segments LIKE ?1 ESCAPE '!'",
+        "SELECT episode_id, 'transcript', segments FROM transcripts",
         "SELECT episode_id, kind, data FROM blobs
-         WHERE kind IN ('zh', 'zh:zh-CN', 'article', 'qiaomu-deep', 'summary', 'guide')
-           AND data LIKE ?1 ESCAPE '!'",
+         WHERE kind IN ('zh', 'zh:zh-CN', 'article', 'qiaomu-deep', 'summary', 'guide')",
     ] {
         let mut stmt = conn.prepare_cached(sql)?;
-        let mut rows = stmt.query([&pattern])?;
+        let mut rows = stmt.query([])?;
         let mut accepted = 0;
         while let Some(row) = rows.next()? {
+            let raw = row.get_ref(2)?;
+            if !find.is_match(raw.as_bytes()?) {
+                continue;
+            }
             let id = row.get_ref(0)?.as_str()?;
             if snippets.contains_key(id) {
                 continue;
             }
             let kind = row.get_ref(1)?.as_str()?;
-            let data = row.get_ref(2)?.as_str()?;
+            let data = raw.as_str()?;
             if let Some(hit) = episode_excerpt(kind, data, needle) {
                 snippets.insert(id.to_owned(), hit);
                 accepted += 1;
