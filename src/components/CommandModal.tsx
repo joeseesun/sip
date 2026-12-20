@@ -1,7 +1,7 @@
 /**
  * [INPUT]: commandSearch 分开调度本地和在线结果。depends on nsh primitives (computed, effect, keymap, Scroll, signal, Text, View), Dialog/Input from "nsh/base", sipApi, appStore, bookStore, hackerBooks, discoverSearch, commandCatalog, CommandSearchCanvas, PreviewDrawer, SipArt (SipSpinner), Icons, format utilities, tokens
- * [OUTPUT]: 本地查询先行。空输入按下方向键选中首条命令。形态 2 宽屏 Spotlight 搜索浮层与命令面板（按需挂载 + animation="none" 瞬时唤起 + 紧凑态固定 620×520 防首帧高度跳变；空输入/> 为紧凑命令面板且支持 keywords 隐藏词检索；输入关键词平滑展开为 920×680 书店式全站+全网发现搜索画布，支持 ↑/↓/回车 全键盘选择并打开或预览结果，点击金句直达目标金句定位，点击预览在浮层内切入 PreviewDrawer 并可按 Esc 分层返回搜索结果，订阅原地生效不关窗）。exports CommandModal, dismissCommandStep
- * [POS]: SipShell 内的全局搜索。输入变化即作废上一次请求，同词并发提交只查一次。
+ * [OUTPUT]: CommandModal 按内容限定面板高度。dismissCommandStep 依次退出预览和搜索。
+ * [POS]: 全局命令与搜索入口。优先读取本地库，异步补齐各平台结果，按键值跟随选择。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { cleanup, computed, effect, keymap, Scroll, signal, Text, View, type ViewRef } from "nsh";
@@ -71,6 +71,9 @@ export function CommandModal() {
   const cmdNavigated = signal(false);
   const wideNavItems = signal<CommandNavItem[]>([]);
   const wideNavIdx = signal(-1);
+  const commandHeight = signal(254);
+  const filterHeight = signal(48);
+  const resultHeight = signal(205);
   const searchPending = signal(false);
   const cmdItemRefs = new Map<string, ViewRef>();
 
@@ -166,6 +169,14 @@ export function CommandModal() {
   const isWideSearchMode = computed(
     () => Boolean(previewTarget()) || (query().trim() !== "" && !isCommandOnlyMode())
   );
+
+  // 只测量内容。输入框保持在原位，长列表在面板内滚动。
+  const panelHeight = computed(() => {
+    if (previewTarget()) return 680;
+    if (isLinkMode()) return 420;
+    if (isWideSearchMode()) return Math.min(680, Math.max(336, resultHeight() + filterHeight() + 118));
+    return Math.min(520, Math.max(206, commandHeight() + 88));
+  });
 
   const ESSENTIAL_COMMAND_IDS = [
     "nav-inbox",
@@ -476,11 +487,12 @@ export function CommandModal() {
         <View
           onPress={() => {}}
           focusable={false}
+          testID="command-surface"
           class="rounded-2xl bg-card border border-border overflow-hidden flex-col shadow-2xl"
           style={
             isWideSearchMode()
-              ? { width: 920, maxWidth: "94%", height: 680, maxHeight: "86%" }
-              : { width: 620, maxWidth: "92%", height: 520, maxHeight: "82%" }
+              ? { width: 920, maxWidth: "94%", height: panelHeight(), maxHeight: "86%" }
+              : { width: 620, maxWidth: "92%", height: panelHeight(), maxHeight: "82%" }
           }
         >
         <View
@@ -542,7 +554,8 @@ export function CommandModal() {
               <If
                 when={isWideSearchMode()}
                 else={
-                  <Scroll smoothWheel class="flex-1" contentClass="p-2.5 gap-0.5">
+                  <Scroll smoothWheel class="flex-1">
+                    <View class="p-2.5 gap-0.5 shrink-0" onLayout={e => commandHeight.set(Math.ceil(e.bounds.size.height))}>
                     <If when={isCommandOnlyMode()}>
                       <Text class="px-2.5 pt-1 pb-1 text-[11px] font-medium text-muted-foreground">
                         命令面板
@@ -603,6 +616,7 @@ export function CommandModal() {
                         }}
                       </Each>
                     </If>
+                    </View>
                   </Scroll>
                 }
               >
@@ -611,6 +625,8 @@ export function CommandModal() {
                   isLinkMode={() => isLinkMode()}
                   searchingLocal={() => searchingLocal() || searchPending()}
                   waiting={searchPending}
+                  onMeasureFilters={filterHeight.set}
+                  onMeasureResults={resultHeight.set}
                   failedIn={search.failedIn}
                   searchingSocial={() => searchingSocial()}
                   searchingMedia={() => searchingMedia()}
@@ -671,7 +687,7 @@ export function CommandModal() {
                 />
               </If>
 
-              {/* Footer Shortcut Legend */}
+              {/* 当前可用按键 */}
               <View class="flex-row items-center justify-between px-4 py-2 border-t border-border bg-muted">
                 <View class="flex-row items-center gap-1.5">
                   <Ico icon={CommandIcon} size={11} class="text-muted-foreground" />

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SubscriptionManagement 的离线账户、播客与频道检索。
- * [OUTPUT]: 验证分类、平台、空状态、增量结果、失败重试、键盘目标与视口滚动。
+ * [OUTPUT]: 验证面板高度、分类、平台、空状态、增量结果、失败重试、键盘目标与视口滚动。
  * [POS]: Cmd+K 的跨来源回归。用测试时钟控制各来源的返回顺序。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -119,4 +119,26 @@ test("检索失败时保留筛选与重试入口，不把断网显示成空结�
   await app.press("id:cmd-retry-sources");
   await app.waitFor("text:Latent Space Notes");
   expect(app.accessibility("id:cmd-scope-rss")?.selected).toBe(true);
+});
+
+test("命令面板与单条结果贴合内容，长列表在窄窗内滚动", async () => {
+  using app = await openSearch();
+  const height = () => app.layout("id:command-surface")!.height;
+  await app.wait(120);
+  expect(height() < 390).toBe(true);
+  expect(app.layout("id:act-manage-subscriptions")?.clipped).toBe(false);
+  await app.type(input, "信息源");
+  await app.waitFor("id:cmd-hit-article-art-1");
+  await app.wait(320);
+  const short = height();
+  expect(short < 435).toBe(true);
+  expect(app.layout("id:cmd-search-discover")?.clipped).toBe(false);
+  await app.press("id:command-clear-btn");
+  await app.type(input, "雷军");
+  await app.waitFor("text:社交博主与账号（24）");
+  await app.press("id:cmd-scope-social");
+  await app.press("id:cmd-scope-expand-more");
+  await app.wait(120);
+  expect(height() > short && height() <= 552).toBe(true);
+  expect(app.layout("id:command-surface")?.clipped).toBe(false);
 });

@@ -1,7 +1,7 @@
 /**
  * [INPUT]: CommandModal 提供查询与分批结果。commandSources 生成稳定的预览目标。
  * [OUTPUT]: CommandSearchCanvas 显示分区、范围与空状态。CommandNavItem 向键盘提供同一批可见行。
- * [POS]: 搜索面板保留当前范围。新词重置滚动和展开状态。关窗由 CommandModal 决定。
+ * [POS]: 向面板报告可见结果高度。保留当前范围。新词重置滚动和展开状态。关窗由 CommandModal 决定。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { computed, effect, Image, Scroll, type ScrollRef, signal, Text, untracked, View } from "nsh";
@@ -63,6 +63,8 @@ export interface CommandSearchCanvasProps {
   failedSources: () => string;
   failedIn: (scope: CommandSearchScope) => boolean;
   waiting: () => boolean;
+  onMeasureFilters: (height: number) => void;
+  onMeasureResults: (height: number) => void;
   onRetry: () => void;
   socialResults: () => SocialSearchPerson[];
   rssResults: () => DiscoveryItem[];
@@ -466,6 +468,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
 
   return (
     <View class="flex-1 flex-col min-h-0">
+      <View class="shrink-0" onLayout={e => props.onMeasureFilters(Math.ceil(e.bounds.size.height))}>
       <If when={!props.isLinkMode()}>
         <View class="flex-col gap-2 px-5 py-2.5 border-b border-border bg-background/95">
           <View class="flex-row items-center gap-1.5 flex-wrap">
@@ -524,6 +527,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
           />
         </View>
       </If>
+      </View>
       <Scroll ref={r => { results = r; }} testID="cmd-results-scroll" smoothWheel class="flex-1" contentClass="px-5 py-4 gap-6">
         <If
           when={!props.isLinkMode()}
@@ -539,7 +543,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
             />
           }
         >
-          <View class="flex-col gap-6">
+          <View class="flex-col gap-6 shrink-0" onLayout={e => props.onMeasureResults(Math.ceil(e.bounds.size.height))}>
             <Each of={sections()} key={(key) => key}>
               {(key) => renderSection(key())}
             </Each>
