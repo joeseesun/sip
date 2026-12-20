@@ -1,6 +1,6 @@
 /**
- * [INPUT]: depends on nsh primitives (computed, effect, keymap, Scroll, signal, Text, View), Dialog/Input from "nsh/base", sipApi, appStore, bookStore, hackerBooks, discoverSearch, commandCatalog, CommandSearchCanvas, PreviewDrawer, SipArt (SipSpinner), Icons, format utilities, tokens
- * [OUTPUT]: 形态 2 宽屏 Spotlight 搜索浮层与命令面板（按需挂载 + animation="none" 瞬时唤起 + 紧凑态固定 620×520 防首帧高度跳变；空输入/> 为紧凑命令面板且支持 keywords 隐藏词检索；输入关键词平滑展开为 920×680 书店式全站+全网发现搜索画布，支持 ↑/↓/回车 全键盘选择并打开或预览结果，点击金句直达目标金句定位，点击预览在浮层内切入 PreviewDrawer 并可按 Esc 分层返回搜索结果，订阅原地生效不关窗）。exports CommandModal, dismissCommandStep
+ * [INPUT]: commandSearch 分开调度本地和在线结果。depends on nsh primitives (computed, effect, keymap, Scroll, signal, Text, View), Dialog/Input from "nsh/base", sipApi, appStore, bookStore, hackerBooks, discoverSearch, commandCatalog, CommandSearchCanvas, PreviewDrawer, SipArt (SipSpinner), Icons, format utilities, tokens
+ * [OUTPUT]: 本地查询先行。空输入按下方向键选中首条命令。形态 2 宽屏 Spotlight 搜索浮层与命令面板（按需挂载 + animation="none" 瞬时唤起 + 紧凑态固定 620×520 防首帧高度跳变；空输入/> 为紧凑命令面板且支持 keywords 隐藏词检索；输入关键词平滑展开为 920×680 书店式全站+全网发现搜索画布，支持 ↑/↓/回车 全键盘选择并打开或预览结果，点击金句直达目标金句定位，点击预览在浮层内切入 PreviewDrawer 并可按 Esc 分层返回搜索结果，订阅原地生效不关窗）。exports CommandModal, dismissCommandStep
  * [POS]: SipShell 内的全局搜索。输入变化即作废上一次请求，同词并发提交只查一次。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -25,17 +25,15 @@ import {
   tryPromptSocialLogin,
   updateQiaomuSourceMeta,
 } from "../store/appStore";
+import { createCommandSearch } from "../store/commandSearch";
 import { openBookReader } from "../store/bookStore";
 import type {
   BrainSearchHit,
   DiscoverPreviewTarget,
-  DiscoveryItem,
   HackerBookEntry,
-  MediaSearchResult,
   QiaomuSource,
-  SocialSearchPerson,
 } from "../types";
-import { buildLinkDirectSpec, type CommandSearchScope, normDiscoverUrl } from "../utils/discoverSearch";
+import { buildLinkDirectSpec, normDiscoverUrl } from "../utils/discoverSearch";
 import { looksLikeLink } from "../utils/format";
 import { SIP_ACCENT } from "../utils/tokens";
 import { buildCommandCatalog, type CommandAction } from "./commandCatalog";
@@ -61,20 +59,13 @@ export function CommandModal() {
   const linkSubscribing = signal(false);
   const wechatDajialaConfigured = signal(false);
   const wechatMpConfigured = signal(false);
-  const knowledgeHits = signal<BrainSearchHit[]>([]);
-  const knowledgeTotal = signal(0);
-  const liveMediaResults = signal<MediaSearchResult[]>([]);
-  const curatedMediaResults = signal<MediaSearchResult[]>([]);
-  const mediaWarning = signal<string | null>(null);
-  const socialResults = signal<SocialSearchPerson[]>([]);
-  const rssResults = signal<DiscoveryItem[]>([]);
   const hbCatalog = signal<Catalog | null>(null);
-  const searchingLocal = signal(false);
-  const searchingSocial = signal(false);
-  const searchingMedia = signal(false);
-  const searchingRss = signal(false);
-  const loadingMoreScope = signal<string | null>(null);
-  const deepFetchedKeys = signal<Record<string, boolean>>({});
+  const search = createCommandSearch();
+  const {
+    knowledgeHits, knowledgeTotal, rssResults, socialResults, mediaResults,
+    searchingLocal, searchingSocial, searchingMedia, searchingRss, searchingDiscover,
+    loadingMoreScope, deepFetchedKeys,
+  } = search;
   const subscribingKey = signal<string | null>(null);
   const selectedCmdIdx = signal(0);
   const cmdNavigated = signal(false);
@@ -83,20 +74,6 @@ export function CommandModal() {
   const searchPending = signal(false);
   const cmdItemRefs = new Map<string, ViewRef>();
 
-  const mediaResults = computed<MediaSearchResult[]>(() => {
-    const base = liveMediaResults();
-    const seenUrls = new Set(base.map((r) => normDiscoverUrl(r.feedUrl)));
-    return [
-      ...base,
-      ...curatedMediaResults().filter((it) => !seenUrls.has(normDiscoverUrl(it.feedUrl))),
-    ];
-  });
-  const searchingDiscover = computed(
-    () => searchingSocial() || searchingMedia() || searchingRss()
-  );
-
-  let searchSeq = 0;
-  let runningQuery = "";
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
   let localQueryTimer: ReturnType<typeof setTimeout> | null = null;
   let socialConfigFetched = false;
@@ -114,22 +91,8 @@ export function CommandModal() {
 
   function clearSearchResults() {
     clearTimer();
-    searchSeq++;
-    runningQuery = "";
-    knowledgeHits.set([]);
-    knowledgeTotal.set(0);
-    liveMediaResults.set([]);
-    curatedMediaResults.set([]);
-    mediaWarning.set(null);
-    socialResults.set([]);
-    rssResults.set([]);
-    searchingLocal.set(false);
-    searchingSocial.set(false);
-    searchingMedia.set(false);
-    searchingRss.set(false);
+    search.reset();
     searchPending.set(false);
-    loadingMoreScope.set(null);
-    deepFetchedKeys.set({});
   }
 
   function closeModal() {
@@ -157,8 +120,7 @@ export function CommandModal() {
 
   activeCommandStepDismisser = dismissStep;
   cleanup(() => {
-    clearTimer();
-    searchSeq++;
+    clearSearchResults();
     if (activeCommandStepDismisser === dismissStep) activeCommandStepDismisser = null;
   });
 
@@ -260,202 +222,16 @@ export function CommandModal() {
     return matches;
   });
 
-  async function runUnifiedSearch(rawQ: string) {
+  function runUnifiedSearch(rawQ: string) {
     const q = rawQ.trim();
     clearTimer();
     if (!q || q.startsWith(">") || looksLikeLink(q)) {
       clearSearchResults();
       return;
     }
-    if (runningQuery === q) return;
-    runningQuery = q;
-    const seq = ++searchSeq;
-    const socialOn = sipSettings().showSocial !== false;
     searchPending.set(false);
-    searchingLocal.set(true);
-    searchingRss.set(true);
-    searchingMedia.set(true);
-    searchingSocial.set(socialOn);
-    mediaWarning.set(null);
-    loadingMoreScope.set(null);
-    deepFetchedKeys.set({});
-
-    const localPromise = sipApi
-      .hybridSearchKnowledge({ query: q, limit: 12 })
-      .then((res) => {
-        if (seq !== searchSeq) return;
-        knowledgeHits.set(res.hits ?? []);
-        knowledgeTotal.set(res.total ?? (res.hits ?? []).length);
-      })
-      .catch(() => {
-        if (seq === searchSeq) {
-          knowledgeHits.set([]);
-          knowledgeTotal.set(0);
-        }
-      })
-      .finally(() => {
-        if (seq === searchSeq) searchingLocal.set(false);
-      });
-
-    const discoveryPromise = sipApi
-      .queryDiscovery("all", q, 30)
-      .then((dRes) => {
-        if (seq !== searchSeq) return;
-        const items = dRes.items ?? [];
-        rssResults.set(items.filter((it) => it.kind === "rss"));
-        curatedMediaResults.set(
-          items
-            .filter((it) => it.kind === "media")
-            .map((it) => ({
-              title: it.name,
-              origTitle: it.name,
-              author: it.subtitle,
-              intro: it.description,
-              cover: it.cover ?? null,
-              feedUrl: it.url,
-              source: it.isVideo ? "youtube" : "podcast",
-              isVideo: it.isVideo,
-              hasDeep: it.hasDeep,
-              curated: true,
-              subscribed: false,
-            }))
-        );
-      })
-      .catch(() => {
-        if (seq === searchSeq) {
-          rssResults.set([]);
-          curatedMediaResults.set([]);
-        }
-      })
-      .finally(() => {
-        if (seq === searchSeq) searchingRss.set(false);
-      });
-
-    const socialPromise = socialOn
-      ? sipApi
-          .searchSocialPeople(q, "all", 36)
-          .then((sRes) => {
-            if (seq !== searchSeq) return;
-            socialResults.set(sRes.results ?? []);
-          })
-          .catch(() => {
-            if (seq === searchSeq) socialResults.set([]);
-          })
-          .finally(() => {
-            if (seq === searchSeq) searchingSocial.set(false);
-          })
-      : Promise.resolve();
-
-    const mediaPromise = Promise.all([
-      sipApi.searchMedia(q).catch(() => ({
-        results: [] as MediaSearchResult[],
-        warning: "音视频暂时无法加载，请稍后重试",
-      })),
-      sipApi.bilibiliSearch(q, "channel", 8).catch(() => ({ results: [], signedIn: false })),
-      sipApi.youtubeSearch(q, "channel", 8).catch(() => ({ results: [], signedIn: false })),
-    ])
-      .then(([mRes, biliRes, ytRes]) => {
-        if (seq !== searchSeq) return;
-        const merged: MediaSearchResult[] = [];
-        const seen = new Set<string>();
-        const pushRow = (row: MediaSearchResult) => {
-          const key = row.feedUrl.trim().toLowerCase().replace(/\/+$/, "");
-          if (!key || seen.has(key)) return;
-          seen.add(key);
-          merged.push(row);
-        };
-        for (const b of biliRes.results ?? []) {
-          pushRow({
-            title: b.title,
-            origTitle: b.title,
-            author: b.author,
-            intro: b.intro ?? "",
-            cover: b.cover ?? null,
-            feedUrl: b.feedUrl,
-            genre: "B 站 UP 主",
-            episodes: b.episodes ?? null,
-            source: "bilibili",
-            isVideo: true,
-            hasDeep: false,
-            curated: false,
-            subscribed: b.subscribed,
-          });
-        }
-        for (const y of ytRes.results ?? []) {
-          pushRow({
-            title: y.title,
-            origTitle: y.title,
-            author: y.author,
-            intro: y.intro ?? "",
-            cover: y.cover ?? null,
-            feedUrl: y.feedUrl,
-            genre: "YouTube 频道",
-            episodes: null,
-            source: "youtube",
-            isVideo: true,
-            hasDeep: false,
-            curated: false,
-            subscribed: y.subscribed,
-          });
-        }
-        for (const r of mRes.results ?? []) {
-          pushRow(r);
-        }
-        liveMediaResults.set(merged);
-        mediaWarning.set(merged.length > 0 ? null : (mRes.warning ?? null));
-      })
-      .finally(() => {
-        if (seq === searchSeq) searchingMedia.set(false);
-      });
-
-    try {
-      await Promise.all([localPromise, discoveryPromise, socialPromise, mediaPromise]);
-    } finally {
-      if (seq === searchSeq) runningQuery = "";
-    }
-  }
-
-  async function handleLoadMore(scope: CommandSearchScope, socialPlatform: string) {
-    const q = query().trim();
-    if (!q) return;
-    const key = scope === "social" ? `social:${socialPlatform}` : scope;
-    if (loadingMoreScope() || deepFetchedKeys()[key]) return;
-    const seq = searchSeq;
-    loadingMoreScope.set(key);
-    try {
-      if (scope === "social") {
-        const res = await sipApi.searchSocialPeople(
-          q,
-          socialPlatform === "all" ? "all" : socialPlatform,
-          50
-        );
-        if (seq !== searchSeq) return;
-        const existing = socialResults();
-        const seen = new Set(existing.map((p) => normDiscoverUrl(p.inputUrl)));
-        const appended = (res.results ?? []).filter(
-          (p) => !seen.has(normDiscoverUrl(p.inputUrl))
-        );
-        if (appended.length > 0) {
-          socialResults.set([...existing, ...appended]);
-        }
-        deepFetchedKeys.set({ ...deepFetchedKeys(), [key]: true });
-      } else if (scope === "local") {
-        const res = await sipApi.hybridSearchKnowledge({ query: q, limit: 30 });
-        if (seq !== searchSeq) return;
-        knowledgeHits.set(res.hits ?? []);
-        knowledgeTotal.set(res.total ?? (res.hits ?? []).length);
-        deepFetchedKeys.set({ ...deepFetchedKeys(), [key]: true });
-      } else if (scope === "rss") {
-        const res = await sipApi.queryDiscovery("all", q, 60);
-        if (seq !== searchSeq) return;
-        rssResults.set((res.items ?? []).filter((it) => it.kind === "rss"));
-        deepFetchedKeys.set({ ...deepFetchedKeys(), [key]: true });
-      }
-    } catch {
-      // Keep current results intact on transient failure
-    } finally {
-      if (seq === searchSeq && loadingMoreScope() === key) loadingMoreScope.set(null);
-    }
+    localCatalogQuery.set(q);
+    search.searchAll(q, sipSettings().showSocial !== false);
   }
 
   effect(() => {
@@ -471,10 +247,10 @@ export function CommandModal() {
     searchPending.set(true);
     localQueryTimer = setTimeout(() => {
       localCatalogQuery.set(rawQ);
+      search.searchLocal(rawQ);
     }, 80);
     searchTimer = setTimeout(() => {
-      localCatalogQuery.set(rawQ);
-      void runUnifiedSearch(rawQ);
+      runUnifiedSearch(rawQ);
     }, 220);
   });
 
@@ -500,8 +276,9 @@ export function CommandModal() {
           }
           const len = visibleCommands().length;
           if (len === 0) return;
+          const firstMove = !cmdNavigated() && !isCommandOnlyMode();
           cmdNavigated.set(true);
-          selectedCmdIdx.update((i) => (i + 1) % len);
+          selectedCmdIdx.update(i => firstMove ? 0 : (i + 1) % len);
         },
         up: () => {
           if (isWideSearchMode()) {
@@ -566,8 +343,7 @@ export function CommandModal() {
       navList[idx]!.run();
       return;
     }
-    localCatalogQuery.set(query().trim());
-    void runUnifiedSearch(query());
+    runUnifiedSearch(query());
   }
 
   function handleOpenLocalHit(h: BrainSearchHit) {
@@ -735,8 +511,7 @@ export function CommandModal() {
                     testID="command-submit-btn"
                     accessibilityLabel="执行搜索"
                     onPress={() => {
-                      localCatalogQuery.set(query().trim());
-                      void runUnifiedSearch(query());
+                      runUnifiedSearch(query());
                     }}
                     role="button"
                     style={{ cursor: "pointer" }}
@@ -788,7 +563,12 @@ export function CommandModal() {
                           return (
                             <View
                               testID={cmd().id}
-                              ref={(r) => cmdItemRefs.set(cmd().id, r)}
+                              accessibilityLabel={cmd().label}
+                              accessibilityState={{ selected: isSel() }}
+                              ref={r => {
+                                if (r) cmdItemRefs.set(cmd().id, r);
+                                else cmdItemRefs.delete(cmd().id);
+                              }}
                               onPress={() => runCommand(cmd())}
                               role="button"
                               style={{ cursor: "pointer" }}
@@ -839,7 +619,8 @@ export function CommandModal() {
                   knowledgeHits={() => knowledgeHits()}
                   knowledgeTotal={() => knowledgeTotal()}
                   mediaResults={() => mediaResults()}
-                  mediaWarning={() => mediaWarning()}
+                  failedSources={search.failedSources}
+                  onRetry={search.retryFailed}
                   socialResults={() => socialResults()}
                   rssResults={() => rssResults()}
                   qiaomuMatches={() => qiaomuMatches()}
@@ -870,7 +651,9 @@ export function CommandModal() {
                   onPreviewTarget={(target) => previewTarget.set(target)}
                   onSubscribeSource={(opts) => void handleSubscribeSource(opts)}
                   onOpenSubscribedChannel={handleOpenSubscribedChannel}
-                  onLoadMore={(scope, pf) => void handleLoadMore(scope, pf)}
+                  onLoadMore={(scope, pf) => {
+                    void search.loadMore(scope, pf).catch(() => notify("加载更多结果失败，请重试", "error"));
+                  }}
                   onOpenBookDiscover={(bq) => {
                     closeModal();
                     openDiscoverBookFromCommand(bq);

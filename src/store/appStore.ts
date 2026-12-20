@@ -1,9 +1,10 @@
 /**
- * [INPUT]: depends on signal/computed/colorScheme/Storage from "nsh", sipApi from ../api/client, types from ../types, theme helpers from ../utils/tokens, font helpers from ../utils/fonts
- * [OUTPUT]: 列表标已读使用当前筛选后的文章 ID。visibleArticles 统一列表、快捷键和后台预取的排序。首次加载去除重复同步。deleteMediaShowById 返回移除结果供批量退订计数。新增全频道分级后台自动刷新（`startAutoFeedRefresh`/`runBackgroundFeedRefresh`：精选栏目/个人 RSS/本地文件夹每 15 分钟、社交动态/音视频每 30 分钟静默同步并在有真实新增时无感更新列表）与全通道精准新增计数提示；导出 `isProviderReadyInSettings` 并在 `syncChatModelFromSettings` 中自动越过未配置 Key 的旧服务商同步到就绪的默认引擎/本机 Agent；跨全类型频道切换与窗口前后台切换时完整刷盘文章阅读心跳（`flushActiveReadTracker`/`handleAppLifecycleChange`），阅读或切换已读态实时同步个人源/动态源/本地文件夹未读角标（`adjustSourceUnread`），文章与收藏列表支持 `offset` 分页加载与 `J` 键按可见筛选列表导航预取（`loadOlderArticles`/`moreArticles`/`pagingArticles`/`navigateStream`），单源刷新免 `/bootstrap` 直更订阅计数，并提供 `openHighlightFromCommand`/`pendingHighlightFocus` 直达深层金句定位与短摘要单次异步全文补抓。管理五套界面主题与浅色/深色/跟随系统偏好（`setAppTheme`/`setAppColorMode`/`toggleAppColorMode`/`initSavedAppearance`）、常用本机字体置顶列表（`pinnedSystemFonts`/`pinSystemFont`/`unpinSystemFont`）、单篇预览会话、按需水合文章原位回写（`applyHydratedArticle`）、社交动态源与批量订阅整理（`restorePersonalFeedsBatch`/`batchMuteSocialFeeds`/`batchMarkSourcesRead`）、侧栏分组排序与订阅拖拽顺序（`subscriptionOrder`/`reorderFeedFolders`/`saveSubscriptionOrderBucket`/`saveSubscriptionOrderMap`/`setSidebarSortMode`/`setSidebarExpandedFolders`/`moveSubscriptionToFolder`）、书房合并导航记忆（`lastSavedTab`/`lastKnowledgeTab`/`openSavedHub`/`openKnowledgeHub`）、跨模态阅读心跳、Cmd+K 直达发现预览/图书搜索/音视频单集（`openDiscoverPreviewFromCommand`/`openDiscoverBookFromCommand`/`openEpisodeFromCommand`）。保存摘录时按操作显示确认。翻译期间仅同步有变化的译文。恢复字幕只刷新发起恢复的单集。停止识别保留当前播放位置。全部音视频按页追加。节目转写传递所选引擎、模型和语言。分组按名称索引订阅。exports appStore reactive signals and high-level actions for Sip (细品) including 本地文件夹订阅与别名、Readwise navigation, Knowledge Highlights, Posters, and Vocab SRS
+ * [INPUT]: workspaceLayout 提供伴读栏下限。depends on signal/computed/colorScheme/Storage from "nsh", sipApi from ../api/client, types from ../types, theme helpers from ../utils/tokens, font helpers from ../utils/fonts
+ * [OUTPUT]: mediaPanelVisible 供布局与快捷键共用。节目首屏、续页与静默刷新共用分组。过期响应不改推荐会话。列表标已读使用当前筛选后的文章 ID。visibleArticles 统一列表、快捷键和后台预取的排序。首次加载去除重复同步。deleteMediaShowById 返回移除结果供批量退订计数。新增全频道分级后台自动刷新（`startAutoFeedRefresh`/`runBackgroundFeedRefresh`：精选栏目/个人 RSS/本地文件夹每 15 分钟、社交动态/音视频每 30 分钟静默同步并在有真实新增时无感更新列表）与全通道精准新增计数提示；导出 `isProviderReadyInSettings` 并在 `syncChatModelFromSettings` 中自动越过未配置 Key 的旧服务商同步到就绪的默认引擎/本机 Agent；跨全类型频道切换与窗口前后台切换时完整刷盘文章阅读心跳（`flushActiveReadTracker`/`handleAppLifecycleChange`），阅读或切换已读态实时同步个人源/动态源/本地文件夹未读角标（`adjustSourceUnread`），文章与收藏列表支持 `offset` 分页加载与 `J` 键按可见筛选列表导航预取（`loadOlderArticles`/`moreArticles`/`pagingArticles`/`navigateStream`），单源刷新免 `/bootstrap` 直更订阅计数，并提供 `openHighlightFromCommand`/`pendingHighlightFocus` 直达深层金句定位与短摘要单次异步全文补抓。管理五套界面主题与浅色/深色/跟随系统偏好（`setAppTheme`/`setAppColorMode`/`toggleAppColorMode`/`initSavedAppearance`）、常用本机字体置顶列表（`pinnedSystemFonts`/`pinSystemFont`/`unpinSystemFont`）、单篇预览会话、按需水合文章原位回写（`applyHydratedArticle`）、社交动态源与批量订阅整理（`restorePersonalFeedsBatch`/`batchMuteSocialFeeds`/`batchMarkSourcesRead`）、侧栏分组排序与订阅拖拽顺序（`subscriptionOrder`/`reorderFeedFolders`/`saveSubscriptionOrderBucket`/`saveSubscriptionOrderMap`/`setSidebarSortMode`/`setSidebarExpandedFolders`/`moveSubscriptionToFolder`）、书房合并导航记忆（`lastSavedTab`/`lastKnowledgeTab`/`openSavedHub`/`openKnowledgeHub`）、跨模态阅读心跳、Cmd+K 直达发现预览/图书搜索/音视频单集（`openDiscoverPreviewFromCommand`/`openDiscoverBookFromCommand`/`openEpisodeFromCommand`）。保存摘录时按操作显示确认。翻译期间仅同步有变化的译文。恢复字幕只刷新发起恢复的单集。停止识别保留当前播放位置。全部音视频按页追加。节目转写传递所选引擎、模型和语言。分组按名称索引订阅。exports appStore reactive signals and high-level actions for Sip (细品) including 本地文件夹订阅与别名、Readwise navigation, Knowledge Highlights, Posters, and Vocab SRS
  * [POS]: 启动直接读信息流。仅在用户请求时打开使用指南。漫步不加载普通信息流。Central client state hub coordinating RSS, SubCast Media, Knowledge Studio, Keyboard Flow, and Settings
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { INSPECTOR_MIN } from "../utils/workspaceLayout";
 import { colorScheme, computed, effect, lifecycle, signal, Storage } from "nsh";
 import { bumpSettingsWriteEpoch, getSettingsWriteEpoch, sipApi } from "../api/client";
 import { formatAiMemoryPrefix } from "../utils/aiMemoryPrompt";
@@ -105,7 +106,7 @@ import {
   xDeleteDialogTarget,
 } from "./xBookmarks";
 
-export const INSPECTOR_MIN_WIDTH = 310;
+export const INSPECTOR_MIN_WIDTH = INSPECTOR_MIN;
 export const INSPECTOR_DEFAULT_WIDTH = 340;
 
 const DEFAULT_SIP_SETTINGS: SipSettings = {
@@ -219,6 +220,7 @@ export const inspectorTab = signal<"ai" | "cards" | "notes">("ai");
 export const sidebarWidth = signal(226);
 export const streamWidth = signal(320);
 export const mediaPanelWidth = signal(420);
+export const mediaPanelVisible = signal(true);
 export const inspectorWidth = signal(INSPECTOR_DEFAULT_WIDTH);
 export const activeChannel = signal<ChannelSelection>({
   mode: "qiaomu",
@@ -1068,7 +1070,11 @@ function buildArticleListParams(
 async function fetchArticleListPage(ch: ChannelSelection, offset: number) {
   const params = buildArticleListParams(ch, offset);
   if (!params) return null;
+  const generation = articlePageGen;
+  const request = streamReqSeq;
   const page = await sipApi.listArticles(params);
+  if (generation !== articlePageGen || request !== streamReqSeq ||
+      ch !== activeChannel() || (params.query ?? "").trim() !== searchQuery().trim()) return page;
   if (offset === 0) {
     streamRankSessionId = page.sessionId ?? "";
   } else if (page.sessionId) {
@@ -1081,11 +1087,14 @@ export async function loadOlderArticles() {
   const ch = activeChannel();
   if (previewSession() || !moreArticles() || pagingArticles()) return;
   const generation = articlePageGen;
+  const request = streamReqSeq;
+  const query = searchQuery().trim();
+  const stale = () => generation !== articlePageGen || request !== streamReqSeq ||
+    activeChannel() !== ch || query !== searchQuery().trim();
   pagingArticles.set(true);
   try {
     const page = await fetchArticleListPage(ch, articles().length);
-    if (!page) return;
-    if (generation !== articlePageGen || activeChannel() !== ch) return;
+    if (!page || stale()) return;
     const seen = new Set(articles().map((a) => a.id));
     const fresh = page.articles.filter((a) => !seen.has(a.id));
     moreArticles.set(Boolean(page.hasMore) && fresh.length > 0);
@@ -1096,36 +1105,44 @@ export async function loadOlderArticles() {
       );
     }
   } catch (e) {
-    notify("加载更多文章失败：" + String(e), "error");
+    if (!stale()) notify("加载更多文章失败：" + String(e), "error");
   } finally {
     if (generation === articlePageGen) pagingArticles.set(false);
   }
 }
 
-export async function loadOlderEpisodes(){
-  const ch=activeChannel();
-  if(!isEffectiveMediaView() || !moreEpisodes() || pagingEpisodes())return;
-  const generation=mediaPage;
+// 分组在原生查询中先筛选再分页。空数组代表没有频道，省略参数代表不限频道。
+function fetchEpisodeListPage(ch: ChannelSelection, offset: number) {
+  const showId = ch.mode === "media" ? ch.showId : undefined;
+  const collection = ch.mode === "media" ? ch.collection : undefined;
+  const scopeShowIds = ch.mode === "personal" && ch.groupName
+    ? (groupIndex().get(ch.groupName)?.shows ?? []).map((show) => show.id)
+    : undefined;
+  const limit = showId ? (offset ? SHOW_LOAD_MORE_PAGE_SIZE : SHOW_INITIAL_PAGE_SIZE) : 80;
+  return sipApi.listEpisodes(showId, limit, offset, collection, undefined, scopeShowIds);
+}
+
+export async function loadOlderEpisodes() {
+  const ch = activeChannel();
+  if (!isEffectiveMediaView() || !moreEpisodes() || pagingEpisodes()) return;
+  const generation = mediaPage;
+  const stale = () => generation !== mediaPage || activeChannel() !== ch || !isEffectiveMediaView();
   pagingEpisodes.set(true);
-  try{
-    const showId = ch.mode === "media" ? ch.showId : undefined;
-    const collection = ch.mode === "media" ? ch.collection : undefined;
-    const pageSize = showId ? SHOW_LOAD_MORE_PAGE_SIZE : 80;
-    const page=await sipApi.listEpisodes(showId,pageSize,episodes().length,collection);
-    if(generation!==mediaPage || activeChannel()!==ch)return;
-    const allowedShowIds =
-      ch.mode === "personal" && ch.groupName
-        ? new Set((groupIndex().get(ch.groupName)?.shows ?? []).map((s) => s.id))
-        : null;
-    const seen=new Set(episodes().map(e=>e.id));
-    const fresh=page.episodes.filter(
-      (e) => !seen.has(e.id) && (!allowedShowIds || allowedShowIds.has(e.showId))
-    );
-    moreEpisodes.set(page.hasMore && page.episodes.length>0);
-    episodes.update(prev=>[...prev,...fresh]);
-    ensureBilingualTitles(fresh.map(e=>({id:e.id,text:e.title})));
-  }catch(e){notify("加载节目失败："+String(e),"error");}
-  finally{if(generation===mediaPage)pagingEpisodes.set(false);}
+  try {
+    const page = await fetchEpisodeListPage(ch, episodes().length);
+    if (stale()) return;
+    const seen = new Set(episodes().map(e => e.id));
+    const fresh = page.episodes.filter(e => !seen.has(e.id));
+    moreEpisodes.set(page.hasMore && fresh.length > 0);
+    if (fresh.length) {
+      episodes.update(prev => [...prev, ...fresh]);
+      ensureBilingualTitles(fresh.map(e => ({ id: e.id, text: e.title })));
+    }
+  } catch (e) {
+    if (!stale()) notify("加载节目失败：" + String(e), "error");
+  } finally {
+    if (generation === mediaPage) pagingEpisodes.set(false);
+  }
 }
 export const translatedTitles = signal<Record<string, string>>({});
 export const streamLoading = signal(false);
@@ -2751,7 +2768,11 @@ export async function selectChannel(
     lastClipsTab.set({ kind: "local" });
   }
   streamFilter.set("all");
-  streamModality.set("all");
+  // 纯音视频分组没有形态切换条。直接进入节目列表，避免落在空文章页。
+  const group = next.mode === "personal" && next.groupName ? groupIndex().get(next.groupName) : null;
+  const onlyShows = group && group.shows.length > 0 && group.feeds.length + group.qiaomu.length +
+    group.obsidian.length + (sipSettings().showSocial === false ? 0 : group.socials.length) === 0;
+  streamModality.set(onlyShows ? "media" : "all");
   socialPlatformFilter.set("all");
   hnSort.set("default");
   searchQuery.set("");
@@ -2938,7 +2959,6 @@ export async function loadCurrentStream(remoteRefresh: boolean, preserveArticleI
       (isUnifiedStreamChannel(ch) && streamModality() === "media")
     ) {
       const targetShowId = ch.mode === "media" ? ch.showId : undefined;
-      const targetCollection = ch.mode === "media" ? ch.collection : undefined;
       if (remoteRefresh) {
         await sipApi.refreshMedia(targetShowId);
         const s = await sipApi.listShows();
@@ -2951,36 +2971,26 @@ export async function loadCurrentStream(remoteRefresh: boolean, preserveArticleI
       pagingEpisodes.set(false);
       canLoadRemoteHistory.set(false);
       remoteHistoryExhausted.set(false);
-      const res = await sipApi.listEpisodes(
-        targetShowId,
-        targetShowId ? SHOW_INITIAL_PAGE_SIZE : 80,
-        0,
-        targetCollection
-      );
+      const res = await fetchEpisodeListPage(ch, 0);
       if(generation!==mediaPage || isStale())return;
       if (targetShowId) {
         canLoadRemoteHistory.set(Boolean(res.canLoadRemoteHistory));
         remoteHistoryExhausted.set(Boolean(res.remoteHistoryExhausted));
       }
-      const allowedShowIds =
-        ch.mode === "personal" && ch.groupName
-          ? new Set((groupIndex().get(ch.groupName)?.shows ?? []).map((s) => s.id))
-          : null;
-      const scopedEpisodes = allowedShowIds
-        ? res.episodes.filter((e) => allowedShowIds.has(e.showId))
-        : res.episodes;
+      const scopedEpisodes = res.episodes;
+      const scoped = ch.mode === "personal" || (ch.mode === "media" && Boolean(ch.collection));
       moreEpisodes.set(res.hasMore);
       episodes.set(scopedEpisodes);
       ensureBilingualTitles(scopedEpisodes.map((e) => ({ id: e.id, text: e.title })));
       if (
         (!selectedEpisodeId() ||
           (targetShowId && activeEpisodeDetail()?.episode.showId !== targetShowId) ||
-          (allowedShowIds && !scopedEpisodes.some((e) => e.id === selectedEpisodeId()))) &&
+          (scoped && !scopedEpisodes.some((e) => e.id === selectedEpisodeId()))) &&
         scopedEpisodes.length > 0
       ) {
         void openEpisode(scopedEpisodes[0].id);
       } else if (
-        remoteRefresh &&
+        remoteRefresh && !scoped &&
         selectedEpisodeId() &&
         !scopedEpisodes.some((e) => e.id === selectedEpisodeId())
       ) {
@@ -3277,7 +3287,8 @@ export async function syncQiaomuCurrent(showFeedback: boolean | "initial", expec
   const ch = activeChannel();
   if (ch.mode !== "qiaomu") return;
   const reqSeq = expectedSeq ?? streamReqSeq;
-  const isStale = () => reqSeq !== streamReqSeq || activeChannel() !== ch;
+  const query = searchQuery().trim();
+  const isStale = () => reqSeq !== streamReqSeq || activeChannel() !== ch || searchQuery().trim() !== query;
   if (showFeedback) streamLoading.set(true);
   try {
     const res = await sipApi.syncQiaomu({
@@ -3326,10 +3337,13 @@ let autoRefreshInFlight = false;
 let autoRefreshTickCount = 0;
 
 async function refreshVisibleArticleStreamSilently(expectedChannel: ChannelSelection) {
-  if (activeChannel() !== expectedChannel || searchQuery().trim()) return;
+  if (activeChannel() !== expectedChannel || searchQuery().trim() || isEffectiveMediaView() ||
+      pagingArticles() || streamLoading()) return;
+  const request = streamReqSeq;
   const artGen = ++articlePageGen;
   const list = await fetchArticleListPage(expectedChannel, 0);
-  if (!list || artGen !== articlePageGen || activeChannel() !== expectedChannel) return;
+  if (!list || artGen !== articlePageGen || activeChannel() !== expectedChannel ||
+      request !== streamReqSeq || searchQuery().trim() || isEffectiveMediaView()) return;
   moreArticles.set(Boolean(list.hasMore));
   articles.set(list.articles);
   ensureBilingualTitles(
@@ -3420,7 +3434,18 @@ export async function runBackgroundFeedRefresh(opts?: {
     await Promise.allSettled(fastTasks);
 
     const ch = activeChannel();
-    if (ch.mode === "qiaomu" && qiaomuAdded > 0) {
+    if (isEffectiveMediaView()) {
+      if (!mediaUpdated || searchQuery().trim() || streamLoading() || pagingEpisodes()) return;
+      const generation = mediaPage;
+      const res = await fetchEpisodeListPage(ch, 0);
+      if (activeChannel() === ch && isEffectiveMediaView() && generation === mediaPage &&
+          !searchQuery().trim() && !pagingEpisodes() && !streamLoading()) {
+        moreEpisodes.set(res.hasMore);
+        episodes.set(res.episodes);
+        ensureBilingualTitles(res.episodes.map((e) => ({ id: e.id, text: e.title })));
+        notify("音视频订阅已自动更新");
+      }
+    } else if (ch.mode === "qiaomu" && qiaomuAdded > 0) {
       await refreshVisibleArticleStreamSilently(ch);
       notify(`精选栏目已自动更新，新增 ${qiaomuAdded} 篇新内容`);
     } else if (ch.mode === "personal" && personalAdded > 0) {
@@ -3434,21 +3459,6 @@ export async function runBackgroundFeedRefresh(opts?: {
       if (total > 0) {
         await refreshVisibleArticleStreamSilently(ch);
         notify(`已自动更新，新增 ${total} 篇新内容`);
-      }
-    } else if (ch.mode === "media" && mediaUpdated && !searchQuery().trim()) {
-      const targetShowId = ch.showId;
-      const targetCollection = ch.collection;
-      const res = await sipApi.listEpisodes(
-        targetShowId,
-        targetShowId ? SHOW_INITIAL_PAGE_SIZE : 80,
-        0,
-        targetCollection
-      );
-      if (activeChannel() === ch) {
-        moreEpisodes.set(res.hasMore);
-        episodes.set(res.episodes);
-        ensureBilingualTitles(res.episodes.map((e) => ({ id: e.id, text: e.title })));
-        notify("音视频订阅已自动更新");
       }
     }
   } finally {

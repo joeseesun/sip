@@ -21,7 +21,8 @@ Player.test.tsx: 中文导航断言固定 zh-CN。验证双语搜索、手动翻
 SocialStats.tsx: 提供动态订阅、单篇预览和跨模态学习统计的离线隔离窗口。
 SocialStats.test.tsx: 验证动态卡片流、人物搜索、动态开关显隐、公众号/RSS 正文内联图片与引用图片全局灯箱及缩放/首尾快捷键、单篇预览直读与返回，以及跨模态学习统计工作台。
 Theme.test.tsx: 验证五套四字界面主题、设置页与侧栏一键明暗切换及默认霜银琥珀配置。
-SubscriptionManagement.tsx: 模拟慢搜索、同词重复提交和部分写入失败。为全类型订阅管理、探索发现预览/Readwise榜单、Cmd+K 搜索及侧栏模块显隐开关提供离线隔离窗口。
+CommandSearch.test.tsx: 验证快慢来源独立返回、失败重试、首项键盘选择和滚动跟随。
+SubscriptionManagement.tsx: 模拟慢频道和分区失败。模拟慢搜索、同词重复提交和部分写入失败。为全类型订阅管理、探索发现预览/Readwise榜单、Cmd+K 搜索及侧栏模块显隐开关提供离线隔离窗口。
 SubscriptionManagement.test.tsx: 覆盖 ⌘F、⌘K、乱序响应、原词重试、部分成功与撤销边界。中文导航断言固定 zh-CN。验证目录与已订阅源分离、探索发现书店式浏览/预览/Readwise榜单/返回、Cmd+K 回车直接搜索、X 书签显隐开关及设置页全类型订阅管理。
 SettingsRedesign.tsx: 内存中单航道（singleflight）初始化并模拟 Claude Code (3 档)、Codex CLI (带原生 `modelEfforts`) 与 OpenCode (30 档) 本机 Agent 及设置持久化，隔离验证设置重设计交互。
 SettingsRedesign.test.tsx: 验证大量 Agent 模型默认折叠与关键词搜索选型、按模型条件显露原始原生推理档（无推理档模型自动隐藏）、8 大场景路由（含知识卡片与双语对照及条件推理档选择）下拉搜索分配及设置左栏全局搜索直达。
@@ -53,5 +54,24 @@ VideoStudio.test.tsx: 验证自由定制、预设提示与历史兼容。重绘�
 BriefingMiniPlayer.test.ts: 验证可拖拽悬浮播控条的持久化 JSON 解析、边界与标题栏安全区钳制、自由落点锚边记忆、缩放重钳制，以及早报口播段落封面与标签透传。
 BriefingStudio.tsx: 预载首访模块，供 macOS 和无头测试使用。以两版成片校验日报重绘请求和偏好。
 BriefingVideo.test.ts: 验证日报预制限制、偏好、进度文案和换风格的选择、取消与确认。
+
+ReaderScale.tsx: 生成全库首屏没有组内节目的样本。用合成订阅和文章挂载 SipShell。模拟大库阅读、换栏和收藏。
+ReaderScale.test.tsx: 覆盖分组分页、窄窗阅读和播放。验证千条订阅的挂载上限、滚动、切换、分组和隐藏恢复。
+
+mediaContextMenu.test.ts: 验证节目菜单和后台下载。
+globalShortcuts.test.ts: 验证系统快捷键。
+AiErrorGuidance.test.tsx: 验证错误卡片、对话与任务中的恢复引导。
+ActivityCenter.test.ts: 验证产出与后台任务的分栏。
+AiArtifacts.test.tsx: 验证导图、SVG 与 HTML 画布。
+AmbientRecall.tsx: 为笔记测试提供记忆卡片和返回入口。
+agentUpdates.test.ts: 验证本机 Agent 更新提示的显示条件。
+OrcaAbsorption.test.tsx: 验证交互组件和按条目订阅的状态。
+AiErrorGuidanceFixture.tsx: 向错误引导测试提供可复现的失败场景。
+NotesUx.test.tsx: 验证笔记与记忆卡片的点击、关闭和返回。
+HnSummaryV2.test.ts: 验证讨论速读及列表文本解码。
+TtsUnified.test.ts: 验证跨阅读场景的朗读行为。
+highlightAnchor.test.ts: 验证选文锚点的重定位。
+I18n.test.ts: 验证界面语言切换和翻译。
+articleContextMenu.test.ts: 验证文章右键菜单。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

@@ -1,10 +1,10 @@
 /**
- * [INPUT]: depends on nsh primitives (Image, Text, View), appStore (mediaShows, personalFeeds), discoverSearch (isDiscoverSubscribed, normDiscoverUrl, socialTrustTag, LinkDirectSpec), socialMeta (platformBadgeMeta), SipButton, Icons, types
- * [OUTPUT]: exports LinkDirectView, LocalHitsGrid, MediaList, SocialGrid, QiaomuGrid, RssGrid, BooksGrid card renderers (with zero-jitter selectedKey keyboard highlight ring) for CommandSearchCanvas
+ * [INPUT]: commandSources 生成预览和订阅共用的来源标识。depends on nsh primitives (Image, Text, View), appStore (mediaShows, personalFeeds), discoverSearch (isDiscoverSubscribed, normDiscoverUrl, socialTrustTag, LinkDirectSpec), socialMeta (platformBadgeMeta), SipButton, Icons, types
+ * [OUTPUT]: 选中条目自动滚入视口，无需转移输入焦点。exports LinkDirectView, LocalHitsGrid, MediaList, SocialGrid, QiaomuGrid, RssGrid, BooksGrid card renderers (with zero-jitter selectedKey keyboard highlight ring) for CommandSearchCanvas
  * [POS]: Pure presentation card grids extracted from CommandSearchCanvas to keep file sizes modular
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { Image, Text, View } from "nsh";
+import { computed, effect, Image, Text, View, type ViewRef } from "nsh";
 import { mediaShows, personalFeeds } from "../store/appStore";
 import type {
   BrainSearchHit,
@@ -17,7 +17,8 @@ import type {
 } from "../types";
 import {
   isDiscoverSubscribed,
-  normDiscoverUrl,
+  commandSources,
+  type CommandSource,
   socialTrustTag,
 } from "../utils/discoverSearch";
 import { platformBadgeMeta } from "../utils/socialMeta";
@@ -54,6 +55,74 @@ export interface OpenSubscribedArgs {
   url: string;
   qiaomuSourceId?: string;
   title: string;
+}
+
+interface SourceHandlers {
+  subscribingKey: () => string | null;
+  onPreviewTarget: (target: DiscoverPreviewTarget) => void;
+  onSubscribeSource: (opts: SubscribeSourceArgs) => void;
+  onOpenSubscribedChannel: (opts: OpenSubscribedArgs) => void;
+  selectedKey?: () => string | null;
+}
+
+function selectionRef(selected: () => boolean) {
+  let row: ViewRef | null = null;
+  function reveal() {
+    if (selected()) row?.reveal({ vertical: "nearest", animated: false });
+  }
+  effect(reveal);
+  return (ref: ViewRef | null) => {
+    row = ref;
+    if (ref) reveal();
+  };
+}
+
+function SourceActions(props: {
+  source: () => CommandSource;
+  subscribed: () => boolean;
+  actions: SourceHandlers;
+}) {
+  function activate() {
+    const { key, preview: target } = props.source();
+    const url = target.kind === "qiaomu" ? target.siteUrl ?? ""
+      : target.kind === "rss" ? target.url : target.input;
+    const common = {
+      kind: target.kind, url,
+      qiaomuSourceId: target.kind === "qiaomu" ? target.sourceId : undefined,
+    };
+    if (props.subscribed()) {
+      props.actions.onOpenSubscribedChannel({ ...common, title: target.title });
+    } else {
+      props.actions.onSubscribeSource({
+        ...common, key, label: target.title,
+        group: target.kind === "rss" ? target.subtitle : undefined,
+      });
+    }
+  }
+  return (
+    <View class="flex-row items-center gap-1.5" style={{ flexShrink: 0 }}>
+      <SipButton
+        testID={`cmd-discover-preview-${props.source().testSuffix}`}
+        size="xs"
+        variant="secondary"
+        icon={props.source().preview.kind === "media" ? Eye : undefined}
+        label="预览"
+        onPress={() => props.actions.onPreviewTarget(props.source().preview)}
+      />
+      <SipButton
+        testID={`cmd-discover-sub-${props.source().testSuffix}`}
+        size="xs"
+        variant="primary"
+        icon={Plus}
+        label="订阅"
+        loading={() => props.actions.subscribingKey() === props.source().key}
+        loadingLabel="订阅中…"
+        done={props.subscribed}
+        doneLabel="已订阅"
+        onPress={activate}
+      />
+    </View>
+  );
 }
 
 function chunkRows<T>(list: T[], cols: number): T[][] {
@@ -117,6 +186,7 @@ export function LinkDirectView(props: {
       <If when={props.linkSpec().isSinglePost}>
         <View
           testID="cmd-link-single"
+          accessibilityState={{ selected: isSel("link:single") }}
           onPress={() => props.onLinkSingleRead(props.trimmedQuery())}
           role="button"
           style={{ cursor: "pointer" }}
@@ -145,6 +215,7 @@ export function LinkDirectView(props: {
 
       <View
         testID="cmd-link-preview"
+        accessibilityState={{ selected: isSel("link:preview") }}
         onPress={() => props.onPreviewTarget(props.linkSpec().previewTarget)}
         role="button"
         style={{ cursor: "pointer" }}
@@ -172,6 +243,7 @@ export function LinkDirectView(props: {
 
       <View
         testID="cmd-link-subscribe"
+        accessibilityState={{ selected: isSel("link:subscribe") }}
         onPress={() => {
           if (isBusy()) return;
           props.onLinkSubscribe(props.linkSpec().normalizedUrl, props.linkSpec().kind);
@@ -225,8 +297,11 @@ export function LocalHitsGrid(props: {
                 const meta = hitMeta(h());
                 const navKey = () => `local:${h().kind}:${h().id}`;
                 const isSel = () => props.selectedKey?.() === navKey();
+                const reveal = selectionRef(isSel);
                 return (
                   <View
+                    ref={reveal}
+                    accessibilityState={{ selected: isSel() }}
                     testID={`cmd-hit-${h().kind}-${h().id}`}
                     onPress={() => props.onOpenLocalHit(h())}
                     role="button"
@@ -276,35 +351,21 @@ export function LocalHitsGrid(props: {
   );
 }
 
-export function MediaList(props: {
-  items: () => MediaSearchResult[];
-  subscribingKey: () => string | null;
-  onPreviewTarget: (target: DiscoverPreviewTarget) => void;
-  onSubscribeSource: (opts: SubscribeSourceArgs) => void;
-  onOpenSubscribedChannel: (opts: OpenSubscribedArgs) => void;
-  selectedKey?: () => string | null;
-}) {
+export function MediaList(props: SourceHandlers & { items: () => MediaSearchResult[] }) {
   return (
     <View class="flex-col gap-2">
       <Each of={props.items()}>
         {(r) => {
           const sub = () =>
             isDiscoverSubscribed(r().feedUrl, "media", mediaShows(), personalFeeds());
-          const uKey = normDiscoverUrl(r().feedUrl);
-          const key = `media:${uKey}`;
-          const isSel = () => props.selectedKey?.() === key;
-          const previewTarget: DiscoverPreviewTarget = {
-            kind: "media",
-            input: r().feedUrl,
-            title: r().title,
-            subtitle: r().author,
-            intro: r().intro,
-            cover: r().cover,
-            isVideo: r().isVideo,
-            hasDeep: r().hasDeep,
-          };
+          const source = computed(() => commandSources.media(r()));
+          const isSel = () => props.selectedKey?.() === source().key;
+          const reveal = selectionRef(isSel);
           return (
             <View
+              ref={reveal}
+              testID={`cmd-card-${source().testSuffix}`}
+              accessibilityState={{ selected: isSel() }}
               class={
                 isSel()
                   ? "flex-row items-center justify-between gap-3 rounded-xl border border-sip-dot bg-accent px-3.5 py-2.5"
@@ -312,7 +373,7 @@ export function MediaList(props: {
               }
             >
               <View
-                onPress={() => props.onPreviewTarget(previewTarget)}
+                onPress={() => props.onPreviewTarget(source().preview)}
                 role="button"
                 style={{ cursor: "pointer" }}
                 class="flex-1 min-w-0 flex-row items-center gap-3 overflow-hidden active:opacity-75"
@@ -353,43 +414,7 @@ export function MediaList(props: {
                   </Text>
                 </View>
               </View>
-              <View class="flex-row items-center gap-1.5" style={{ flexShrink: 0 }}>
-                <SipButton
-                  size="xs"
-                  variant="secondary"
-                  icon={Eye}
-                  label="预览"
-                  testID={`cmd-discover-preview-media-${uKey}`}
-                  onPress={() => props.onPreviewTarget(previewTarget)}
-                />
-                <SipButton
-                  size="xs"
-                  variant="primary"
-                  icon={Plus}
-                  label="订阅"
-                  loading={() => props.subscribingKey() === key}
-                  loadingLabel="订阅中…"
-                  done={sub}
-                  doneLabel="已订阅"
-                  testID={`cmd-discover-sub-media-${uKey}`}
-                  onPress={() => {
-                    if (sub()) {
-                      props.onOpenSubscribedChannel({
-                        kind: "media",
-                        url: r().feedUrl,
-                        title: r().title,
-                      });
-                    } else {
-                      props.onSubscribeSource({
-                        key,
-                        kind: "media",
-                        url: r().feedUrl,
-                        label: r().title,
-                      });
-                    }
-                  }}
-                />
-              </View>
+              <SourceActions source={source} subscribed={sub} actions={props} />
             </View>
           );
         }}
@@ -398,14 +423,7 @@ export function MediaList(props: {
   );
 }
 
-export function SocialGrid(props: {
-  items: () => SocialSearchPerson[];
-  subscribingKey: () => string | null;
-  onPreviewTarget: (target: DiscoverPreviewTarget) => void;
-  onSubscribeSource: (opts: SubscribeSourceArgs) => void;
-  onOpenSubscribedChannel: (opts: OpenSubscribedArgs) => void;
-  selectedKey?: () => string | null;
-}) {
+export function SocialGrid(props: SourceHandlers & { items: () => SocialSearchPerson[] }) {
   return (
     <View class="flex-col gap-2.5">
       <Each of={chunkRows(props.items(), 2)}>
@@ -417,19 +435,14 @@ export function SocialGrid(props: {
                   isDiscoverSubscribed(p().inputUrl, "social", mediaShows(), personalFeeds());
                 const badge = platformBadgeMeta(p().platform);
                 const trust = socialTrustTag(p());
-                const key = `soc:${p().platform}:${p().id}`;
-                const isSel = () => props.selectedKey?.() === key;
-                const previewTarget: DiscoverPreviewTarget = {
-                  kind: "social",
-                  input: p().inputUrl,
-                  title: p().name,
-                  platform: p().platform,
-                  handle: p().handle,
-                  avatar: p().avatar,
-                  bio: p().bio,
-                };
+                const source = computed(() => commandSources.social(p()));
+                const isSel = () => props.selectedKey?.() === source().key;
+                const reveal = selectionRef(isSel);
                 return (
                   <View
+                    ref={reveal}
+                    testID={`cmd-card-${source().testSuffix}`}
+                    accessibilityState={{ selected: isSel() }}
                     class={
                       isSel()
                         ? "flex-1 min-w-0 flex-row items-center justify-between gap-2.5 rounded-xl border border-sip-dot bg-accent px-3.5 py-2.5"
@@ -437,7 +450,7 @@ export function SocialGrid(props: {
                     }
                   >
                     <View
-                      onPress={() => props.onPreviewTarget(previewTarget)}
+                      onPress={() => props.onPreviewTarget(source().preview)}
                       role="button"
                       style={{ cursor: "pointer" }}
                       class="flex-1 min-w-0 flex-row items-center gap-2.5 overflow-hidden active:opacity-75"
@@ -505,42 +518,7 @@ export function SocialGrid(props: {
                         </If>
                       </View>
                     </View>
-                    <View class="flex-row items-center gap-1.5" style={{ flexShrink: 0 }}>
-                      <SipButton
-                        size="xs"
-                        variant="secondary"
-                        label="预览"
-                        testID={`cmd-discover-preview-soc-${p().platform}-${p().id}`}
-                        onPress={() => props.onPreviewTarget(previewTarget)}
-                      />
-                      <SipButton
-                        size="xs"
-                        variant="primary"
-                        icon={Plus}
-                        label="订阅"
-                        loading={() => props.subscribingKey() === key}
-                        loadingLabel="订阅中…"
-                        done={sub}
-                        doneLabel="已订阅"
-                        testID={`cmd-discover-sub-soc-${p().platform}-${p().id}`}
-                        onPress={() => {
-                          if (sub()) {
-                            props.onOpenSubscribedChannel({
-                              kind: "social",
-                              url: p().inputUrl,
-                              title: p().name,
-                            });
-                          } else {
-                            props.onSubscribeSource({
-                              key,
-                              kind: "social",
-                              url: p().inputUrl,
-                              label: p().name,
-                            });
-                          }
-                        }}
-                      />
-                    </View>
+                    <SourceActions source={source} subscribed={sub} actions={props} />
                   </View>
                 );
               }}
@@ -555,14 +533,7 @@ export function SocialGrid(props: {
   );
 }
 
-export function QiaomuGrid(props: {
-  items: () => QiaomuSource[];
-  subscribingKey: () => string | null;
-  onPreviewTarget: (target: DiscoverPreviewTarget) => void;
-  onSubscribeSource: (opts: SubscribeSourceArgs) => void;
-  onOpenSubscribedChannel: (opts: OpenSubscribedArgs) => void;
-  selectedKey?: () => string | null;
-}) {
+export function QiaomuGrid(props: SourceHandlers & { items: () => QiaomuSource[] }) {
   return (
     <View class="flex-col gap-2.5">
       <Each of={chunkRows(props.items(), 2)}>
@@ -571,17 +542,14 @@ export function QiaomuGrid(props: {
             <Each of={row()}>
               {(src) => {
                 const sub = () => src().subscribed !== false;
-                const key = `qm:${src().id}`;
-                const isSel = () => props.selectedKey?.() === key;
-                const previewTarget: DiscoverPreviewTarget = {
-                  kind: "qiaomu",
-                  sourceId: src().id,
-                  title: src().name,
-                  divider: src().divider,
-                  siteUrl: src().siteUrl,
-                };
+                const source = computed(() => commandSources.qiaomu(src()));
+                const isSel = () => props.selectedKey?.() === source().key;
+                const reveal = selectionRef(isSel);
                 return (
                   <View
+                    ref={reveal}
+                    testID={`cmd-card-${source().testSuffix}`}
+                    accessibilityState={{ selected: isSel() }}
                     class={
                       isSel()
                         ? "flex-1 min-w-0 flex-row items-center justify-between gap-2.5 rounded-xl border border-sip-dot bg-accent px-3.5 py-2.5"
@@ -589,7 +557,7 @@ export function QiaomuGrid(props: {
                     }
                   >
                     <View
-                      onPress={() => props.onPreviewTarget(previewTarget)}
+                      onPress={() => props.onPreviewTarget(source().preview)}
                       role="button"
                       style={{ cursor: "pointer" }}
                       class="flex-1 min-w-0 flex-row items-center gap-2.5 overflow-hidden active:opacity-75"
@@ -608,44 +576,7 @@ export function QiaomuGrid(props: {
                         </Text>
                       </View>
                     </View>
-                    <View class="flex-row items-center gap-1.5" style={{ flexShrink: 0 }}>
-                      <SipButton
-                        size="xs"
-                        variant="secondary"
-                        label="预览"
-                        testID={`cmd-discover-preview-qm-${src().id}`}
-                        onPress={() => props.onPreviewTarget(previewTarget)}
-                      />
-                      <SipButton
-                        size="xs"
-                        variant="primary"
-                        icon={Plus}
-                        label="订阅"
-                        loading={() => props.subscribingKey() === key}
-                        loadingLabel="订阅中…"
-                        done={sub}
-                        doneLabel="已订阅"
-                        testID={`cmd-discover-sub-qm-${src().id}`}
-                        onPress={() => {
-                          if (sub()) {
-                            props.onOpenSubscribedChannel({
-                              kind: "qiaomu",
-                              url: src().siteUrl || "",
-                              qiaomuSourceId: src().id,
-                              title: src().name,
-                            });
-                          } else {
-                            props.onSubscribeSource({
-                              key,
-                              kind: "qiaomu",
-                              url: src().siteUrl || "",
-                              qiaomuSourceId: src().id,
-                              label: src().name,
-                            });
-                          }
-                        }}
-                      />
-                    </View>
+                    <SourceActions source={source} subscribed={sub} actions={props} />
                   </View>
                 );
               }}
@@ -660,14 +591,7 @@ export function QiaomuGrid(props: {
   );
 }
 
-export function RssGrid(props: {
-  items: () => DiscoveryItem[];
-  subscribingKey: () => string | null;
-  onPreviewTarget: (target: DiscoverPreviewTarget) => void;
-  onSubscribeSource: (opts: SubscribeSourceArgs) => void;
-  onOpenSubscribedChannel: (opts: OpenSubscribedArgs) => void;
-  selectedKey?: () => string | null;
-}) {
+export function RssGrid(props: SourceHandlers & { items: () => DiscoveryItem[] }) {
   return (
     <View class="flex-col gap-2.5">
       <Each of={chunkRows(props.items(), 2)}>
@@ -677,17 +601,14 @@ export function RssGrid(props: {
               {(item) => {
                 const sub = () =>
                   isDiscoverSubscribed(item().url, "rss", mediaShows(), personalFeeds());
-                const key = `rss:${normDiscoverUrl(item().url)}`;
-                const isSel = () => props.selectedKey?.() === key;
-                const previewTarget: DiscoverPreviewTarget = {
-                  kind: "rss",
-                  url: item().url,
-                  title: item().name,
-                  subtitle: item().subtitle,
-                  description: item().description,
-                };
+                const source = computed(() => commandSources.rss(item()));
+                const isSel = () => props.selectedKey?.() === source().key;
+                const reveal = selectionRef(isSel);
                 return (
                   <View
+                    ref={reveal}
+                    testID={`cmd-card-${source().testSuffix}`}
+                    accessibilityState={{ selected: isSel() }}
                     class={
                       isSel()
                         ? "flex-1 min-w-0 flex-row items-center justify-between gap-2.5 rounded-xl border border-sip-dot bg-accent px-3.5 py-2.5"
@@ -695,7 +616,7 @@ export function RssGrid(props: {
                     }
                   >
                     <View
-                      onPress={() => props.onPreviewTarget(previewTarget)}
+                      onPress={() => props.onPreviewTarget(source().preview)}
                       role="button"
                       style={{ cursor: "pointer" }}
                       class="flex-1 min-w-0 flex-col gap-0.5 overflow-hidden active:opacity-75"
@@ -710,43 +631,7 @@ export function RssGrid(props: {
                         {[item().subtitle, item().description].filter(Boolean).join(" · ")}
                       </Text>
                     </View>
-                    <View class="flex-row items-center gap-1.5" style={{ flexShrink: 0 }}>
-                      <SipButton
-                        size="xs"
-                        variant="secondary"
-                        label="预览"
-                        testID={`cmd-discover-preview-rss-${item().id}`}
-                        onPress={() => props.onPreviewTarget(previewTarget)}
-                      />
-                      <SipButton
-                        size="xs"
-                        variant="primary"
-                        icon={Plus}
-                        label="订阅"
-                        loading={() => props.subscribingKey() === key}
-                        loadingLabel="订阅中…"
-                        done={sub}
-                        doneLabel="已订阅"
-                        testID={`cmd-discover-sub-rss-${item().id}`}
-                        onPress={() => {
-                          if (sub()) {
-                            props.onOpenSubscribedChannel({
-                              kind: "rss",
-                              url: item().url,
-                              title: item().name,
-                            });
-                          } else {
-                            props.onSubscribeSource({
-                              key,
-                              kind: "rss",
-                              url: item().url,
-                              label: item().name,
-                              group: item().subtitle,
-                            });
-                          }
-                        }}
-                      />
-                    </View>
+                    <SourceActions source={source} subscribed={sub} actions={props} />
                   </View>
                 );
               }}
@@ -779,8 +664,11 @@ export function BooksGrid(props: {
                 const meta = [(b().a || []).slice(0, 2).join(", "), b().y ? String(b().y) : ""]
                   .filter(Boolean)
                   .join(" · ");
+                const reveal = selectionRef(isSel);
                 return (
                   <View
+                    ref={reveal}
+                    accessibilityState={{ selected: isSel() }}
                     class={
                       isSel()
                         ? "flex-1 min-w-0 flex-row items-center justify-between gap-2.5 rounded-xl border border-sip-dot bg-accent px-3.5 py-2.5"

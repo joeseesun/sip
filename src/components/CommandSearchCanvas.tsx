@@ -1,10 +1,10 @@
 /**
- * [INPUT]: depends on nsh primitives (computed, effect, Scroll, signal, Text, View), appStore (sipSettings), discoverSearch (buildLinkDirectSpec, countSocialByPlatform, isPersonSearchIntent, CommandSearchScope), socialMeta (platformBadgeMeta), CommandSearchCards, SipArt (SipSpinner), SipButton, Icons, types
- * [OUTPUT]: exports CommandSearchCanvas (with CommandNavItem ordered flat keyboard-navigation projection and selectedKey pass-through) rendering sticky Scope Pills, secondary platform sub-filter, intent-ordered overview (4–6 → 10), and single-category progressive expansion (10 → 20 → 搜索更多结果) inside Cmd+K Spotlight
+ * [INPUT]: commandSources 统一键盘与鼠标的预览目标。depends on nsh primitives (computed, effect, Scroll, signal, Text, View), appStore (sipSettings), discoverSearch (buildLinkDirectSpec, countSocialByPlatform, isPersonSearchIntent, CommandSearchScope), socialMeta (platformBadgeMeta), CommandSearchCards, SipArt (SipSpinner), SipButton, Icons, types
+ * [OUTPUT]: 分区失败提供单独重试。键盘选择按条目标识跨批次保留。exports CommandSearchCanvas (with CommandNavItem ordered flat keyboard-navigation projection and selectedKey pass-through) rendering sticky Scope Pills, secondary platform sub-filter, intent-ordered overview (4–6 → 10), and single-category progressive expansion (10 → 20 → 搜索更多结果) inside Cmd+K Spotlight
  * [POS]: Wide search result canvas rendered inside CommandModal when searching keywords or pasting links
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { colorScheme, computed, effect, Image, Scroll, signal, Text, View } from "nsh";
+import { colorScheme, computed, effect, Image, Scroll, signal, Text, untracked, View } from "nsh";
 import { sipSettings } from "../store/appStore";
 import { activeThemePalette, SIP_ACCENT } from "../utils/tokens";
 import type {
@@ -21,7 +21,8 @@ import {
   type CommandSearchScope,
   countSocialByPlatform,
   isPersonSearchIntent,
-  normDiscoverUrl,
+  commandSources,
+  type CommandSource,
 } from "../utils/discoverSearch";
 import { platformBadgeMeta } from "../utils/socialMeta";
 import {
@@ -60,7 +61,8 @@ export interface CommandSearchCanvasProps {
   knowledgeHits: () => BrainSearchHit[];
   knowledgeTotal: () => number;
   mediaResults: () => MediaSearchResult[];
-  mediaWarning: () => string | null;
+  failedSources: () => string;
+  onRetry: () => void;
   socialResults: () => SocialSearchPerson[];
   rssResults: () => DiscoveryItem[];
   qiaomuMatches: () => QiaomuSource[];
@@ -98,8 +100,6 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     const q = props.query().trim();
     if (q !== prevQuery) {
       wechatResults.set([]);
-    }
-    if (q !== prevQuery) {
       prevQuery = q;
       activeScope.set("all");
       activeSocialPlatform.set("all");
@@ -159,70 +159,9 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
         out.push({ key: `local:${h.kind}:${h.id}`, run: () => props.onOpenLocalHit(h) });
       }
     };
-    const pushMedia = (out: CommandNavItem[], list: MediaSearchResult[]) => {
-      for (const r of list) {
-        const uKey = normDiscoverUrl(r.feedUrl);
-        out.push({
-          key: `media:${uKey}`,
-          run: () =>
-            props.onPreviewTarget({
-              kind: "media",
-              input: r.feedUrl,
-              title: r.title,
-              subtitle: r.author,
-              intro: r.intro,
-              cover: r.cover,
-              isVideo: r.isVideo,
-              hasDeep: r.hasDeep,
-            }),
-        });
-      }
-    };
-    const pushSocial = (out: CommandNavItem[], list: SocialSearchPerson[]) => {
-      for (const p of list) {
-        out.push({
-          key: `soc:${p.platform}:${p.id}`,
-          run: () =>
-            props.onPreviewTarget({
-              kind: "social",
-              input: p.inputUrl,
-              title: p.name,
-              platform: p.platform,
-              handle: p.handle,
-              avatar: p.avatar,
-              bio: p.bio,
-            }),
-        });
-      }
-    };
-    const pushQiaomu = (out: CommandNavItem[], list: QiaomuSource[]) => {
-      for (const src of list) {
-        out.push({
-          key: `qm:${src.id}`,
-          run: () =>
-            props.onPreviewTarget({
-              kind: "qiaomu",
-              sourceId: src.id,
-              title: src.name,
-              divider: src.divider,
-              siteUrl: src.siteUrl,
-            }),
-        });
-      }
-    };
-    const pushRss = (out: CommandNavItem[], list: DiscoveryItem[]) => {
-      for (const it of list) {
-        out.push({
-          key: `rss:${normDiscoverUrl(it.url)}`,
-          run: () =>
-            props.onPreviewTarget({
-              kind: "rss",
-              url: it.url,
-              title: it.name,
-              subtitle: it.subtitle,
-              description: it.description,
-            }),
-        });
+    const pushSources = (out: CommandNavItem[], list: CommandSource[]) => {
+      for (const { key, preview } of list) {
+        out.push({ key, run: () => props.onPreviewTarget(preview) });
       }
     };
     const pushBooks = (out: CommandNavItem[], list: HackerBookEntry[]) => {
@@ -239,13 +178,13 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     if (sc === "all") {
       for (const sec of allSectionOrder()) {
         if (sec === "local") pushLocal(out, props.knowledgeHits().slice(0, sectionCap("local", 4)));
-        else if (sec === "media") pushMedia(out, props.mediaResults().slice(0, sectionCap("media", 4)));
+        else if (sec === "media") pushSources(out, props.mediaResults().slice(0, sectionCap("media", 4)).map(commandSources.media));
         else if (sec === "social" && socialVisible()) {
-          pushSocial(out, props.socialResults().slice(0, sectionCap("social", 6)));
+          pushSources(out, props.socialResults().slice(0, sectionCap("social", 6)).map(commandSources.social));
         } else if (sec === "qiaomu") {
-          pushQiaomu(out, props.qiaomuMatches().slice(0, sectionCap("qiaomu", 4)));
+          pushSources(out, props.qiaomuMatches().slice(0, sectionCap("qiaomu", 4)).map(commandSources.qiaomu));
         } else if (sec === "rss") {
-          pushRss(out, props.rssResults().slice(0, sectionCap("rss", 4)));
+          pushSources(out, props.rssResults().slice(0, sectionCap("rss", 4)).map(commandSources.rss));
         } else if (sec === "books") {
           pushBooks(out, props.bookMatches().slice(0, sectionCap("books", 4)));
         }
@@ -254,12 +193,12 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     }
     const lim = scopeVisibleLimit();
     if (sc === "local") pushLocal(out, props.knowledgeHits().slice(0, lim));
-    else if (sc === "media") pushMedia(out, props.mediaResults().slice(0, lim));
-    else if (sc === "social" && socialVisible()) pushSocial(out, filteredSocialResults().slice(0, lim));
+    else if (sc === "media") pushSources(out, props.mediaResults().slice(0, lim).map(commandSources.media));
+    else if (sc === "social" && socialVisible()) pushSources(out, filteredSocialResults().slice(0, lim).map(commandSources.social));
     else if (sc === "rss") {
       const qm = props.qiaomuMatches().slice(0, lim);
-      pushQiaomu(out, qm);
-      pushRss(out, props.rssResults().slice(0, Math.max(0, lim - qm.length)));
+      pushSources(out, qm.map(commandSources.qiaomu));
+      pushSources(out, props.rssResults().slice(0, Math.max(0, lim - qm.length)).map(commandSources.rss));
     } else if (sc === "books") {
       pushBooks(out, props.bookMatches().slice(0, lim));
     }
@@ -267,7 +206,9 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
   });
 
   effect(() => {
-    props.onNavItemsChange?.(navItems());
+    const items = navItems();
+    // 仅依赖候选集。方向键移动不应重新创建整份索引。
+    untracked(() => props.onNavItemsChange?.(items));
   });
 
   function switchScope(next: CommandSearchScope) {
@@ -299,6 +240,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     return (
       <View
         testID={p.id}
+        accessibilityState={{ selected: p.active() }}
         onPress={p.onPress}
         role="button"
         style={{ cursor: "pointer", flexShrink: 0 }}
@@ -331,7 +273,6 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     title: () => string;
     loading?: () => boolean;
     loadingLabel?: string;
-    warning?: () => string | null;
     viewAllId?: string;
     totalCount?: () => number;
     onViewAll?: () => void;
@@ -350,11 +291,6 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
           </If>
         </View>
         <View class="flex-row items-center gap-2" style={{ flexShrink: 0 }}>
-          <If when={Boolean(p.warning?.())}>
-            <Text class="text-[11.5px] text-[#B91C1C] dark:text-[#F87171]">
-              {p.warning?.() ?? ""}
-            </Text>
-          </If>
           <If when={Boolean(p.onViewAll && (p.totalCount?.() ?? 0) > 0)}>
             <View
               testID={p.viewAllId}
@@ -495,7 +431,6 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
               title={() => `视频与播客（${props.mediaResults().length}）`}
               loading={props.searchingMedia}
               loadingLabel="搜索播客与视频…"
-              warning={props.mediaWarning}
               viewAllId="cmd-section-view-all-media"
               totalCount={() => (props.mediaResults().length > 4 ? props.mediaResults().length : 0)}
               onViewAll={() => switchScope("media")}
@@ -722,7 +657,21 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
         </View>
       </If>
 
-      <Scroll smoothWheel class="flex-1" contentClass="px-5 py-4 gap-6">
+      <If when={!props.isLinkMode() && Boolean(props.failedSources())}>
+        <View testID="cmd-source-error" class="mx-5 mt-3 flex-row items-center gap-3 rounded-lg bg-muted px-3 py-2">
+          <Text class="text-[12px] text-muted-foreground flex-1 min-w-0">
+            {props.failedSources()} 暂时无法加载
+          </Text>
+          <SipButton
+            testID="cmd-retry-sources"
+            size="xs"
+            variant="secondary"
+            label="重试"
+            onPress={props.onRetry}
+          />
+        </View>
+      </If>
+      <Scroll testID="cmd-results-scroll" smoothWheel class="flex-1" contentClass="px-5 py-4 gap-6">
         <If
           when={!props.isLinkMode()}
           else={
@@ -773,7 +722,6 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
                         title={() => `视频与播客（${props.mediaResults().length}）`}
                         loading={props.searchingMedia}
                         loadingLabel="搜索播客与视频…"
-                        warning={props.mediaWarning}
                       />
                       <If when={props.mediaResults().length > 0}>
                         <MediaList
@@ -887,7 +835,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
             </If>
 
             {/* Empty state */}
-            <If when={!props.searchingLocal() && !props.searchingDiscover() && !hasAnyResults()}>
+            <If when={!props.searchingLocal() && !props.searchingDiscover() && !props.failedSources() && !hasAnyResults()}>
               <View class="py-10 items-center px-6">
                 <Text class="text-[13px] text-muted-foreground text-center">
                   {`未找到「${trimmedQ()}」，可换词、粘贴链接或输入 > 搜命令`}

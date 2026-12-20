@@ -43,7 +43,7 @@ export function BriefingRestyle(props: {
     }
     editing.set(!editing());
   }
-  function confirm() {
+  function submitRestyle() {
     if (!hint() || props.busy()) return;
     const choice = editing() ? undefined : daily();
     props.onConfirm(choice ? { visualStyle: choice.id } : { creativeHint: hint() });
@@ -108,7 +108,7 @@ export function BriefingRestyle(props: {
         <SipButton variant="secondary" size="sm" label="取消" onPress={props.onCancel} />
         <SipButton variant="primary" size="sm" label="开始重绘" testID="briefing-restyle-confirm"
           disabled={() => !hint() || props.busy()}
-          onPress={confirm} />
+          onPress={submitRestyle} />
       </View>
     </View>
   );

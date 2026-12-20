@@ -1,0 +1,197 @@
+/**
+ * [INPUT]: sipApi 提供本地库、目录、博主、播客和视频频道查询。
+ * [OUTPUT]: createCommandSearch 按来源返回进度与结果。只重试失败的来源。
+ * [POS]: 每个 CommandModal 持有一份会话。新词和关闭操作使所有旧请求失效。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
+import { computed, signal } from "nsh";
+import { sipApi } from "../api/client";
+import type { BrainSearchHit, DiscoveryItem, MediaSearchResult, SocialSearchPerson } from "../types";
+import { normDiscoverUrl, type CommandSearchScope } from "../utils/discoverSearch";
+
+const labels = {
+  local: "站内已有",
+  rss: "RSS 与精选",
+  social: "博主账号",
+  podcast: "播客",
+  bilibili: "哔哩哔哩",
+  youtube: "YouTube",
+};
+type Source = keyof typeof labels;
+type Channel =
+  | Awaited<ReturnType<typeof sipApi.youtubeSearch>>["results"][number]
+  | Awaited<ReturnType<typeof sipApi.bilibiliSearch>>["results"][number];
+
+function channelResult(channel: Channel): MediaSearchResult {
+  const bili = channel.source === "bilibili";
+  return {
+    title: channel.title, origTitle: channel.title, author: channel.author,
+    intro: channel.intro ?? "", cover: channel.cover, feedUrl: channel.feedUrl,
+    genre: bili ? "B 站 UP 主" : "YouTube 频道",
+    episodes: bili ? channel.episodes ?? null : null, source: channel.source,
+    isVideo: true, hasDeep: false, curated: false, subscribed: channel.subscribed,
+  };
+}
+
+export function createCommandSearch() {
+  const knowledgeHits = signal<BrainSearchHit[]>([]);
+  const knowledgeTotal = signal(0);
+  const socialResults = signal<SocialSearchPerson[]>([]);
+  const rssResults = signal<DiscoveryItem[]>([]);
+  const podcasts = signal<MediaSearchResult[]>([]);
+  const bili = signal<MediaSearchResult[]>([]);
+  const youtube = signal<MediaSearchResult[]>([]);
+  const curated = signal<MediaSearchResult[]>([]);
+  const pending = signal<Source[]>([]);
+  const failed = signal<Source[]>([]);
+  const loadingMoreScope = signal<string | null>(null);
+  const deepFetchedKeys = signal<Record<string, boolean>>({});
+  const started = new Set<Source>();
+  let current = "";
+  let generation = 0;
+
+  const mediaResults = computed(() => {
+    // 快的结果先显示。最终顺序取决于来源，网络返回顺序不改变排序。
+    const seen = new Set<string>();
+    return [...bili(), ...youtube(), ...podcasts(), ...curated()].filter(row => {
+      const key = normDiscoverUrl(row.feedUrl);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  });
+  const searchingLocal = () => pending().includes("local");
+  const searchingRss = () => pending().includes("rss");
+  const searchingSocial = () => pending().includes("social");
+  const searchingMedia = () => pending().some(s => s === "podcast" || s === "bilibili" || s === "youtube");
+  const searchingDiscover = () => pending().some(s => s !== "local");
+  const failedSources = computed(() => failed().map(s => labels[s]).join("、"));
+
+  function reset() {
+    generation++;
+    current = "";
+    started.clear();
+    pending.set([]);
+    failed.set([]);
+    knowledgeHits.set([]);
+    knowledgeTotal.set(0);
+    socialResults.set([]);
+    rssResults.set([]);
+    podcasts.set([]);
+    bili.set([]);
+    youtube.set([]);
+    curated.set([]);
+    loadingMoreScope.set(null);
+    deepFetchedKeys.set({});
+  }
+
+  function setCatalog(items: DiscoveryItem[]) {
+    rssResults.set(items.filter(row => row.kind === "rss"));
+    curated.set(items.filter(row => row.kind === "media").map(row => ({
+      title: row.name, origTitle: row.name, author: row.subtitle, intro: row.description,
+      cover: row.cover, feedUrl: row.url, source: row.isVideo ? "youtube" : "podcast",
+      isVideo: row.isVideo, hasDeep: row.hasDeep, curated: true, subscribed: false,
+    })));
+  }
+
+  async function request(source: Source, q: string, seq: number) {
+    try {
+      if (source === "local") {
+        const res = await sipApi.hybridSearchKnowledge({ query: q, limit: 12 });
+        if (seq !== generation) return;
+        knowledgeHits.set(res.hits ?? []);
+        knowledgeTotal.set(res.total ?? res.hits?.length ?? 0);
+      } else if (source === "rss") {
+        const res = await sipApi.queryDiscovery("all", q, 30);
+        if (seq === generation) setCatalog(res.items ?? []);
+      } else if (source === "social") {
+        const res = await sipApi.searchSocialPeople(q, "all", 36);
+        if (seq === generation) socialResults.set(res.results ?? []);
+      } else if (source === "podcast") {
+        const res = await sipApi.searchMedia(q);
+        if (seq !== generation) return;
+        podcasts.set(res.results ?? []);
+        if (res.warning && !res.results?.length) failed.update(list => [...list, source]);
+      } else {
+        const res = source === "bilibili"
+          ? await sipApi.bilibiliSearch(q, "channel", 8)
+          : await sipApi.youtubeSearch(q, "channel", 8);
+        if (seq === generation) (source === "bilibili" ? bili : youtube).set((res.results ?? []).map(channelResult));
+      }
+    } catch {
+      if (seq === generation) failed.update(list => [...list, source]);
+    } finally {
+      if (seq === generation) pending.update(list => list.filter(s => s !== source));
+    }
+  }
+
+  function start(q: string, sources: Source[]) {
+    if (!q) return;
+    if (current && current !== q) reset();
+    current = q;
+    const todo = sources.filter(s => !started.has(s));
+    if (!todo.length) return;
+    pending.update(list => [...list, ...todo]);
+    for (const source of todo) {
+      started.add(source);
+      void request(source, q, generation);
+    }
+  }
+
+  function retryFailed() {
+    const retry = failed();
+    if (!retry.length) return;
+    failed.set([]);
+    for (const source of retry) started.delete(source);
+    start(current, retry);
+  }
+
+  function searchAll(q: string, social: boolean) {
+    const sources: Source[] = ["local", "rss", "podcast", "bilibili", "youtube"];
+    if (social) sources.push("social");
+    start(q, sources);
+  }
+
+  async function loadMore(scope: CommandSearchScope, platform: string) {
+    const q = current;
+    const key = scope === "social" ? `social:${platform}` : scope;
+    if (!q || loadingMoreScope() || deepFetchedKeys()[key]) return;
+    const seq = generation;
+    loadingMoreScope.set(key);
+    try {
+      if (scope === "social") {
+        const res = await sipApi.searchSocialPeople(q, platform, 50);
+        if (seq !== generation) return;
+        const seen = new Set(socialResults().map(p => normDiscoverUrl(p.inputUrl)));
+        const fresh = (res.results ?? []).filter(p => {
+          const url = normDiscoverUrl(p.inputUrl);
+          if (seen.has(url)) return false;
+          seen.add(url);
+          return true;
+        });
+        if (fresh.length) socialResults.update(list => [...list, ...fresh]);
+      } else if (scope === "local") {
+        const res = await sipApi.hybridSearchKnowledge({ query: q, limit: 30 });
+        if (seq !== generation) return;
+        knowledgeHits.set(res.hits ?? []);
+        knowledgeTotal.set(res.total ?? res.hits?.length ?? 0);
+      } else if (scope === "rss") {
+        const res = await sipApi.queryDiscovery("all", q, 60);
+        if (seq !== generation) return;
+        setCatalog(res.items ?? []);
+      }
+      deepFetchedKeys.update(keys => ({ ...keys, [key]: true }));
+    } catch (error) {
+      if (seq === generation) throw error;
+    } finally {
+      if (seq === generation) loadingMoreScope.set(null);
+    }
+  }
+
+  return {
+    knowledgeHits, knowledgeTotal, rssResults, socialResults, mediaResults, failedSources,
+    searchingLocal, searchingRss, searchingSocial, searchingMedia, searchingDiscover,
+    loadingMoreScope, deepFetchedKeys, loadMore, retryFailed, reset, searchAll,
+    searchLocal: (q: string) => start(q, ["local"]),
+  };
+}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SipShell、sipApi 与全类型订阅（乔木精选/RSS/动态/音视频/本地文件夹）合成数据。
- * [OUTPUT]: 模拟移组失败、首次 RSS 退订失败和断网搜索。覆盖全局搜索慢响应与同词并发。为 SubscriptionManagement.test.tsx 提供离线隔离窗口，含多平台社交订阅与批量移组/标已读/退订/撤销模拟接口。
+ * [OUTPUT]: 模拟快播客、慢视频和一次性频道故障。模拟移组失败、首次 RSS 退订失败和断网搜索。覆盖全局搜索慢响应与同词并发。为 SubscriptionManagement.test.tsx 提供离线隔离窗口，含多平台社交订阅与批量移组/标已读/退订/撤销模拟接口。
  * [POS]: 回归测试专用宿主入口，不读写本机数据库。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -200,7 +200,20 @@ sipApi.queryDiscovery = async (_col, q) => {
   };
 };
 let videoAttempts = 0;
+let podcastAttempts = 0;
+let remoteAttempts = 0;
 sipApi.youtubeSearch = async (q) => {
+  if (q === "latent-slow" || q === "latent-retry") {
+    if (q === "latent-slow") await new Promise<void>(resolve => setTimeout(resolve, 1500));
+    if (q === "latent-retry" && ++remoteAttempts === 1) throw Error("模拟服务器繁忙");
+    return {
+      signedIn: false,
+      results: [{
+        kind: "channel", title: "远端访谈频道", author: "合成作者", feedUrl: "https://example.org/channel",
+        source: "youtube", isVideo: true, subscribed: false,
+      }],
+    };
+  }
   if (q === "offline" && ++videoAttempts === 1) throw new Error("模拟频道断网");
   return { results: [], signedIn: false };
 };
@@ -214,7 +227,7 @@ sipApi.searchMedia = async (q) => ({
   results: q.toLowerCase().includes("latent")
     ? [
         {
-          title: "Latent Space Podcast",
+          title: q === "latent-retry" && ++podcastAttempts > 1 ? "重复拉取了成功来源" : "Latent Space Podcast",
           origTitle: "Latent Space",
           author: "swyx",
           intro: "AI Engineering Podcast",
