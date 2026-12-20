@@ -475,6 +475,12 @@
     "originalOnly": "仅看原文",
     "shortcutFooter": "E 归档 · S 收藏 · R 朗读"
   },
+  "gallery": {
+    "open": "查看图片 %{n}",
+    "unavailable": "图片加载失败",
+    "retry": "重试",
+    "openFull": "长图 · 点击看全图"
+  },
   "media": {
     "tabTranscript": "字幕",
     "tabDeep": "精读",

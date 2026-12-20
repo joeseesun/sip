@@ -475,6 +475,12 @@
     "originalOnly": "Original Only",
     "shortcutFooter": "E Archive · S Save · R Read Aloud"
   },
+  "gallery": {
+    "open": "View image %{n}",
+    "unavailable": "Image unavailable",
+    "retry": "Retry",
+    "openFull": "Open full image"
+  },
   "media": {
     "tabTranscript": "Transcript",
     "tabDeep": "Deep Read",

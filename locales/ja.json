@@ -475,6 +475,12 @@
     "originalOnly": "原文のみ",
     "shortcutFooter": "E アーカイブ · S 保存 · R 読み上げ"
   },
+  "gallery": {
+    "open": "画像 %{n} を表示",
+    "unavailable": "画像を読み込めません",
+    "retry": "再試行",
+    "openFull": "画像全体を表示"
+  },
   "media": {
     "tabTranscript": "字幕",
     "tabDeep": "精読",

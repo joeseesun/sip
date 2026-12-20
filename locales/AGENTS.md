@@ -1,0 +1,9 @@
+# locales/
+> L2 | Parent: ../AGENTS.md
+
+zh-CN.json: 简体中文界面词典。nsh 生成翻译键类型。
+zh-TW.json: 繁體中文介面詞典。鍵名與參數對齊簡體中文。
+en.json: 英文界面词典。与系统语言解析共用 BCP 47 标签。
+ja.json: 日文界面词典。保持同一组格式化参数。
+
+[PROTOCOL]: Update this header on change, then check AGENTS.md

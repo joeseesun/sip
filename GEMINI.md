@@ -4,6 +4,7 @@ Native Shell (nsh 0.10) + TSX (Solid Signals) + Embedded WKWebView Book Engine (
 <directory>
 .github/ - 协作模板与 Windows、Linux 构建工作流。候选任务只生成 CI 产物。可选工作流向草稿复制已验文件。release.sh 验包后统一发布。
 docs/ - 发布与 Apple 公证手册（RELEASING.md）及 README 使用的界面截图和海报样张。
+locales/ - NSH 编译简体中文、繁体中文、英文和日文词典。I18n.test.ts 核对键和参数。
 licenses/ - 随源码分发的第三方许可。NOTICE.md 说明来源。
 tests/ - 验证窄窗阅读、两千个订阅和跨来源搜索。覆盖长文双语、缺段重试、检索过期响应、批量操作失败与文章已读范围。本地订阅、播放器、大书架、随机漫步、选文工具与核心数据可靠性（退出刷盘串行、短文零阻塞、分页与短词召回）回归测试。使用独立合成数据。
 design-previews/ - 本地设计样机及选型记录。客户端不打包样机。

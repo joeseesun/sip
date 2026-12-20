@@ -475,6 +475,12 @@
     "originalOnly": "僅看原文",
     "shortcutFooter": "E 封存 · S 收藏 · R 朗讀"
   },
+  "gallery": {
+    "open": "檢視圖片 %{n}",
+    "unavailable": "圖片載入失敗",
+    "retry": "重試",
+    "openFull": "長圖 · 點按查看全圖"
+  },
   "media": {
     "tabTranscript": "字幕",
     "tabDeep": "精讀",
