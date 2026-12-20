@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SipShell、sipApi 与全类型订阅（乔木精选/RSS/动态/音视频/本地文件夹）合成数据。
- * [OUTPUT]: 统计推荐书目读取和探针词触发的站外查询。模拟手动刷新、快播客、慢视频和频道故障。模拟移组失败、首次 RSS 退订失败和断网搜索。覆盖全局搜索慢响应与同词并发。为 SubscriptionManagement.test.tsx 提供离线隔离窗口，含多平台社交订阅与批量移组/标已读/退订/撤销模拟接口。
+ * [OUTPUT]: 模拟导出笔记失败。统计推荐书目读取和探针词触发的站外查询。模拟手动刷新、快播客、慢视频和频道故障。模拟移组失败、首次 RSS 退订失败和断网搜索。覆盖全局搜索慢响应与同词并发。为 SubscriptionManagement.test.tsx 提供离线隔离窗口，含多平台社交订阅与批量移组/标已读/退订/撤销模拟接口。
  * [POS]: 回归测试专用宿主入口，不读写本机数据库。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -159,6 +159,7 @@ sipApi.bootstrap = async () => ({
   } as unknown as UnifiedSettings,
 });
 sipApi.detectAgents = async () => ({ agents: [] });
+sipApi.exportHighlightsMarkdown = async () => { throw new Error("导出笔记失败"); };
 sipApi.tasks = async () => ({ tasks: [] });
 sipApi.listArticles = async () => ({ articles: sampleArticles });
 sipApi.getArticle = async () => ({ article: { ...sampleArticles[0], isRead: true } });

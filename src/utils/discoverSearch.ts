@@ -1,5 +1,5 @@
 /**
- * [INPUT]: depends on types (DiscoverPreviewTarget, DiscoveryItem, HackerBookEntry, MediaSearchResult, MediaShow, PersonalFeed, QiaomuSource, SocialSearchPerson), classifyClipboardUrl/isLikelyMediaUrl/isLikelySocialUrl from ./format, platformBadgeMeta from ./socialMeta
+ * [INPUT]: i18n 提供链接动作与账号标签。depends on types (DiscoverPreviewTarget, DiscoveryItem, HackerBookEntry, MediaSearchResult, MediaShow, PersonalFeed, QiaomuSource, SocialSearchPerson), classifyClipboardUrl/isLikelyMediaUrl/isLikelySocialUrl from ./format, platformBadgeMeta from ./socialMeta
  * [OUTPUT]: commandSources 统一键盘、鼠标与订阅动作的目标。exports DiscoverCandidate, CommandSearchScope, normDiscoverUrl, isDiscoverSubscribed, buildLocalDiscoverCandidates, mergeRemoteDiscoverCandidates, buildLinkDirectSpec, isPersonSearchIntent, countSocialByPlatform, socialTrustTag
  * [POS]: Shared discovery normalization, deduplication, and link classification helper used by Cmd+K Spotlight and Discover flows
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -15,6 +15,7 @@ import type {
   SocialSearchPerson,
 } from "../types";
 import { classifyClipboardUrl, isLikelyMediaUrl, isLikelySocialUrl } from "./format";
+import { t } from "./i18n";
 import { platformBadgeMeta } from "./socialMeta";
 
 export interface DiscoverCandidate {
@@ -347,21 +348,11 @@ export function buildLinkDirectSpec(rawInput: string, showSocial: boolean): Link
         : { kind: "rss", url: normalizedUrl, title: raw };
 
   const isSinglePost = classified?.kind === "single_post" || classified?.kind === "article";
-  const singleLabel = classified
-    ? `精读此${classified.label}（抓取正文并直接阅读）`
-    : `精读此链接：${raw}`;
-  const previewLabel =
-    kind === "social"
-      ? "在线预览博主近期动态"
-      : kind === "media"
-        ? "在线试看 / 试听频道单集"
-        : "在线预览订阅源近期文章";
-  const subscribeLabel =
-    kind === "social"
-      ? `直接订阅动态源：${raw}`
-      : kind === "media"
-        ? `直接订阅音视频频道：${raw}`
-        : `直接订阅 RSS：${raw}`;
+  const singleLabel = t(classified?.kind === "single_post" ? "command.openPost" : "command.openPage");
+  const previewLabel = t(kind === "social" ? "command.previewSocial"
+    : kind === "media" ? "command.previewMedia" : "command.previewFeed");
+  const subscribeLabel = t(kind === "social" ? "command.subscribeSocial"
+    : kind === "media" ? "command.subscribeMedia" : "command.subscribeRss", { url: raw });
 
   return {
     normalizedUrl,
@@ -414,9 +405,9 @@ export function countSocialByPlatform(
 export function socialTrustTag(
   p: SocialSearchPerson
 ): { label: string; tone: "curated" | "verified" | "mirror" } | null {
-  if (p.curated) return { label: "精选", tone: "curated" };
-  if (p.category.includes("认证")) return { label: "认证", tone: "verified" };
-  if (p.category === "搬运/粉丝") return { label: "搬运/粉丝", tone: "mirror" };
+  if (p.curated) return { label: t("command.picked"), tone: "curated" };
+  if (p.category.includes("认证")) return { label: t("command.verified"), tone: "verified" };
+  if (p.category === "搬运/粉丝") return { label: t("command.mirror"), tone: "mirror" };
   return null;
 }
 

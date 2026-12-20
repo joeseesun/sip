@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SubscriptionManagement 的离线账户、播客与频道检索。
- * [OUTPUT]: 校验按需加载书目。校验仅本地模式的请求边界。验证四种语言、手动刷新、面板高度、分类、平台、空状态、增量结果、失败重试、键盘目标与视口滚动。
+ * [OUTPUT]: 校验按需加载书目。校验仅本地模式的请求边界。验证导出失败提示。验证四种语言的命令、卡片和链接。验证手动刷新、面板高度、分类、平台、空状态、增量结果、失败重试、键盘目标与视口滚动。
  * [POS]: Cmd+K 的跨来源回归。用测试时钟控制各来源的返回顺序。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -219,17 +219,33 @@ test("同词手动刷新保留卡片，连续点击不会重复发送", async ()
   expect(app.value(input)).toBe("fresh");
 });
 
+test("导出笔记失败时给出反馈，不宣称已经复制", async () => {
+  using app = await openSearch();
+  await app.type(input, ">复制全部笔记");
+  await app.waitFor("id:act-export-hl");
+  await app.press("id:act-export-hl");
+  await app.waitFor("text:复制失败，请重试");
+});
+
 for (const [locale, name, local, retry] of [
   ["zh-CN", "简体中文", "站内已有", "重试"], ["zh-TW", "繁體中文", "我的資料庫", "重試"],
   ["en", "English", "Library", "Retry"], ["ja", "日本語", "ライブラリ", "再試行"],
 ]) {
-  test("窄窗中搜索分类、失败和重试跟随界面语言 · " + locale, async () => {
+  test("窄窗中命令、搜索分类、重试与链接操作跟随界面语言 · " + locale, async () => {
     using app = await openSearch();
+    const [books, organize, preview, subscribe, read] = ({
+      "zh-CN": ["电子书架", "管理与清理订阅", "预览", "订阅", "精读 →"],
+      "zh-TW": ["電子書架", "管理與清理訂閱", "預覽", "訂閱", "精讀 →"],
+      "en": ["Bookshelf", "Manage subscriptions", "Preview", "Subscribe", "Read →"],
+      "ja": ["本棚", "購読を管理", "プレビュー", "購読", "読む →"],
+    } as Record<string, string[]>)[locale]!;
     await app.type(input, ">" + name);
     await app.waitFor("id:lang-" + locale);
     await app.press("id:lang-" + locale);
     await app.keyboard.press("mod+k");
     await app.waitFor(input);
+    expect(app.accessibility("id:nav-bookshelf")?.label).toBe(books);
+    expect(app.accessibility("id:act-manage-subscriptions")?.label).toBe(organize);
     await app.type(input, "timeout");
     await app.waitFor("id:cmd-retry-sources");
     await app.wait(120);
@@ -240,5 +256,13 @@ for (const [locale, name, local, retry] of [
     }
     await app.press("id:cmd-retry-sources");
     await app.waitFor("text:Latent Space Notes");
+    await app.waitFor("id:cmd-discover-preview-rss-blog-latent");
+    expect(app.shows("text:" + preview)).toBe(true);
+    expect(app.shows("text:" + subscribe)).toBe(true);
+    await app.press(clear);
+    await app.type(input, "https://x.com/karpathy/status/123");
+    await app.waitFor("id:cmd-link-single");
+    expect(app.shows("text:" + read)).toBe(true);
+    expect(app.layout("id:cmd-link-single")?.clipped).toBe(false);
   });
 }

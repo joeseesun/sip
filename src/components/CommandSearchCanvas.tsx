@@ -1,6 +1,6 @@
 /**
  * [INPUT]: i18n 提供分类和恢复操作。CommandModal 提供查询与分批结果。commandSources 生成稳定的预览目标。
- * [OUTPUT]: 本地模式隐藏在线入口与分类。CommandSearchCanvas 显示分区、范围与空状态。CommandNavItem 向键盘提供同一批可见行。
+ * [OUTPUT]: 账号检索先展示费用。文案跟随当前语言。本地模式隐藏在线入口与分类。CommandSearchCanvas 显示分区、范围与空状态。CommandNavItem 向键盘提供同一批可见行。
  * [POS]: 向面板报告可见结果高度。保留当前范围。新词重置滚动和展开状态。关窗由 CommandModal 决定。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -582,9 +582,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
                   <View class="flex-row items-center gap-2 flex-1 min-w-0">
                     <Ico icon={MessageCircle} size={14} class="text-emerald-600 dark:text-emerald-400" />
                     <Text class="line-clamp-1 text-[12px] text-muted-foreground">
-                      {props.wechatMpConfigured?.()
-                        ? "全网公众号 · 免费搜前 5 候选"
-                        : "全网公众号 · 搜前 5 候选（≤¥1）"}
+                      {t(props.wechatMpConfigured?.() ? "command.mpFree" : "command.mpPaid")}
                     </Text>
                   </View>
                   <View class="flex-row items-center gap-2" style={{ flexShrink: 0 }}>
@@ -593,11 +591,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
                       size="xs"
                       variant="primary"
                       icon={Search}
-                      label={() =>
-                        props.wechatMpConfigured?.()
-                          ? "搜前 5 候选（免费）"
-                          : "搜前 5 候选（≤¥1）"
-                      }
+                      label={() => t(props.wechatMpConfigured?.() ? "command.mpFreeButton" : "command.mpPaidButton")}
                       loadingLabel={t("command.searching")}
                       loading={() => wechatSearching()}
                       onPress={() => {
@@ -610,11 +604,11 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
                             if (trimmedQ() !== q) return;
                             wechatResults.set(res.accounts);
                             if (res.accounts.length === 0) {
-                              notify(`未找到与「${q}」匹配的公众号`, "error");
+                              notify(t("command.mpEmpty", { q }), "error");
                             }
                           })
                           .catch((e) => {
-                            if (trimmedQ() === q) notify(`搜索公众号失败：${String(e)}`, "error");
+                            if (trimmedQ() === q) notify(t("command.mpFailure", { error: String(e) }), "error");
                           })
                           .finally(() => wechatSearching.set(false));
                       }}
@@ -655,7 +649,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
                                 </Text>
                               </If>
                               <Text class="text-[10.5px] text-muted-foreground/80 line-clamp-1">
-                                {[acc().wxid ? `微信号: ${acc().wxid}` : "", acc().ownerName]
+                                {[acc().wxid ? t("command.mpId", { id: acc().wxid ?? "" }) : "", acc().ownerName]
                                   .filter(Boolean)
                                   .join(" · ") || acc().ghid || acc().biz}
                               </Text>
@@ -665,8 +659,8 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
                             size="xs"
                             variant="primary"
                             icon={Plus}
-                            label="订阅"
-                            loadingLabel="订阅中…"
+                            label={t("command.subscribe")}
+                            loadingLabel={t("command.subscribing")}
                             loading={() => wechatSubBusy() === `biz:${acc().biz}`}
                             onPress={() => {
                               const k = `biz:${acc().biz}`;
@@ -682,9 +676,9 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
                                 })
                                 .then((res) => {
                                   personalFeeds.set(res.personalFeeds);
-                                  notify(`已订阅公众号：${res.feed.title}（拉取 ${res.count} 篇）`);
+                                  notify(t("command.mpAdded", { name: res.feed.title, n: res.count }));
                                 })
-                                .catch((e) => notify(`订阅失败：${String(e)}`, "error"))
+                                .catch((e) => notify(t("command.subscribeError", { error: String(e) }), "error"))
                                 .finally(() => wechatSubBusy.set(null));
                             }}
                           />

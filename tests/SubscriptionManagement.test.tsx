@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 中文界面断言指定 zh-CN。SubscriptionManagement.tsx 提供离线全模态订阅宿主。
+ * [INPUT]: 所有中文订阅和命令面板用例指定 zh-CN。SubscriptionManagement.tsx 提供离线全模态订阅宿主。
  * [OUTPUT]: 验证列表查找与退出。验证全局搜索同词去重和频道、内容搜索的失败提示。验证搜索换词、失败重试和批量写入部分失败后的撤销范围。验证目录与已订阅源分离、探索发现书店式浏览/预览/Readwise榜单/返回、Cmd+K 回车直接搜索、X 书签显隐开关、设置页全类型订阅筛选/退订/恢复，以及侧栏直达订阅整理台（平台/状态筛选、反选、批量静默/标已读/确认退订与一键撤销）。
  * [POS]: 订阅管理工作流自动化 UI 回归。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -125,7 +125,7 @@ test("目录与侧栏订阅分离，探索发现和设置页支持统一管理�
 });
 
 test("侧栏一键打开订阅整理台：平台与状态筛选、反选、批量静默、标已读、确认退订与一键撤销", async () => {
-  using app = await open("./SubscriptionManagement.tsx", { platform: "macos" });
+  using app = await open("./SubscriptionManagement.tsx", { platform: "macos", locale: "zh-CN" });
   await app.setViewport(1180, 820);
   await app.waitFor("id:sidebar-more-btn");
 
@@ -187,7 +187,7 @@ test("侧栏一键打开订阅整理台：平台与状态筛选、反选、批�
 });
 
 test("Cmd+K 搜人名优先展示账号、范围胶囊切换、二级平台筛选与 6→10→20→搜索更多 渐进展开", async () => {
-  using app = await open("./SubscriptionManagement.tsx", { platform: "macos" });
+  using app = await open("./SubscriptionManagement.tsx", { platform: "macos", locale: "zh-CN" });
   await app.setViewport(1180, 820);
   await app.waitFor("id:sidebar-cmd-btn");
 
@@ -229,7 +229,7 @@ test("Cmd+K 搜人名优先展示账号、范围胶囊切换、二级平台筛�
 });
 
 test("Cmd+K 宽屏搜索支持 ↑/↓/Enter 全键盘直达，且打开深层金句自动置顶高亮定位", async () => {
-  using app = await open("./SubscriptionManagement.tsx", { platform: "macos" });
+  using app = await open("./SubscriptionManagement.tsx", { platform: "macos", locale: "zh-CN" });
   await app.setViewport(1180, 820);
   await app.waitFor("id:sidebar-cmd-btn");
 

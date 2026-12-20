@@ -1,10 +1,11 @@
 /**
- * [INPUT]: commandSources 生成预览和订阅共用的来源标识。depends on nsh primitives (Image, Text, View), appStore (mediaShows, personalFeeds), discoverSearch (isDiscoverSubscribed, normDiscoverUrl, socialTrustTag, LinkDirectSpec), socialMeta (platformBadgeMeta), SipButton, Icons, types
+ * [INPUT]: i18n 提供操作和类型标签。commandSources 生成预览和订阅共用的来源标识。depends on nsh primitives (Image, Text, View), appStore (mediaShows, personalFeeds), discoverSearch (isDiscoverSubscribed, normDiscoverUrl, socialTrustTag, LinkDirectSpec), socialMeta (platformBadgeMeta), SipButton, Icons, types
  * [OUTPUT]: 选中条目自动滚入视口，无需转移输入焦点。exports LinkDirectView, LocalHitsGrid, MediaList, SocialGrid, QiaomuGrid, RssGrid, BooksGrid card renderers (with zero-jitter selectedKey keyboard highlight ring) for CommandSearchCanvas
  * [POS]: Pure presentation card grids extracted from CommandSearchCanvas to keep file sizes modular
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { computed, effect, Image, Text, View, type ViewRef } from "nsh";
+import { t } from "../utils/i18n";
 import { mediaShows, personalFeeds } from "../store/appStore";
 import type {
   BrainSearchHit,
@@ -106,7 +107,7 @@ function SourceActions(props: {
         size="xs"
         variant="secondary"
         icon={props.source().preview.kind === "media" ? Eye : undefined}
-        label="预览"
+        label={t("command.preview")}
         onPress={() => props.actions.onPreviewTarget(props.source().preview)}
       />
       <SipButton
@@ -114,11 +115,11 @@ function SourceActions(props: {
         size="xs"
         variant="primary"
         icon={Plus}
-        label="订阅"
+        label={t("command.subscribe")}
         loading={() => props.actions.subscribingKey() === props.source().key}
-        loadingLabel="订阅中…"
+        loadingLabel={t("command.subscribing")}
         done={props.subscribed}
-        doneLabel="已订阅"
+        doneLabel={t("discover.tabSubscribed")}
         onPress={activate}
       />
     </View>
@@ -136,15 +137,15 @@ function chunkRows<T>(list: T[], cols: number): T[][] {
 function hitMeta(h: BrainSearchHit): { icon: string; badge: string } {
   switch (h.kind) {
     case "episode":
-      return { icon: h.sourceKind === "youtube" ? Tv : Headphones, badge: "单集" };
+      return { icon: h.sourceKind === "youtube" ? Tv : Headphones, badge: t("command.episode") };
     case "highlight":
-      return { icon: Highlighter, badge: "金句" };
+      return { icon: Highlighter, badge: t("command.quote") };
     case "book":
-      return { icon: BookOpen, badge: "电子书" };
+      return { icon: BookOpen, badge: t("command.book") };
     case "obsidian":
-      return { icon: FolderSync, badge: "笔记" };
+      return { icon: FolderSync, badge: t("nav.highlights") };
     default:
-      return { icon: FileText, badge: "文章" };
+      return { icon: FileText, badge: t("stream.modalityArticle") };
   }
 }
 
@@ -182,7 +183,7 @@ export function LinkDirectView(props: {
   const isSel = (k: string) => props.selectedKey?.() === k;
   return (
     <View class="flex-col gap-3">
-      <Text class="text-[12px] font-semibold text-muted-foreground">链接直达</Text>
+      <Text class="text-[12px] font-semibold text-muted-foreground">{t("command.linkActions")}</Text>
       <If when={props.linkSpec().isSinglePost}>
         <View
           testID="cmd-link-single"
@@ -205,11 +206,11 @@ export function LinkDirectView(props: {
                 {props.linkSpec().singleLabel}
               </Text>
               <Text class="line-clamp-1 text-[11.5px] text-muted-foreground">
-                立即抓取正文并在阅读器中打开
+                {t("command.readNow")}
               </Text>
             </View>
           </View>
-          <Text class={`text-[11px] font-medium ${SIP_ACCENT.text}`}>精读 →</Text>
+          <Text class={`text-[11px] font-medium ${SIP_ACCENT.text}`}>{t("command.readAction")}</Text>
         </View>
       </If>
 
@@ -238,7 +239,7 @@ export function LinkDirectView(props: {
             </Text>
           </View>
         </View>
-        <Text class="text-[11px] font-medium text-muted-foreground">浮层内预览 →</Text>
+        <Text class="text-[11px] font-medium text-muted-foreground">{t("command.previewAction")}</Text>
       </View>
 
       <View
@@ -270,12 +271,12 @@ export function LinkDirectView(props: {
               {props.linkSpec().subscribeLabel}
             </Text>
             <Text class="line-clamp-1 text-[11.5px] text-muted-foreground">
-              订阅后自动拉取最新内容并打开频道
+              {t("command.openFeed")}
             </Text>
           </View>
         </View>
         <Text class="text-[11px] font-medium text-foreground">
-          {isBusy() ? "订阅中…" : "订阅"}
+          {t(isBusy() ? "command.subscribing" : "command.subscribe")}
         </Text>
       </View>
     </View>
@@ -404,13 +405,14 @@ export function MediaList(props: SourceHandlers & { items: () => MediaSearchResu
                       {r().title}
                     </Text>
                     <Text class="text-[11px] text-muted-foreground" style={{ flexShrink: 0 }}>
-                      {r().isVideo ? "· 视频" : "· 播客"}
+                      · {t(r().isVideo ? "command.video" : "command.podcastType")}
                     </Text>
                   </View>
                   <Text class="line-clamp-1 text-[12px] text-muted-foreground">
-                    {r().episodes
-                      ? `${r().author || "播客"} · ${r().episodes} 期`
-                      : r().author || (r().isVideo ? "YouTube 频道" : "播客")}
+                    {r().author || t(r().isVideo ? "command.video" : "command.podcastType")}
+                    <If when={Boolean(r().episodes)}>
+                      {` · ${t("command.episodeCount", { n: r().episodes ?? 0 })}`}
+                    </If>
                   </Text>
                 </View>
               </View>
@@ -572,7 +574,7 @@ export function QiaomuGrid(props: SourceHandlers & { items: () => QiaomuSource[]
                         <Text class="line-clamp-2 text-[11.5px] leading-[16px] text-muted-foreground">
                           {src().description?.trim()
                             ? `${src().divider} · ${src().description!.trim()}`
-                            : `乔木精选 · ${src().divider}`}
+                            : t("command.featuredGroup", { name: src().divider })}
                         </Text>
                       </View>
                     </View>
@@ -693,7 +695,7 @@ export function BooksGrid(props: {
                     <SipButton
                       size="xs"
                       variant="secondary"
-                      label="查看"
+                      label={t("command.view")}
                       onPress={() => props.onOpenBookDiscover(b().tz || b().t)}
                     />
                   </View>
