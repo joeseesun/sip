@@ -63,9 +63,16 @@ export function createCommandSearch() {
   const searchingLocal = () => pending().includes("local");
   const searchingRss = () => pending().includes("rss");
   const searchingSocial = () => pending().includes("social");
-  const searchingMedia = () => pending().some(s => s === "podcast" || s === "bilibili" || s === "youtube");
+  const feedsMedia = (source: Source) => ["rss", "podcast", "bilibili", "youtube"].includes(source);
+  const searchingMedia = () => pending().some(feedsMedia);
   const searchingDiscover = () => pending().some(s => s !== "local");
   const failedSources = computed(() => failed().map(s => labels[s]).join("、"));
+
+  function failedIn(scope: CommandSearchScope) {
+    if (scope === "all") return failed().length > 0;
+    if (scope === "media") return failed().some(feedsMedia);
+    return failed().some(s => s === scope);
+  }
 
   function reset() {
     generation++;
@@ -189,7 +196,7 @@ export function createCommandSearch() {
   }
 
   return {
-    knowledgeHits, knowledgeTotal, rssResults, socialResults, mediaResults, failedSources,
+    knowledgeHits, knowledgeTotal, rssResults, socialResults, mediaResults, failedSources, failedIn,
     searchingLocal, searchingRss, searchingSocial, searchingMedia, searchingDiscover,
     loadingMoreScope, deepFetchedKeys, loadMore, retryFailed, reset, searchAll,
     searchLocal: (q: string) => start(q, ["local"]),

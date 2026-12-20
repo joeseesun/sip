@@ -1,12 +1,12 @@
 /**
- * [INPUT]: commandSources 统一键盘与鼠标的预览目标。depends on nsh primitives (computed, effect, Scroll, signal, Text, View), appStore (sipSettings), discoverSearch (buildLinkDirectSpec, countSocialByPlatform, isPersonSearchIntent, CommandSearchScope), socialMeta (platformBadgeMeta), CommandSearchCards, SipArt (SipSpinner), SipButton, Icons, types
- * [OUTPUT]: 分区失败提供单独重试。键盘选择按条目标识跨批次保留。exports CommandSearchCanvas (with CommandNavItem ordered flat keyboard-navigation projection and selectedKey pass-through) rendering sticky Scope Pills, secondary platform sub-filter, intent-ordered overview (4–6 → 10), and single-category progressive expansion (10 → 20 → 搜索更多结果) inside Cmd+K Spotlight
- * [POS]: Wide search result canvas rendered inside CommandModal when searching keywords or pasting links
+ * [INPUT]: CommandModal 提供查询与分批结果。commandSources 生成稳定的预览目标。
+ * [OUTPUT]: CommandSearchCanvas 显示分区、范围与空状态。CommandNavItem 向键盘提供同一批可见行。
+ * [POS]: 搜索面板保留当前范围。新词重置滚动和展开状态。关窗由 CommandModal 决定。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { colorScheme, computed, effect, Image, Scroll, signal, Text, untracked, View } from "nsh";
+import { computed, effect, Image, Scroll, type ScrollRef, signal, Text, untracked, View } from "nsh";
 import { sipSettings } from "../store/appStore";
-import { activeThemePalette, SIP_ACCENT } from "../utils/tokens";
+import { SIP_ACCENT } from "../utils/tokens";
 import type {
   BrainSearchHit,
   DiscoverPreviewTarget,
@@ -52,7 +52,6 @@ export interface CommandSearchCanvasProps {
   query: () => string;
   isLinkMode: () => boolean;
   searchingLocal: () => boolean;
-  searchingDiscover: () => boolean;
   searchingSocial: () => boolean;
   searchingMedia: () => boolean;
   searchingRss: () => boolean;
@@ -62,6 +61,8 @@ export interface CommandSearchCanvasProps {
   knowledgeTotal: () => number;
   mediaResults: () => MediaSearchResult[];
   failedSources: () => string;
+  failedIn: (scope: CommandSearchScope) => boolean;
+  waiting: () => boolean;
   onRetry: () => void;
   socialResults: () => SocialSearchPerson[];
   rssResults: () => DiscoveryItem[];
@@ -95,14 +96,22 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
   const wechatResults = signal<WechatSearchAccount[]>([]);
   const wechatSubBusy = signal<string | null>(null);
 
+  let results: ScrollRef | null = null;
+  function scrollToFirst() {
+    results?.scrollTo({ y: 0, animated: false });
+  }
+
   let prevQuery = "";
   effect(() => {
     const q = props.query().trim();
     if (q !== prevQuery) {
       wechatResults.set([]);
       prevQuery = q;
-      activeScope.set("all");
-      activeSocialPlatform.set("all");
+      if (!q || props.isLinkMode()) {
+        activeScope.set("all");
+        activeSocialPlatform.set("all");
+      }
+      scrollToFirst();
       allExpanded.set({});
       scopeVisibleLimit.set(10);
     }
@@ -121,7 +130,12 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     props.rssResults().length > 0 ||
     props.bookMatches().length > 0;
 
-  const platformCounts = computed(() => countSocialByPlatform(props.socialResults()));
+  const platformCounts = computed(() => {
+    const list = countSocialByPlatform(props.socialResults());
+    const pf = activeSocialPlatform();
+    if (pf !== "all" && !list.some(it => it.platform === pf)) list.push({ platform: pf, count: 0 });
+    return list;
+  });
   const filteredSocialResults = computed(() => {
     const pf = activeSocialPlatform();
     const list = props.socialResults();
@@ -129,14 +143,62 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     return list.filter((p) => p.platform.toLowerCase() === pf);
   });
 
-  const personIntent = computed(() =>
-    socialVisible() && isPersonSearchIntent(trimmedQ(), props.socialResults())
-  );
-  const allSectionOrder = computed<AllSectionKey[]>(() =>
-    personIntent()
+  const overview = () => activeScope() === "all";
+  const sections = computed<AllSectionKey[]>(() => {
+    const scope = activeScope();
+    if (scope === "rss") return ["qiaomu", "rss"];
+    if (scope !== "all") return [scope];
+    return socialVisible() && isPersonSearchIntent(trimmedQ(), props.socialResults())
       ? ["social", "media", "local", "qiaomu", "rss", "books"]
-      : ["local", "media", "social", "qiaomu", "rss", "books"]
-  );
+      : ["local", "media", "social", "qiaomu", "rss", "books"];
+  });
+  const sectionLabels: Record<AllSectionKey, string> = {
+    local: "站内已有", media: "视频与播客", social: "社交博主与账号",
+    qiaomu: "乔木精选栏目", rss: "RSS 与独立博客", books: "发现图书 · Hacker Books",
+  };
+  function count(key: AllSectionKey) {
+    switch (key) {
+      case "local": return props.knowledgeHits().length;
+      case "media": return props.mediaResults().length;
+      case "social": return socialVisible() ? filteredSocialResults().length : 0;
+      case "qiaomu": return props.qiaomuMatches().length;
+      case "rss": return props.rssResults().length;
+      case "books": return props.bookMatches().length;
+    }
+  }
+  function loading(key: AllSectionKey) {
+    switch (key) {
+      case "local": return props.searchingLocal();
+      case "media": return props.searchingMedia();
+      case "social": return socialVisible() && props.searchingSocial();
+      case "rss": return props.searchingRss();
+      default: return false;
+    }
+  }
+  const scopeTotal = () => sections().reduce((sum, key) => sum + count(key), 0);
+  const scopeBusy = () => props.waiting() || sections().some(loading);
+  const showEmpty = () => !scopeBusy() && scopeTotal() === 0 && !props.failedIn(activeScope());
+  const deepKey = () => {
+    const scope = activeScope();
+    if (scope === "social") return `social:${activeSocialPlatform()}`;
+    if (scope === "local" || scope === "rss") return scope;
+    return "";
+  };
+  const defaultCap = (key: AllSectionKey) => key === "social" ? 6 : 4;
+  function sectionCap(key: AllSectionKey) {
+    if (overview()) return allExpanded()[key] ? 10 : defaultCap(key);
+    // 精选和 RSS 共用一个分页额度。鼠标和键盘都只读取这个窗口。
+    if (key === "rss") return Math.max(0, scopeVisibleLimit() - count("qiaomu"));
+    return scopeVisibleLimit();
+  }
+  const visible = {
+    local: computed(() => props.knowledgeHits().slice(0, sectionCap("local"))),
+    media: computed(() => props.mediaResults().slice(0, sectionCap("media"))),
+    social: computed(() => socialVisible() ? filteredSocialResults().slice(0, sectionCap("social")) : []),
+    qiaomu: computed(() => props.qiaomuMatches().slice(0, sectionCap("qiaomu"))),
+    rss: computed(() => props.rssResults().slice(0, sectionCap("rss"))),
+    books: computed(() => props.bookMatches().slice(0, sectionCap("books"))),
+  };
 
   const navItems = computed<CommandNavItem[]>(() => {
     if (props.isLinkMode()) {
@@ -174,33 +236,15 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     };
 
     const out: CommandNavItem[] = [];
-    const sc = activeScope();
-    if (sc === "all") {
-      for (const sec of allSectionOrder()) {
-        if (sec === "local") pushLocal(out, props.knowledgeHits().slice(0, sectionCap("local", 4)));
-        else if (sec === "media") pushSources(out, props.mediaResults().slice(0, sectionCap("media", 4)).map(commandSources.media));
-        else if (sec === "social" && socialVisible()) {
-          pushSources(out, props.socialResults().slice(0, sectionCap("social", 6)).map(commandSources.social));
-        } else if (sec === "qiaomu") {
-          pushSources(out, props.qiaomuMatches().slice(0, sectionCap("qiaomu", 4)).map(commandSources.qiaomu));
-        } else if (sec === "rss") {
-          pushSources(out, props.rssResults().slice(0, sectionCap("rss", 4)).map(commandSources.rss));
-        } else if (sec === "books") {
-          pushBooks(out, props.bookMatches().slice(0, sectionCap("books", 4)));
-        }
+    for (const key of sections()) {
+      switch (key) {
+        case "local": pushLocal(out, visible.local()); break;
+        case "media": pushSources(out, visible.media().map(commandSources.media)); break;
+        case "social": pushSources(out, visible.social().map(commandSources.social)); break;
+        case "qiaomu": pushSources(out, visible.qiaomu().map(commandSources.qiaomu)); break;
+        case "rss": pushSources(out, visible.rss().map(commandSources.rss)); break;
+        case "books": pushBooks(out, visible.books()); break;
       }
-      return out;
-    }
-    const lim = scopeVisibleLimit();
-    if (sc === "local") pushLocal(out, props.knowledgeHits().slice(0, lim));
-    else if (sc === "media") pushSources(out, props.mediaResults().slice(0, lim).map(commandSources.media));
-    else if (sc === "social" && socialVisible()) pushSources(out, filteredSocialResults().slice(0, lim).map(commandSources.social));
-    else if (sc === "rss") {
-      const qm = props.qiaomuMatches().slice(0, lim);
-      pushSources(out, qm.map(commandSources.qiaomu));
-      pushSources(out, props.rssResults().slice(0, Math.max(0, lim - qm.length)).map(commandSources.rss));
-    } else if (sc === "books") {
-      pushBooks(out, props.bookMatches().slice(0, lim));
     }
     return out;
   });
@@ -212,12 +256,14 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
   });
 
   function switchScope(next: CommandSearchScope) {
+    scrollToFirst();
     activeScope.set(next);
     scopeVisibleLimit.set(10);
     if (next !== "social") activeSocialPlatform.set("all");
   }
 
   function switchSocialPlatform(pf: string) {
+    scrollToFirst();
     activeSocialPlatform.set(pf);
     scopeVisibleLimit.set(10);
   }
@@ -226,20 +272,16 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     allExpanded.set({ ...allExpanded(), [key]: true });
   }
 
-  function sectionCap(key: AllSectionKey, defaultCap: number): number {
-    return allExpanded()[key] ? 10 : defaultCap;
-  }
-
   function ScopePill(p: {
     id: string;
     label: string;
     active: () => boolean;
-    loading?: () => boolean;
     onPress: () => void;
   }) {
     return (
       <View
         testID={p.id}
+        accessibilityLabel={p.label}
         accessibilityState={{ selected: p.active() }}
         onPress={p.onPress}
         role="button"
@@ -259,12 +301,6 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
         >
           {p.label}
         </Text>
-        <If when={Boolean(p.loading?.())}>
-          <SipSpinner
-            size={10}
-            color={p.active() ? activeThemePalette(colorScheme()).paper : SIP_ACCENT.mark}
-          />
-        </If>
       </View>
     );
   }
@@ -346,15 +382,13 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     );
   }
 
-  function SingleScopeFooter(p: {
-    scope: CommandSearchScope;
-    totalInMemory: () => number;
-    deepKey?: string;
-  }) {
-    const visible = () => Math.min(scopeVisibleLimit(), p.totalInMemory());
-    const hasMoreLocal = () => p.totalInMemory() > scopeVisibleLimit();
-    const canSearchRemote = () =>
-      Boolean(p.deepKey) && !props.deepFetchedKeys()[p.deepKey ?? ""];
+  function SingleScopeFooter() {
+    const hasMoreLocal = () => scopeTotal() > scopeVisibleLimit();
+    const canSearchRemote = () => {
+      const key = deepKey();
+      if (!key || scopeBusy() || props.failedIn(activeScope()) || props.deepFetchedKeys()[key]) return false;
+      return activeScope() !== "local" || props.knowledgeTotal() > props.knowledgeHits().length;
+    };
     return (
       <If when={hasMoreLocal() || canSearchRemote()}>
         <View class="flex-row items-center gap-2.5 pt-1">
@@ -362,7 +396,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
             <SipButton
               size="xs"
               variant="secondary"
-              label={`展开更多（显示 ${Math.min(visible() + 10, p.totalInMemory())} / ${p.totalInMemory()}）`}
+              label={`展开更多（显示 ${Math.min(scopeVisibleLimit() + 10, scopeTotal())} / ${scopeTotal()}）`}
               testID="cmd-scope-expand-more"
               onPress={() => scopeVisibleLimit.set(scopeVisibleLimit() + 10)}
             />
@@ -373,10 +407,11 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
               variant="secondary"
               icon={Search}
               label="搜索更多结果"
-              loading={() => Boolean(p.deepKey && props.loadingMoreScope() === p.deepKey)}
+              loading={() => props.loadingMoreScope() === deepKey()}
+              disabled={() => Boolean(props.loadingMoreScope() && props.loadingMoreScope() !== deepKey())}
               loadingLabel="搜索更多中…"
               testID="cmd-scope-search-more"
-              onPress={() => props.onLoadMore(p.scope, activeSocialPlatform())}
+              onPress={() => props.onLoadMore(activeScope(), activeSocialPlatform())}
             />
           </If>
         </View>
@@ -384,190 +419,46 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
     );
   }
 
-  function renderAllSection(key: AllSectionKey) {
-    if (key === "local") {
-      return (
-        <If when={props.knowledgeHits().length > 0 || props.searchingLocal()}>
-          <View class="flex-col gap-2.5">
-            <SectionHeader
-              title={() =>
-                props.knowledgeHits().length > 0
-                  ? `站内已有（${props.knowledgeHits().length}${
-                      props.knowledgeTotal() > props.knowledgeHits().length
-                        ? ` / ${props.knowledgeTotal()}`
-                        : ""
-                    }）`
-                  : "站内已有"
-              }
-              loading={props.searchingLocal}
-              loadingLabel="检索中…"
-              viewAllId="cmd-section-view-all-local"
-              totalCount={() => (props.knowledgeHits().length > 4 ? props.knowledgeHits().length : 0)}
-              onViewAll={() => switchScope("local")}
-            />
-            <If when={props.knowledgeHits().length > 0}>
-              <LocalHitsGrid
-                items={() => props.knowledgeHits().slice(0, sectionCap("local", 4))}
-                onOpenLocalHit={props.onOpenLocalHit}
-                selectedKey={props.selectedKey}
-              />
-              <SectionFooter
-                sectionKey="local"
-                defaultCap={4}
-                total={() => props.knowledgeHits().length}
-                targetScope="local"
-              />
-            </If>
-          </View>
-        </If>
-      );
+  function renderGrid(key: AllSectionKey) {
+    const actions = {
+      subscribingKey: props.subscribingKey,
+      onPreviewTarget: props.onPreviewTarget,
+      onSubscribeSource: props.onSubscribeSource,
+      onOpenSubscribedChannel: props.onOpenSubscribedChannel,
+      selectedKey: props.selectedKey,
+    };
+    switch (key) {
+      case "local": return <LocalHitsGrid items={visible.local} onOpenLocalHit={props.onOpenLocalHit} selectedKey={props.selectedKey} />;
+      case "media": return <MediaList items={visible.media} {...actions} />;
+      case "social": return <SocialGrid items={visible.social} {...actions} />;
+      case "qiaomu": return <QiaomuGrid items={visible.qiaomu} {...actions} />;
+      case "rss": return <RssGrid items={visible.rss} {...actions} />;
+      case "books": return <BooksGrid items={visible.books} onOpenBookDiscover={props.onOpenBookDiscover} selectedKey={props.selectedKey} />;
     }
+  }
 
-    if (key === "media") {
-      return (
-        <If when={props.mediaResults().length > 0 || props.searchingMedia()}>
-          <View class="flex-col gap-2.5">
-            <SectionHeader
-              title={() => `视频与播客（${props.mediaResults().length}）`}
-              loading={props.searchingMedia}
-              loadingLabel="搜索播客与视频…"
-              viewAllId="cmd-section-view-all-media"
-              totalCount={() => (props.mediaResults().length > 4 ? props.mediaResults().length : 0)}
-              onViewAll={() => switchScope("media")}
-            />
-            <If when={props.mediaResults().length > 0}>
-              <MediaList
-                items={() => props.mediaResults().slice(0, sectionCap("media", 4))}
-                subscribingKey={props.subscribingKey}
-                onPreviewTarget={props.onPreviewTarget}
-                onSubscribeSource={props.onSubscribeSource}
-                onOpenSubscribedChannel={props.onOpenSubscribedChannel}
-                selectedKey={props.selectedKey}
-              />
-              <SectionFooter
-                sectionKey="media"
-                defaultCap={4}
-                total={() => props.mediaResults().length}
-                targetScope="media"
-              />
-            </If>
-          </View>
-        </If>
-      );
-    }
-
-    if (key === "social") {
-      return (
-        <If when={socialVisible() && (props.socialResults().length > 0 || props.searchingSocial())}>
-          <View class="flex-col gap-2.5">
-            <SectionHeader
-              title={() => `社交博主与账号（${props.socialResults().length}）`}
-              loading={props.searchingSocial}
-              loadingLabel="跨平台搜索账号…"
-              viewAllId="cmd-section-view-all-social"
-              totalCount={() => (props.socialResults().length > 6 ? props.socialResults().length : 0)}
-              onViewAll={() => switchScope("social")}
-            />
-            <If when={props.socialResults().length > 0}>
-              <SocialGrid
-                items={() => props.socialResults().slice(0, sectionCap("social", 6))}
-                subscribingKey={props.subscribingKey}
-                onPreviewTarget={props.onPreviewTarget}
-                onSubscribeSource={props.onSubscribeSource}
-                onOpenSubscribedChannel={props.onOpenSubscribedChannel}
-                selectedKey={props.selectedKey}
-              />
-              <SectionFooter
-                sectionKey="social"
-                defaultCap={6}
-                total={() => props.socialResults().length}
-                targetScope="social"
-              />
-            </If>
-          </View>
-        </If>
-      );
-    }
-
-    if (key === "qiaomu") {
-      return (
-        <If when={props.qiaomuMatches().length > 0}>
-          <View class="flex-col gap-2.5">
-            <SectionHeader
-              title={() => `乔木精选栏目（${props.qiaomuMatches().length}）`}
-              viewAllId="cmd-section-view-all-qiaomu"
-              totalCount={() => (props.qiaomuMatches().length > 4 ? props.qiaomuMatches().length : 0)}
-              onViewAll={() => switchScope("rss")}
-            />
-            <QiaomuGrid
-              items={() => props.qiaomuMatches().slice(0, sectionCap("qiaomu", 4))}
-              subscribingKey={props.subscribingKey}
-              onPreviewTarget={props.onPreviewTarget}
-              onSubscribeSource={props.onSubscribeSource}
-              onOpenSubscribedChannel={props.onOpenSubscribedChannel}
-              selectedKey={props.selectedKey}
-            />
-            <SectionFooter
-              sectionKey="qiaomu"
-              defaultCap={4}
-              total={() => props.qiaomuMatches().length}
-              targetScope="rss"
-            />
-          </View>
-        </If>
-      );
-    }
-
-    if (key === "rss") {
-      return (
-        <If when={props.rssResults().length > 0}>
-          <View class="flex-col gap-2.5">
-            <SectionHeader
-              title={() => `RSS 与独立博客（${props.rssResults().length}）`}
-              loading={props.searchingRss}
-              viewAllId="cmd-section-view-all-rss"
-              totalCount={() => (props.rssResults().length > 4 ? props.rssResults().length : 0)}
-              onViewAll={() => switchScope("rss")}
-            />
-            <RssGrid
-              items={() => props.rssResults().slice(0, sectionCap("rss", 4))}
-              subscribingKey={props.subscribingKey}
-              onPreviewTarget={props.onPreviewTarget}
-              onSubscribeSource={props.onSubscribeSource}
-              onOpenSubscribedChannel={props.onOpenSubscribedChannel}
-              selectedKey={props.selectedKey}
-            />
-            <SectionFooter
-              sectionKey="rss"
-              defaultCap={4}
-              total={() => props.rssResults().length}
-              targetScope="rss"
-            />
-          </View>
-        </If>
-      );
-    }
-
+  function renderSection(key: AllSectionKey) {
+    const target = key === "qiaomu" ? "rss" : key;
+    const title = () => {
+      const total = count(key);
+      if (!total) return sectionLabels[key];
+      const extra = key === "local" && props.knowledgeTotal() > total ? ` / ${props.knowledgeTotal()}` : "";
+      return `${sectionLabels[key]}（${total}${extra}）`;
+    };
     return (
-      <If when={props.bookMatches().length > 0}>
+      <If when={visible[key]().length > 0 || loading(key)}>
         <View class="flex-col gap-2.5">
           <SectionHeader
-            title={() => `发现图书 · Hacker Books（${props.bookMatches().length}）`}
-            viewAllId="cmd-section-view-all-books"
-            totalCount={() => (props.bookMatches().length > 4 ? props.bookMatches().length : 0)}
-            onViewAll={() => switchScope("books")}
+            title={title}
+            loading={() => loading(key)}
+            viewAllId={`cmd-section-view-all-${key}`}
+            totalCount={() => overview() && count(key) > defaultCap(key) ? count(key) : 0}
+            onViewAll={() => switchScope(target)}
           />
-          <BooksGrid
-            items={() => props.bookMatches().slice(0, sectionCap("books", 4))}
-            onOpenBookDiscover={props.onOpenBookDiscover}
-            selectedKey={props.selectedKey}
-          />
-          <SectionFooter
-            sectionKey="books"
-            defaultCap={4}
-            total={() => props.bookMatches().length}
-            targetScope="books"
-          />
+          <If when={visible[key]().length > 0}>{renderGrid(key)}</If>
+          <If when={overview()}>
+            <SectionFooter sectionKey={key} defaultCap={defaultCap(key)} total={() => count(key)} targetScope={target} />
+          </If>
         </View>
       </If>
     );
@@ -575,60 +466,22 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
 
   return (
     <View class="flex-1 flex-col min-h-0">
-      {/* Sticky Scope Pills & Secondary Platform Filter */}
       <If when={!props.isLinkMode()}>
         <View class="flex-col gap-2 px-5 py-2.5 border-b border-border bg-background/95">
           <View class="flex-row items-center gap-1.5 flex-wrap">
-            <ScopePill
-              id="cmd-scope-all"
-              label="全部"
-              active={() => activeScope() === "all"}
-              onPress={() => switchScope("all")}
-            />
-            <If when={socialVisible() && (props.socialResults().length > 0 || props.searchingSocial())}>
-              <ScopePill
-                id="cmd-scope-social"
-                label={`博主账号 (${props.socialResults().length})`}
-                active={() => activeScope() === "social"}
-                loading={props.searchingSocial}
-                onPress={() => switchScope("social")}
-              />
+            <ScopePill id="cmd-scope-all" label="全部" active={overview} onPress={() => switchScope("all")} />
+            <ScopePill id="cmd-scope-local" label={`站内已有 (${count("local")})`}
+              active={() => activeScope() === "local"} onPress={() => switchScope("local")} />
+            <ScopePill id="cmd-scope-media" label={`播客与视频 (${count("media")})`}
+              active={() => activeScope() === "media"} onPress={() => switchScope("media")} />
+            <If when={socialVisible()}>
+              <ScopePill id="cmd-scope-social" label={`博主账号 (${props.socialResults().length})`}
+                active={() => activeScope() === "social"} onPress={() => switchScope("social")} />
             </If>
-            <If when={props.mediaResults().length > 0 || props.searchingMedia()}>
-              <ScopePill
-                id="cmd-scope-media"
-                label={`播客与视频 (${props.mediaResults().length})`}
-                active={() => activeScope() === "media"}
-                loading={props.searchingMedia}
-                onPress={() => switchScope("media")}
-              />
-            </If>
-            <If when={props.knowledgeHits().length > 0 || props.searchingLocal()}>
-              <ScopePill
-                id="cmd-scope-local"
-                label={`站内已有 (${props.knowledgeHits().length})`}
-                active={() => activeScope() === "local"}
-                loading={props.searchingLocal}
-                onPress={() => switchScope("local")}
-              />
-            </If>
-            <If when={rssCombinedTotal() > 0 || props.searchingRss()}>
-              <ScopePill
-                id="cmd-scope-rss"
-                label={`RSS 与精选 (${rssCombinedTotal()})`}
-                active={() => activeScope() === "rss"}
-                loading={props.searchingRss}
-                onPress={() => switchScope("rss")}
-              />
-            </If>
-            <If when={props.bookMatches().length > 0}>
-              <ScopePill
-                id="cmd-scope-books"
-                label={`图书 (${props.bookMatches().length})`}
-                active={() => activeScope() === "books"}
-                onPress={() => switchScope("books")}
-              />
-            </If>
+            <ScopePill id="cmd-scope-rss" label={`RSS 与精选 (${rssCombinedTotal()})`}
+              active={() => activeScope() === "rss"} onPress={() => switchScope("rss")} />
+            <ScopePill id="cmd-scope-books" label={`图书 (${count("books")})`}
+              active={() => activeScope() === "books"} onPress={() => switchScope("books")} />
           </View>
 
           <If when={activeScope() === "social" && socialVisible() && platformCounts().length > 0}>
@@ -671,7 +524,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
           />
         </View>
       </If>
-      <Scroll testID="cmd-results-scroll" smoothWheel class="flex-1" contentClass="px-5 py-4 gap-6">
+      <Scroll ref={r => { results = r; }} testID="cmd-results-scroll" smoothWheel class="flex-1" contentClass="px-5 py-4 gap-6">
         <If
           when={!props.isLinkMode()}
           else={
@@ -687,159 +540,25 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
           }
         >
           <View class="flex-col gap-6">
-            <If
-              when={activeScope() === "all"}
-              else={
-                <View class="flex-col gap-4">
-                  <If when={activeScope() === "social"}>
-                    <View class="flex-col gap-2.5">
-                      <SectionHeader
-                        title={() => `社交博主与账号（${filteredSocialResults().length}）`}
-                        loading={props.searchingSocial}
-                        loadingLabel="跨平台搜索账号…"
-                      />
-                      <If when={filteredSocialResults().length > 0}>
-                        <SocialGrid
-                          items={() => filteredSocialResults().slice(0, scopeVisibleLimit())}
-                          subscribingKey={props.subscribingKey}
-                          onPreviewTarget={props.onPreviewTarget}
-                          onSubscribeSource={props.onSubscribeSource}
-                          onOpenSubscribedChannel={props.onOpenSubscribedChannel}
-                          selectedKey={props.selectedKey}
-                        />
-                      </If>
-                      <SingleScopeFooter
-                        scope="social"
-                        totalInMemory={() => filteredSocialResults().length}
-                        deepKey={`social:${activeSocialPlatform()}`}
-                      />
-                    </View>
-                  </If>
-
-                  <If when={activeScope() === "media"}>
-                    <View class="flex-col gap-2.5">
-                      <SectionHeader
-                        title={() => `视频与播客（${props.mediaResults().length}）`}
-                        loading={props.searchingMedia}
-                        loadingLabel="搜索播客与视频…"
-                      />
-                      <If when={props.mediaResults().length > 0}>
-                        <MediaList
-                          items={() => props.mediaResults().slice(0, scopeVisibleLimit())}
-                          subscribingKey={props.subscribingKey}
-                          onPreviewTarget={props.onPreviewTarget}
-                          onSubscribeSource={props.onSubscribeSource}
-                          onOpenSubscribedChannel={props.onOpenSubscribedChannel}
-                          selectedKey={props.selectedKey}
-                        />
-                      </If>
-                      <SingleScopeFooter
-                        scope="media"
-                        totalInMemory={() => props.mediaResults().length}
-                      />
-                    </View>
-                  </If>
-
-                  <If when={activeScope() === "local"}>
-                    <View class="flex-col gap-2.5">
-                      <SectionHeader
-                        title={() =>
-                          props.knowledgeHits().length > 0
-                            ? `站内已有（${props.knowledgeHits().length}${
-                                props.knowledgeTotal() > props.knowledgeHits().length
-                                  ? ` / ${props.knowledgeTotal()}`
-                                  : ""
-                              }）`
-                            : "站内已有"
-                        }
-                        loading={props.searchingLocal}
-                        loadingLabel="检索中…"
-                      />
-                      <If when={props.knowledgeHits().length > 0}>
-                        <LocalHitsGrid
-                          items={() => props.knowledgeHits().slice(0, scopeVisibleLimit())}
-                          onOpenLocalHit={props.onOpenLocalHit}
-                          selectedKey={props.selectedKey}
-                        />
-                      </If>
-                      <SingleScopeFooter
-                        scope="local"
-                        totalInMemory={() => props.knowledgeHits().length}
-                        deepKey="local"
-                      />
-                    </View>
-                  </If>
-
-                  <If when={activeScope() === "rss"}>
-                    <View class="flex-col gap-4">
-                      <If when={props.qiaomuMatches().length > 0}>
-                        <View class="flex-col gap-2.5">
-                          <SectionHeader title={() => `乔木精选栏目（${props.qiaomuMatches().length}）`} />
-                          <QiaomuGrid
-                            items={() => props.qiaomuMatches().slice(0, scopeVisibleLimit())}
-                            subscribingKey={props.subscribingKey}
-                            onPreviewTarget={props.onPreviewTarget}
-                            onSubscribeSource={props.onSubscribeSource}
-                            onOpenSubscribedChannel={props.onOpenSubscribedChannel}
-                            selectedKey={props.selectedKey}
-                          />
-                        </View>
-                      </If>
-                      <If when={props.rssResults().length > 0}>
-                        <View class="flex-col gap-2.5">
-                          <SectionHeader
-                            title={() => `RSS 与独立博客（${props.rssResults().length}）`}
-                            loading={props.searchingRss}
-                          />
-                          <RssGrid
-                            items={() => {
-                              const rem = Math.max(0, scopeVisibleLimit() - props.qiaomuMatches().length);
-                              return props.rssResults().slice(0, rem);
-                            }}
-                            subscribingKey={props.subscribingKey}
-                            onPreviewTarget={props.onPreviewTarget}
-                            onSubscribeSource={props.onSubscribeSource}
-                            onOpenSubscribedChannel={props.onOpenSubscribedChannel}
-                            selectedKey={props.selectedKey}
-                          />
-                        </View>
-                      </If>
-                      <SingleScopeFooter
-                        scope="rss"
-                        totalInMemory={rssCombinedTotal}
-                        deepKey="rss"
-                      />
-                    </View>
-                  </If>
-
-                  <If when={activeScope() === "books"}>
-                    <View class="flex-col gap-2.5">
-                      <SectionHeader title={() => `发现图书 · Hacker Books（${props.bookMatches().length}）`} />
-                      <BooksGrid
-                        items={() => props.bookMatches().slice(0, scopeVisibleLimit())}
-                        onOpenBookDiscover={props.onOpenBookDiscover}
-                        selectedKey={props.selectedKey}
-                      />
-                      <SingleScopeFooter
-                        scope="books"
-                        totalInMemory={() => props.bookMatches().length}
-                      />
-                    </View>
-                  </If>
-                </View>
-              }
-            >
-              <Each of={allSectionOrder()}>
-                {(secKey) => renderAllSection(secKey())}
-              </Each>
+            <Each of={sections()} key={(key) => key}>
+              {(key) => renderSection(key())}
+            </Each>
+            <If when={!overview() && scopeTotal() > 0}>
+              <SingleScopeFooter />
             </If>
-
-            {/* Empty state */}
-            <If when={!props.searchingLocal() && !props.searchingDiscover() && !props.failedSources() && !hasAnyResults()}>
-              <View class="py-10 items-center px-6">
-                <Text class="text-[13px] text-muted-foreground text-center">
-                  {`未找到「${trimmedQ()}」，可换词、粘贴链接或输入 > 搜命令`}
+            <If when={showEmpty()}>
+              <View testID="cmd-empty" class="py-10 items-center px-6 gap-3">
+                <Text class="text-[13px] text-muted-foreground text-center line-clamp-2">
+                  {overview() ? `未找到「${trimmedQ()}」，可换词、粘贴链接或输入 > 搜命令` : "当前范围没有匹配结果"}
                 </Text>
+                <If when={!overview()}>
+                  <If when={activeScope() === "social" && activeSocialPlatform() !== "all" && props.socialResults().length > 0}
+                    else={<SipButton testID="cmd-empty-all" size="sm" variant="secondary"
+                      label={hasAnyResults() ? "查看全部结果" : "搜索全部范围"} onPress={() => switchScope("all")} />}>
+                    <SipButton testID="cmd-empty-platform" size="sm" variant="secondary"
+                      label="查看全部平台" onPress={() => switchSocialPlatform("all")} />
+                  </If>
+                </If>
               </View>
             </If>
 

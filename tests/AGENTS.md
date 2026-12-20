@@ -21,7 +21,7 @@ Player.test.tsx: 中文导航断言固定 zh-CN。验证双语搜索、手动翻
 SocialStats.tsx: 提供动态订阅、单篇预览和跨模态学习统计的离线隔离窗口。
 SocialStats.test.tsx: 验证动态卡片流、人物搜索、动态开关显隐、公众号/RSS 正文内联图片与引用图片全局灯箱及缩放/首尾快捷键、单篇预览直读与返回，以及跨模态学习统计工作台。
 Theme.test.tsx: 验证五套四字界面主题、设置页与侧栏一键明暗切换及默认霜银琥珀配置。
-CommandSearch.test.tsx: 验证快慢来源独立返回、失败重试、首项键盘选择和滚动跟随。
+CommandSearch.test.tsx: 换词后保留分类和平台。区分空结果与断网。验证快慢来源独立返回、失败重试、首项键盘选择和滚动跟随。
 SubscriptionManagement.tsx: 模拟慢频道和分区失败。模拟慢搜索、同词重复提交和部分写入失败。为全类型订阅管理、探索发现预览/Readwise榜单、Cmd+K 搜索及侧栏模块显隐开关提供离线隔离窗口。
 SubscriptionManagement.test.tsx: 覆盖 ⌘F、⌘K、乱序响应、原词重试、部分成功与撤销边界。中文导航断言固定 zh-CN。验证目录与已订阅源分离、探索发现书店式浏览/预览/Readwise榜单/返回、Cmd+K 回车直接搜索、X 书签显隐开关及设置页全类型订阅管理。
 SettingsRedesign.tsx: 内存中单航道（singleflight）初始化并模拟 Claude Code (3 档)、Codex CLI (带原生 `modelEfforts`) 与 OpenCode (30 档) 本机 Agent 及设置持久化，隔离验证设置重设计交互。

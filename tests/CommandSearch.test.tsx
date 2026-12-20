@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SubscriptionManagement 的离线账户、播客与频道检索。
- * [OUTPUT]: 验证增量结果、失败重试、键盘目标与视口滚动。
+ * [OUTPUT]: 验证分类、平台、空状态、增量结果、失败重试、键盘目标与视口滚动。
  * [POS]: Cmd+K 的跨来源回归。用测试时钟控制各来源的返回顺序。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -71,4 +71,52 @@ test("键盘跳到结果末行时整个选中卡片可见，回绕后重新显�
   await app.wait(60);
   expect(app.accessibility(first)?.selected).toBe(true);
   expect(app.layout(first)?.clipped).toBe(false);
+});
+
+test("缩小关键词范围后保留分类，空结果可返回其他来源", async () => {
+  using app = await openSearch();
+  await app.type(input, "latent");
+  await app.waitFor("text:Latent Space Notes");
+  await app.press("id:cmd-scope-rss");
+  await app.type(input, "-slow");
+  await app.wait(400);
+  expect(app.accessibility("id:cmd-scope-rss")?.selected).toBe(true);
+  expect(app.shows("text:Latent Space Notes")).toBe(false);
+  expect(app.shows("id:cmd-empty-all")).toBe(true);
+  expect(app.shows(podcast)).toBe(false);
+  await app.press("id:cmd-empty-all");
+  await app.waitFor(podcast);
+  expect(app.value(input)).toBe("latent-slow");
+  expect(app.accessibility("id:cmd-scope-all")?.selected).toBe(true);
+});
+
+test("切换平台和分类把视口移到首行，新词不会丢失平台选择", async () => {
+  using app = await openSearch();
+  await app.type(input, "雷军");
+  await app.waitFor("text:社交博主与账号（24）");
+  await app.press("id:cmd-scope-social");
+  await app.press("id:cmd-scope-expand-more");
+  await app.keyboard.press("up");
+  await app.wait(60);
+  expect(app.layout("id:cmd-card-soc-x-x-extra-8")?.clipped).toBe(false);
+  await app.press("id:cmd-social-pf-weibo");
+  await app.wait(60);
+  expect(app.layout("id:cmd-card-soc-weibo-wb-1749127163")?.clipped).toBe(false);
+  await app.type(input, "karpathy");
+  await app.waitFor("id:cmd-empty-platform");
+  expect(app.accessibility("id:cmd-social-pf-weibo")?.selected).toBe(true);
+  await app.press("id:cmd-empty-platform");
+  await app.waitFor("text:Andrej Karpathy");
+  expect(app.accessibility("id:cmd-social-pf-all")?.selected).toBe(true);
+});
+
+test("检索失败时保留筛选与重试入口，不把断网显示成空结果", async () => {
+  using app = await openSearch();
+  await app.type(input, "timeout");
+  await app.waitFor("id:cmd-retry-sources");
+  await app.press("id:cmd-scope-rss");
+  expect(app.shows("id:cmd-empty")).toBe(false);
+  await app.press("id:cmd-retry-sources");
+  await app.waitFor("text:Latent Space Notes");
+  expect(app.accessibility("id:cmd-scope-rss")?.selected).toBe(true);
 });

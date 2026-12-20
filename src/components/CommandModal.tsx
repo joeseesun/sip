@@ -487,7 +487,7 @@ export function CommandModal() {
           class="flex-1 flex-col min-h-0"
           style={{ display: previewTarget() ? "none" : "flex" }}
         >
-              {/* Top Search Input Row */}
+              {/* 输入与提交 */}
               <View class="flex-row items-center gap-2.5 px-4 py-3 border-b border-border">
                 <Ico
                   icon={isLinkMode() ? Link2 : Search}
@@ -610,7 +610,8 @@ export function CommandModal() {
                   query={() => query()}
                   isLinkMode={() => isLinkMode()}
                   searchingLocal={() => searchingLocal() || searchPending()}
-                  searchingDiscover={() => searchingDiscover()}
+                  waiting={searchPending}
+                  failedIn={search.failedIn}
                   searchingSocial={() => searchingSocial()}
                   searchingMedia={() => searchingMedia()}
                   searchingRss={() => searchingRss()}
