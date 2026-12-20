@@ -271,6 +271,11 @@
     "discoverBooks": "探索圖書"
   },
   "discover": {
+    "tedTitle": "TED 最新演講",
+    "tedSubtitle": "預覽演講、查看官方字幕或加入影音庫",
+    "tedBrowse": "瀏覽全部 →",
+    "tedCaptions": "官方字幕",
+    "tedUnavailable": "暫時無法載入 TED 推薦",
     "title": "探索發現",
     "backToFeatured": "返回精選",
     "searchPlaceholder": "搜尋來源、創作者、圖書或貼上連結…",

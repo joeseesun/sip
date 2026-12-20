@@ -1,10 +1,10 @@
 /**
  * [INPUT]: SipShell、sipApi 与全类型订阅（乔木精选/RSS/动态/音视频/本地文件夹）合成数据。
- * [OUTPUT]: 模拟导出笔记失败。统计推荐书目读取和探针词触发的站外查询。模拟手动刷新、快播客、慢视频和频道故障。模拟移组失败、首次 RSS 退订失败和断网搜索。覆盖全局搜索慢响应与同词并发。为 SubscriptionManagement.test.tsx 提供离线隔离窗口，含多平台社交订阅与批量移组/标已读/退订/撤销模拟接口。
+ * [OUTPUT]: 隔离平台登录与推荐接口。模拟推荐断网和导出笔记失败。统计推荐书目读取和探针词触发的站外查询。模拟手动刷新、快播客、慢视频和频道故障。模拟移组失败、首次 RSS 退订失败和断网搜索。覆盖全局搜索慢响应与同词并发。为 SubscriptionManagement.test.tsx 提供离线隔离窗口，含多平台社交订阅与批量移组/标已读/退订/撤销模拟接口。
  * [POS]: 回归测试专用宿主入口，不读写本机数据库。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { mount } from "nsh";
+import { mount, Storage } from "nsh";
 import { Window } from "nsh/desktop";
 import { sipApi } from "../src/api/client";
 import { SipShell } from "../src/components/SipShell";
@@ -236,6 +236,26 @@ sipApi.bilibiliSearch = async (q) => {
   countOnline(q);
   return { results: [], signedIn: false };
 };
+// 精选推荐不使用在线服务。断网用例首轮失败，下一轮返回带调用次数的卡片。
+sipApi.youtubeAuthStatus = async () => ({ signedIn: false });
+sipApi.bilibiliAuthStatus = async () => ({ signedIn: false });
+sipApi.tedAuthStatus = async () => ({ signedIn: false });
+sipApi.getSocialConfig = async () => ({
+  showSocial: true, weiboCookieConfigured: false, weiboCookieMask: "",
+  twitterApiConfigured: false, twitterApiMask: "", xCookieConfigured: false, xCookieMask: "",
+});
+let tedRequests = 0;
+sipApi.tedBrowse = async (topic = "newest") => {
+  if (await Storage.getItem("test.tedUnavailable") !== "1") return { topic, results: [] };
+  const attempt = ++tedRequests;
+  await new Promise<void>(resolve => setTimeout(resolve, 80));
+  if (attempt === 1) throw new Error("模拟推荐断网");
+  return { topic, results: [{
+    kind: "video", source: "ted", slug: "river-" + attempt, id: "river", videoId: "river",
+    title: "河流的记忆", author: "河畔观察", feedUrl: "https://example.org/river",
+    subscribed: false, hasSubtitles: true, duration: 342,
+  }] };
+};
 sipApi.tedSearch = async () => ({ results: [] });
 sipApi.searchSocialContent = async (q, platform) => {
   if (q === "content-error") throw new Error("模拟内容搜索断网");
@@ -426,7 +446,13 @@ const mockHighlights = Array.from({ length: 55 }, (_, i) => ({
 sipApi.listHighlights = async () => ({ highlights: mockHighlights });
 
 sipApi.hybridSearchKnowledge = async ({ query }) => ({
-  hits: query === "检索调用数"
+  hits: query === "推荐调用数"
+    ? [{
+        kind: "article", id: "ted-probe", title: `演讲推荐 ${tedRequests} 次`,
+        subtitle: "仅用于离线测试。", snippet: "", url: "", sourceKind: "personal",
+        score: 1, matchedTerms: [query],
+      }]
+    : query === "检索调用数"
     ? [{
         kind: "article", id: "probe", title: `在线检索 ${onlineCalls} 次`,
         subtitle: `书目读取 ${catalogLoads} 次`, snippet: "仅用于离线测试。", url: "", sourceKind: "personal",

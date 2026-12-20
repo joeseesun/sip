@@ -271,6 +271,11 @@
     "discoverBooks": "发现图书"
   },
   "discover": {
+    "tedTitle": "TED 最新演讲",
+    "tedSubtitle": "预览演讲、查看官方字幕或加入视听库",
+    "tedBrowse": "浏览全部 →",
+    "tedCaptions": "官方字幕",
+    "tedUnavailable": "暂时无法加载 TED 推荐",
     "title": "探索发现",
     "backToFeatured": "返回精选",
     "searchPlaceholder": "搜来源、博主、图书或粘贴链接…",

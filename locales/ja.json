@@ -271,6 +271,11 @@
     "discoverBooks": "書籍を探す"
   },
   "discover": {
+    "tedTitle": "TED の最新トーク",
+    "tedSubtitle": "トークのプレビュー、字幕の確認、ライブラリへの追加",
+    "tedBrowse": "すべて見る →",
+    "tedCaptions": "公式字幕",
+    "tedUnavailable": "TED のおすすめを読み込めませんでした",
     "title": "見つける",
     "backToFeatured": "おすすめに戻る",
     "searchPlaceholder": "ソース・投稿者・本を検索、または URL を貼付…",

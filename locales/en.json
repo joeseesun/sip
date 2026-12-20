@@ -271,6 +271,11 @@
     "discoverBooks": "Discover Books"
   },
   "discover": {
+    "tedTitle": "Latest TED Talks",
+    "tedSubtitle": "Preview talks, check for captions or add talks to your library",
+    "tedBrowse": "Browse all →",
+    "tedCaptions": "Captions",
+    "tedUnavailable": "Couldn’t load TED recommendations",
     "title": "Discover",
     "backToFeatured": "Back to Featured",
     "searchPlaceholder": "Search sources, creators, books, or paste a URL…",
