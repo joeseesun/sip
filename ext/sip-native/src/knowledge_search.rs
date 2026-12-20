@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 使用 media_titles 的只读快照。从 SipState 读取划线、文章、单集和图书。复用 ambient_brain 分词和相似度计算。
- * [OUTPUT]: hybrid_search_knowledge 和带排序的入口返回命中段落及跳转位置。
+ * [OUTPUT]: hybrid_search_knowledge 和带排序的入口返回正文或字幕命中片段。
  * [POS]: 供全局搜索与 MCP 共用。先筛候选，再合并精确匹配和语义匹配。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -14,8 +14,8 @@ use crate::{
 };
 use anyhow::Result;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use subcast_core::model::Segment;
 
 pub(super) fn extract_around_keyword(raw: &str, needle_low: &str, max_chars: usize) -> String {
     let cleaned = raw.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -130,6 +130,77 @@ fn article_contexts(
     Ok(contexts)
 }
 
+// 字幕检索仅读取原句，跳过词级时间戳、说话人和结构字段。
+#[derive(serde::Deserialize)]
+struct SubtitleLine<'a> {
+    #[serde(borrow)]
+    text: Cow<'a, str>,
+}
+
+fn episode_excerpt(kind: &str, raw: &str, needle: &str) -> Option<String> {
+    let excerpt = |text: &str| {
+        text.to_lowercase()
+            .contains(needle)
+            .then(|| extract_around_keyword(text, needle, 220))
+    };
+    if kind == "transcript" {
+        if let Ok(lines) = serde_json::from_str::<Vec<SubtitleLine<'_>>>(raw) {
+            return lines.iter().find_map(|line| excerpt(&line.text));
+        }
+    } else if kind == "zh" || kind.starts_with("zh:") {
+        if let Ok(lines) = serde_json::from_str::<Vec<Option<String>>>(raw) {
+            return lines.iter().flatten().find_map(|line| excerpt(line));
+        }
+    } else {
+        return Some(extract_around_keyword(raw, needle, 180));
+    }
+    // 保留旧版纯文本字幕。损坏的 JSON 不能进入搜索卡片。
+    if raw.trim_start().starts_with(['[', '{']) {
+        return None;
+    }
+    excerpt(raw)
+}
+
+fn episode_excerpts(conn: &rusqlite::Connection, needle: &str) -> Result<HashMap<String, String>> {
+    let mut snippets = HashMap::new();
+    if needle.is_empty() {
+        return Ok(snippets);
+    }
+    let literal = needle
+        .replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_");
+    let pattern = format!("%{literal}%");
+    // 只有匹配正文的文档才占名额。同一集优先展示原句，再取译文和精读。
+    for sql in [
+        "SELECT episode_id, 'transcript', segments FROM transcripts
+         WHERE segments LIKE ?1 ESCAPE '!'",
+        "SELECT episode_id, kind, data FROM blobs
+         WHERE kind IN ('zh', 'zh:zh-CN', 'article', 'qiaomu-deep', 'summary', 'guide')
+           AND data LIKE ?1 ESCAPE '!'",
+    ] {
+        let mut stmt = conn.prepare_cached(sql)?;
+        let mut rows = stmt.query([&pattern])?;
+        let mut accepted = 0;
+        while let Some(row) = rows.next()? {
+            let id = row.get_ref(0)?.as_str()?;
+            if snippets.contains_key(id) {
+                continue;
+            }
+            let kind = row.get_ref(1)?.as_str()?;
+            let data = row.get_ref(2)?.as_str()?;
+            if let Some(hit) = episode_excerpt(kind, data, needle) {
+                snippets.insert(id.to_owned(), hit);
+                accepted += 1;
+                if accepted >= 60 {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(snippets)
+}
+
 /// Cross-modal hybrid search across Highlights, Articles (RSS + Obsidian), Media Episodes (full history + zh titles + transcripts), and Books with RRF fusion.
 pub fn hybrid_search_knowledge(
     state: &SipState,
@@ -176,6 +247,7 @@ pub fn hybrid_search_knowledge_sorted(
     };
 
     let mut raw_docs: Vec<(BrainSearchHit, String)> = Vec::new();
+    let mut exact_titles = HashSet::new();
 
     if allow("highlight") || allow("weread") || allow("obsidian") || allow("media") || allow("book")
     {
@@ -281,73 +353,10 @@ pub fn hybrid_search_knowledge_sorted(
             .first()
             .map(String::as_str)
             .unwrap_or(q_low.as_str());
-        let literal = primary_needle
-            .replace('!', "!!")
-            .replace('%', "!%")
-            .replace('_', "!_");
-        let like_pat = format!("%{literal}%");
-
         let (episodes, content_snippets) = {
             let conn = state.subcast.db.lock();
             let episodes = state.media_titles.load(&conn)?;
-            let mut snippets: HashMap<String, String> = HashMap::new();
-            if !primary_needle.is_empty() {
-                if let Ok(mut st) = conn.prepare(
-                    "SELECT episode_id, segments FROM transcripts WHERE segments LIKE ?1 ESCAPE '!' LIMIT 60",
-                ) {
-                    if let Ok(rows) = st.query_map([&like_pat], |r| {
-                        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-                    }) {
-                        for (eid, raw_segs) in rows.flatten() {
-                            if let Ok(segs) = serde_json::from_str::<Vec<Segment>>(&raw_segs) {
-                                if let Some(hit_seg) = segs
-                                    .iter()
-                                    .find(|s| s.text.to_lowercase().contains(primary_needle))
-                                {
-                                    snippets.insert(eid, hit_seg.text.chars().take(220).collect());
-                                    continue;
-                                }
-                            }
-                            snippets.insert(
-                                eid,
-                                extract_around_keyword(&raw_segs, primary_needle, 180),
-                            );
-                        }
-                    }
-                }
-                if let Ok(mut st) = conn.prepare(
-                    "SELECT episode_id, kind, data FROM blobs
-                     WHERE kind IN ('zh', 'zh:zh-CN', 'article', 'qiaomu-deep', 'summary', 'guide') AND data LIKE ?1 ESCAPE '!' LIMIT 60",
-                ) {
-                    if let Ok(rows) = st.query_map([&like_pat], |r| {
-                        Ok((
-                            r.get::<_, String>(0)?,
-                            r.get::<_, String>(1)?,
-                            r.get::<_, String>(2)?,
-                        ))
-                    }) {
-                        for (eid, kind, data) in rows.flatten() {
-                            if snippets.contains_key(&eid) {
-                                continue;
-                            }
-                            if kind == "zh" || kind.starts_with("zh:") {
-                                if let Ok(lines) = serde_json::from_str::<Vec<Option<String>>>(&data) {
-                                    if let Some(line) = lines
-                                        .into_iter()
-                                        .flatten()
-                                        .find(|l| l.to_lowercase().contains(primary_needle))
-                                    {
-                                        snippets.insert(eid, line.chars().take(220).collect());
-                                        continue;
-                                    }
-                                }
-                            }
-                            snippets.insert(eid, extract_around_keyword(&data, primary_needle, 180));
-                        }
-                    }
-                }
-            }
-
+            let snippets = episode_excerpts(&conn, primary_needle)?;
             (episodes, snippets)
         };
 
@@ -357,13 +366,13 @@ pub fn hybrid_search_knowledge_sorted(
         let mut recent = Vec::new();
         let mut names = HashMap::new();
         for ep in episodes.iter() {
-            let (show, folded_show) = names.entry(ep.show_id.as_str()).or_insert_with(|| {
-                let name = custom_show_names
-                    .get(&ep.show_id)
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or(&ep.show_title);
-                (name.as_str(), name.to_lowercase())
-            });
+            // 单独导入的节目共用 single 标识。按实际作者名复用小写文本。
+            let show = custom_show_names
+                .get(&ep.show_id)
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or(&ep.show_title)
+                .as_str();
+            let folded_show = names.entry(show).or_insert_with(|| show.to_lowercase());
             let passage = content_snippets.get(&ep.id);
             let contains = |q: &str| ep.folded.contains(q) || folded_show.contains(q);
             let tier = if ep.folded.split('\n').any(|title| title == q_low) {
@@ -376,17 +385,20 @@ pub fn hybrid_search_knowledge_sorted(
                 3
             } else {
                 if recent.len() < 24 {
-                    recent.push((ep, *show, passage));
+                    recent.push((ep, show, passage));
                 }
                 continue;
             };
             if tiers[tier].len() < MATCH_LIMIT {
-                tiers[tier].push((ep, *show, passage));
+                tiers[tier].push((ep, show, passage));
             }
         }
         for (ep, show_name, content_hit) in
             tiers.into_iter().flatten().take(MATCH_LIMIT).chain(recent)
         {
+            if ep.title.to_lowercase() == q_low {
+                exact_titles.insert(raw_docs.len());
+            }
             let zh_title = ep.translated.as_ref();
             let combined = format!(
                 "{} {} {} {}",
@@ -480,13 +492,12 @@ pub fn hybrid_search_knowledge_sorted(
         .collect();
 
     let mut exact_ranked: Vec<(usize, f64)> = Vec::new();
-    let mut exact_titles = HashSet::new();
     let mut sem_ranked: Vec<(usize, f64, Vec<String>)> = Vec::new();
     for (idx, (hit, text)) in raw_docs.iter().enumerate() {
         let low = text.to_lowercase();
         let title_low = hit.title.to_lowercase();
         let mut ex_score = 0.0;
-        if title_low == q_low || (hit.kind == "episode" && hit.snippet.to_lowercase() == q_low) {
+        if title_low == q_low || exact_titles.contains(&idx) {
             exact_titles.insert(idx);
             ex_score += 5.0;
         } else if title_low.contains(&q_low) {

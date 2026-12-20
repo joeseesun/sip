@@ -68,7 +68,7 @@ src/router.rs: 将 afterId 交给最新列表查询。将节目筛选字段交�
 src/state.rs: 持有当前媒体库的标题快照。打开单集库后注册快照触发器；`#[cfg(test)]` 下 `sip_data_dir()` 自动隔离至进程独立临时目录并跳过旧库迁移/文件监听/MCP 端口占用，杜绝单测污染真实用户库。Process-global Tokio runtime, SipRssDb WAL 读写分离连接池（`rss_db` + 3 只读连接 `rss_read()`）, SubCast CoreCtx, 0600 local API key store (`keys.local.json`), bounded 512-entry in-memory preview article cache & unified `resolve_article`/`resolve_article_or_cache` resolver, live LLM delta（`read_stream_from`）& queue status stream hub (`LlmStreamSink` / `streams` / `stream_statuses`), translation abort registry, and background task progress registry.
 src/rss_unsubscribe.rs: 单条、批量和同步退订共用事务。保留用户收藏、批注或讨论过的原文。
 src/rss_fts.rs: 打开写库时用事务升级文档号。按文档号维护文章和划线的 trigram 索引。更新非检索字段时跳过分词。
-src/knowledge_search_tests.rs: 验证正文、译文和旧标题召回。校验跨连接失效。用两万条合成内容测量检索耗时。
+src/knowledge_search_tests.rs: 验证正文、译文、字幕、作者和旧标题召回。校验跨连接失效。用两万条合成内容测量检索耗时。
 src/rss_scale_tests.rs: 验证跨页同步、旧索引升级、替换、软删除和稀疏筛选。一万篇合成文章的计时测试需手动运行。
 src/rss_db.rs: 最新列表按时间索引和末行 ID 续查。按文章 ID 批量已读。退订交给 rss_unsubscribe。订阅流隐藏已退订的源。配置 SQLite `cache_size`/`mmap_size`/`temp_store=MEMORY` 与 `open_readonly` 只读工厂，启动幂等迁移旧 `rss.t5t6.com` 微信公众号订阅至 BestBlogs 源并清空旧错误，委托 rss_fts 升级全文索引。单源按 ID 聚合、有效划线先筛选后分页、`list_articles_paged` 偏移分页及 `FTS5 + 零分配 INSTR/LIKE 正文与作者短词/混合词融合召回`、批量高亮聚合查询、`upsert_articles` 微博/X Article 已水合长文防降级保护，并持久化 `english_font_family` / `english_font_size_offset`、分组顺序、订阅桶手动排序（`subscription_order`）、侧栏排序与展开记忆（`sidebar_sort_mode`/`sidebar_expanded_folders`）、各频道倍速和精读语速、外文默认双语模式/排印顺序/样式配置，以及 `hn_origin`/`hn_source_mode` 与 `hn_discussions` 讨论缓存表，并聚合 `PersonalFeed` 入库时间与内容活跃度及支持事务级批量退订/恢复/标已读。 Local SQLite persistence for personal RSS feeds, cached Qiaomu/personal/Obsidian articles, unified article_meta (labels/docNote/triage), read/bookmark markers, W3C-extended highlights, local `behavior_events` signals, persisted article AI chat histories (`article_chat:{id}`), article XHS card caches, and SipSettings.
 src/obsidian_db.rs: 保存本地文件夹、划线和笔记。重命名只更新数据库。取消订阅保留笔记。
@@ -80,7 +80,7 @@ assets/sip-defuddle.js.gz: Gzip 预压缩的离线 Obsidian Web Clipper `Defuddl
 src/weread_sync.rs: 同步书架、进度和笔记。唯一书名匹配到本地书。按章节获取热门划线。
 src/web_archive.rs: Pure-Rust Monolith-inspired single-file offline HTML archiver with bounded Base64 image inlining served via `/archive/{id}`.
 src/media_titles.rs: 只缓存标题、译名和定位字段。库变更后重建。超出 12 MiB 不保留。
-src/knowledge_search.rs: 合并跨库候选。给仅命中正文或译文的文章补充可读片段。
+src/knowledge_search.rs: 合并跨库候选。正文和字幕保留命中句，跳过时间戳。单独导入的节目按作者区分。
 src/ambient_brain.rs: 复用全局检索入口和分词。Local privacy-first bilingual CJK/EN cross-modal hybrid search across highlights, full-history articles, books, Obsidian notes, and ALL SubCast media episodes (including `tr_cache`/`title-zh` Chinese translated titles and transcript/guide/deep-read bodies, with exact + multi-token + bigram IDF cosine + RRF fusion) and Ambient Connections recommender while reading.
 assets/assets-manifest.json: 核心打包资产（词典、电子书引擎、离线脚本）的 SHA-256 与字节大小校验清单，构建期校验并内嵌进 `diagnostics.rs`。
 src/capabilities.rs: 单一能力注册表（统一维护 9 项读写能力元数据、权限级别、输入 Schema 与调度执行），同时服务 `mcp_server`、`router` 与前端自检。
@@ -98,7 +98,7 @@ src/daily_briefing.rs: 合并离线与生成结果后再补译标题。「今日
 src/reading_cache.rs: 按账号和书籍隔离资料、目录与热门划线。汇总并清理原生缓存。
 src/transcript_history.rs: 保存字幕来源选择、时间映射和手动偏移。 字幕覆盖前保存每集上一版。事务交换字幕、译文、导读与精读。随单集删除快照。
 src/transcription.rs: 约束单集任务并发。按阶段上报进度与剩余时间。转发停止和分段暂停。
-src/episode_query.rs: 按末集 ID 续查。按频道、分组、平台、标题和播放状态筛选后再分页。按需返回命中的译名或别名。
+src/episode_query.rs: 按末集 ID 续查。按频道、分组、平台、标题和播放状态筛选后再分页。频道别名不覆盖单集标题。
 src/media.rs: 保留 CLI 列表入口。返回字幕版本和离线路径，并在单集迁移后经 `resolve_episode_id` 自动跟随规范 ID 防止孤儿写入。补译时只合并同版目标行。 单集详情返回上一版标识。同一单集共用转写任务。重新识别跳过共享字幕。按发布时间混排节目。分开本地模型与云端配置。精读长文按 articleProvider 路由并归一化 Gemini 设置，支持本地 Agent 模型拉取、真实对话级连通性测试（`test_llm_provider`）、`resolve_scenario_provider` 未就绪服务商自动降级默认引擎、`translate_titles` 支持 `titleTranslateMode`/`titleProvider` 可配置 AI 批量标题翻译与谷歌回退、池状态/重置与任务取消；`ask_article` 自动注入 `hn_discussions` 社区讨论与精选评论上下文；`resolve_video_stream` 支持 `native-hls`/`proxy-hls`/`mp4` 分级解析。 SubCast bridge for live YouTube/Apple Podcasts search, show preview (keep_preview), two-way community shared transcripts/translations/deep-read articles/guides, progressive batch subtitle translation & single-line retranslate, cached bilingual list titles, multi-engine ASR (with qwen3-asr default + CrispASR prewarm), AI deep-read/guide/Q&A, local CLI agents, TTS preview, and unified settings (merging user-added custom provider models + crispasrInstalled).
 src/book_db.rs: 新增 `english_font_family` / `english_font_size_offset`、WebDAV 同步字段、同步墓碑表与释放本地缓存。Local SQLite persistence (`sip-books.db`) for Bookshelf items (including rich metadata & attached audio paths), reading progress/timer, named bookmarks, per-book AI chat sessions & drafts, 20 custom quick prompts, appearance/watch-folder preferences KV, and 6 bundled public-domain starter EPUB seeding with deletion guard.
 src/webdav_client.rs: 统一同步传输层（SyncTransport），封装纯 Rust RFC 4918 WebDAV 客户端（含并发限流与坚果云 429 退避）、零配置本机云盘文件夹驱动（LocalSyncClient 原子写入）与 macOS / Windows 跨平台云盘目录自动探测（iCloud/坚果云本地盘/OneDrive/Dropbox/Google Drive）。

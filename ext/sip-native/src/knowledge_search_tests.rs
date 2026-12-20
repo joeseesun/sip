@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 用独立的 SipState 写入文章、节目、译名和字幕。
- * [OUTPUT]: 验证正文片段、完整标题优先与跨连接失效。测量不同检索条件的端到端耗时。
+ * [OUTPUT]: 验证正文与字幕片段、单集作者、完整标题优先与跨连接失效。测量不同检索条件的端到端耗时。
  * [POS]: 只在测试中加载。每次重建三个库，不读取用户数据。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -172,5 +172,54 @@ fn search_tracks_translation_rename_and_external_deletion() -> Result<()> {
     let db = rusqlite::Connection::open(path)?;
     db.execute("DELETE FROM episodes WHERE id='audio-0'", [])?;
     assert_eq!(first_title(&state, "沙洲候鸟")?, "");
+    Ok(())
+}
+
+#[test]
+fn episode_snippets_center_long_lines_and_ignore_timing_keys() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = make_test_state(dir.path());
+    seed_media(&state, 2)?;
+    let spoken = format!("{}蜻蜓的复眼落在芦苇上。", "水声。".repeat(310));
+    let translated = format!("{}水银温度计读数。", "风声。".repeat(290));
+    {
+        let conn = state.subcast.db.lock();
+        conn.execute(
+            "UPDATE transcripts SET segments=? WHERE episode_id='audio-0'",
+            [serde_json::json!([{"start": 0.0, "end": 3.0, "text": spoken}]).to_string()],
+        )?;
+        conn.execute(
+            "INSERT INTO blobs(episode_id,kind,data) VALUES('audio-1','zh',?)",
+            [serde_json::json!([null, translated]).to_string()],
+        )?;
+    }
+    let search = |q: &str| hybrid_search_knowledge(&state, q, Some(&["episode".into()]), 12);
+    for (needle, id) in [("蜻蜓的复眼", "audio-0"), ("水银温度计", "audio-1")] {
+        let res = search(needle)?;
+        assert_eq!(res["hits"][0]["id"], id);
+        let snippet = res["hits"][0]["snippet"].as_str().unwrap();
+        assert!(snippet.contains(needle) && snippet.chars().count() <= 222);
+    }
+    for key in ["start", "text", "end"] {
+        assert_eq!(search(key)?["total"], 0, "不匹配字幕结构字段 {key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn episode_snippets_retain_the_author_of_each_imported_item() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = make_test_state(dir.path());
+    state.subcast.db.lock().execute_batch(
+        "INSERT INTO episodes(id, show_id, guid, title, published) VALUES
+        ('s1','single','s1','晨读记录',1), ('s2','single','s2','日落随笔',2);
+         INSERT INTO blobs(episode_id,kind,data) VALUES
+        ('s1','single-author','海岸观察站'), ('s2','single-author','河谷记录者');",
+    )?;
+    for (name, id) in [("海岸观察站", "s1"), ("河谷记录者", "s2")] {
+        let res = hybrid_search_knowledge(&state, name, Some(&["episode".into()]), 12)?;
+        assert_eq!(res["hits"][0]["id"], id);
+        assert!(res["hits"][0]["subtitle"].as_str().unwrap().contains(name));
+    }
     Ok(())
 }

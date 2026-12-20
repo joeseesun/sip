@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 从媒体库和 media_titles 取原始标题、译名及节目状态。RSS 库提供频道别名。
- * [OUTPUT]: list 组合分组、合集、平台、标题和播放条件。按上一页末集续查，返回远端历史状态。
+ * [OUTPUT]: list 组合分组、合集、平台、标题和播放条件。按末集续查。命中的频道别名只在来源栏展示。
  * [POS]: /media/episodes 与 media 的 CLI 入口共用。所有筛选先于排序和分页。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -50,6 +50,12 @@ impl EpisodeQuery {
     }
 }
 
+enum MatchLabel {
+    Original,
+    Translation(String),
+    Channel(String),
+}
+
 pub(super) fn list(state: &SipState, query: EpisodeQuery) -> Result<Value> {
     let term = query
         .title_query
@@ -71,15 +77,17 @@ pub(super) fn list(state: &SipState, query: EpisodeQuery) -> Result<Value> {
                 let label = if ep.title.to_lowercase().contains(&term)
                     || ep.show_title.to_lowercase().contains(&term)
                 {
-                    ""
-                } else if ep.folded.contains(&term) {
-                    ep.translated.as_deref().unwrap_or_default()
+                    MatchLabel::Original
+                } else if let Some(translated) =
+                    ep.translated.as_ref().filter(|_| ep.folded.contains(&term))
+                {
+                    MatchLabel::Translation(translated.clone())
                 } else if alias.to_lowercase().contains(&term) {
-                    alias
+                    MatchLabel::Channel(alias.to_owned())
                 } else {
                     continue;
                 };
-                result.insert(ep.id.clone(), label.to_owned());
+                result.insert(ep.id.clone(), label);
             }
             Some(result)
         } else {
@@ -100,7 +108,7 @@ pub(super) fn list(state: &SipState, query: EpisodeQuery) -> Result<Value> {
 fn page_from_db(
     conn: &rusqlite::Connection,
     query: &EpisodeQuery,
-    matches: Option<&HashMap<String, String>>,
+    matches: Option<&HashMap<String, MatchLabel>>,
 ) -> Result<Value> {
     let (show, collection) = query.source();
     let platform = query
@@ -233,8 +241,10 @@ fn page_from_db(
     if let Some(matches) = matches {
         for row in page["episodes"].as_array_mut().unwrap() {
             if let Some(label) = row["id"].as_str().and_then(|id| matches.get(id)) {
-                if !label.is_empty() {
-                    row["matchedTitle"] = json!(label);
+                match label {
+                    MatchLabel::Translation(title) => row["matchedTitle"] = json!(title),
+                    MatchLabel::Channel(name) => row["showTitle"] = json!(name),
+                    MatchLabel::Original => {}
                 }
             }
         }
@@ -419,9 +429,12 @@ fn filters_the_whole_library_before_paging_and_preserves_visible_matches() -> Re
         .rss_db
         .lock()
         .set_media_show_name("scope", "自然观察")?;
-    assert_eq!(
-        request(json!({"titleQuery":"自然观察","limit":2}))?["episodes"][0]["matchedTitle"],
-        "自然观察"
+    let by_alias = request(json!({"titleQuery":"自然观察","limit":2}))?;
+    assert_eq!(by_alias["episodes"][0]["showTitle"], "自然观察");
+    assert!(by_alias["episodes"][0].get("matchedTitle").is_none());
+    assert_ne!(
+        by_alias["episodes"][0]["title"],
+        by_alias["episodes"][1]["title"]
     );
     assert_eq!(
         request(json!({"titleQuery":"外部电台"}))?["episodes"],
