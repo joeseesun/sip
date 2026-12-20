@@ -1,6 +1,6 @@
 /**
  * [INPUT]: rss_fts 升级并维护全文索引键。rss_unsubscribe 在单个事务内移除订阅和普通缓存。depends on rusqlite::{Connection, params}, crate::discovery::lookup_bestblogs_wechat_for_legacy_t5t6, serde, serde_json, chrono
- * [OUTPUT]: 重复同步内容相同时只更新抓取时间。最新列表按末行 ID 续读。先筛选有效划线再分页。单源统计仅读取该源。批量已读区分文章 ID 和订阅源 ID。目录检查与名称查询跳过未读聚合。已退订源的保留文章不再混入订阅流。提供 `list_articles_paged` 偏移分页、记忆闪电多池召回（`AmbientArticleCandidate`/`recall_ambient_article_candidates`，含剪藏/收藏/剔除批量已读后的真实已读/库内延伸）与持久缓存/忽略表（`ambient_recall_cache`/`ambient_dismissed`）、旧 `rss.t5t6.com` 微信公众号订阅自动迁移至 BestBlogs 源及 `FTS5 trigram + 零分配 INSTR/LIKE 正文与作者融合召回`（覆盖 1–2 字中文短词、英文缩写与中英混合检索）。支持精选源本地别名/跨模态分组/订阅态覆盖与公众号目录默认收敛、节目自定义名称与批量更新（含事务删除、恢复与批量标已读）、侧栏排序模式与展开记忆（`sidebarSortMode`/`sidebarExpandedFolders`）、任意订阅桶手动排序（`subscription_order`）与拖拽重排（`reorder_feed_folders`）以及订阅入库时间/内容活跃度聚合。支持社交动态与学习统计开关、动态元字段、study_pulse 与 hn_discussions 讨论缓存表。阅读状态和收藏独立保存，保留历史数据表。 保存频道倍速、精读语速。按名称移动现有分组，保留订阅关系。exports RssDb, HnDiscussionRow and core RSS domain models (PersonalFeed, QiaomuSource, RssArticle, SipSettings 含海报与 HN 双轨默认值)
+ * [OUTPUT]: 检索字面量并转义通配符。重复同步内容相同时只更新抓取时间。最新列表按末行 ID 续读。先筛选有效划线再分页。单源统计仅读取该源。批量已读区分文章 ID 和订阅源 ID。目录检查与名称查询跳过未读聚合。已退订源的保留文章不再混入订阅流。提供 `list_articles_paged` 偏移分页、记忆闪电多池召回（`AmbientArticleCandidate`/`recall_ambient_article_candidates`，含剪藏/收藏/剔除批量已读后的真实已读/库内延伸）与持久缓存/忽略表（`ambient_recall_cache`/`ambient_dismissed`）、旧 `rss.t5t6.com` 微信公众号订阅自动迁移至 BestBlogs 源及 `FTS5 trigram + 零分配 INSTR/LIKE 正文与作者融合召回`（覆盖 1–2 字中文短词、英文缩写与中英混合检索）。支持精选源本地别名/跨模态分组/订阅态覆盖与公众号目录默认收敛、节目自定义名称与批量更新（含事务删除、恢复与批量标已读）、侧栏排序模式与展开记忆（`sidebarSortMode`/`sidebarExpandedFolders`）、任意订阅桶手动排序（`subscription_order`）与拖拽重排（`reorder_feed_folders`）以及订阅入库时间/内容活跃度聚合。支持社交动态与学习统计开关、动态元字段、study_pulse 与 hn_discussions 讨论缓存表。阅读状态和收藏独立保存，保留历史数据表。 保存频道倍速、精读语速。按名称移动现有分组，保留订阅关系。exports RssDb, HnDiscussionRow and core RSS domain models (PersonalFeed, QiaomuSource, RssArticle, SipSettings 含海报与 HN 双轨默认值)
  * [POS]: Local SQLite persistence layer for Sip RSS feeds, Qiaomu cache, read/bookmark state, and typography preferences
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -587,102 +587,62 @@ pub fn build_fts5_trigram_query(q: &str) -> Option<String> {
     }
 }
 
-fn append_article_body_and_meta_fallback(sql: &mut String, bind: &mut Vec<String>, tok: &str) {
-    if !tok.is_ascii() {
-        sql.push_str(
-            "INSTR(COALESCE(a.content_html,''), ?) > 0
-             OR INSTR(COALESCE(a.rewrite_title,''), ?) > 0
-             OR INSTR(COALESCE(a.rewrite_body,''), ?) > 0
-             OR INSTR(COALESCE(a.translation_md,''), ?) > 0
-             OR INSTR(COALESCE(NULLIF(qs.custom_name,''), pf.title, os.name, qs.name, ''), ?) > 0
-             OR INSTR(COALESCE(am.labels_json,''), ?) > 0
-             OR INSTR(COALESCE(am.doc_note,''), ?) > 0",
-        );
-        for _ in 0..7 {
-            bind.push(tok.to_string());
-        }
-    } else {
-        sql.push_str(
-            "COALESCE(a.content_html,'') LIKE ?
-             OR COALESCE(a.rewrite_title,'') LIKE ?
-             OR COALESCE(a.rewrite_body,'') LIKE ?
-             OR COALESCE(a.translation_md,'') LIKE ?
-             OR COALESCE(NULLIF(qs.custom_name,''), pf.title, os.name, qs.name, '') LIKE ?
-             OR COALESCE(am.labels_json,'') LIKE ?
-             OR COALESCE(am.doc_note,'') LIKE ?",
-        );
-        let pat = format!("%{tok}%");
-        for _ in 0..7 {
-            bind.push(pat.clone());
-        }
-    }
+// 搜索框中的 % 和 _ 是文字。保留 LIKE 的 ASCII 大小写匹配。
+pub(super) fn literal_pattern(token: &str) -> String {
+    let literal = token.replace('!', "!!").replace('%', "!%").replace('_', "!_");
+    format!("%{literal}%")
 }
-fn append_article_short_token_clause(sql: &mut String, bind: &mut Vec<String>, tok: &str) {
-    if !tok.is_ascii() {
-        // CJK / non-ASCII short token: zero-allocation INSTR scan across title, summary, source, meta, AND full body columns
-        sql.push_str(
-            " AND (INSTR(a.title, ?) > 0
-                OR INSTR(COALESCE(a.title_zh,''), ?) > 0
-                OR INSTR(a.summary, ?) > 0
-                OR INSTR(COALESCE(a.content_html,''), ?) > 0
-                OR INSTR(COALESCE(a.rewrite_title,''), ?) > 0
-                OR INSTR(COALESCE(a.rewrite_body,''), ?) > 0
-                OR INSTR(COALESCE(a.translation_md,''), ?) > 0
-                OR INSTR(COALESCE(NULLIF(qs.custom_name,''), pf.title, os.name, NULLIF(a.source_name,''), qs.name, ''), ?) > 0
-                OR INSTR(COALESCE(am.labels_json,''), ?) > 0
-                OR INSTR(COALESCE(am.doc_note,''), ?) > 0)",
-        );
-        for _ in 0..10 {
-            bind.push(tok.to_string());
+
+// 表达式仅由下方固定列名组成。用户输入一律经参数传递。
+fn append_literal_matches(
+    sql: &mut String,
+    bind: &mut Vec<String>,
+    token: &str,
+    columns: &[&str],
+) {
+    let pattern = token.is_ascii().then(|| literal_pattern(token));
+    for (index, column) in columns.iter().enumerate() {
+        if index != 0 {
+            sql.push_str(" OR ");
         }
-    } else {
-        // ASCII 1-2 char token (e.g. "AI", "Go", "X"): SQLite LIKE is ASCII case-insensitive without LOWER() allocation
-        sql.push_str(
-            " AND (a.title LIKE ?
-                OR COALESCE(a.title_zh,'') LIKE ?
-                OR a.summary LIKE ?
-                OR COALESCE(a.content_html,'') LIKE ?
-                OR COALESCE(a.rewrite_title,'') LIKE ?
-                OR COALESCE(a.rewrite_body,'') LIKE ?
-                OR COALESCE(a.translation_md,'') LIKE ?
-                OR COALESCE(NULLIF(qs.custom_name,''), pf.title, os.name, NULLIF(a.source_name,''), qs.name, '') LIKE ?
-                OR COALESCE(am.labels_json,'') LIKE ?
-                OR COALESCE(am.doc_note,'') LIKE ?)",
-        );
-        let pat = format!("%{tok}%");
-        for _ in 0..10 {
-            bind.push(pat.clone());
+        if let Some(pattern) = &pattern {
+            sql.push_str(column);
+            sql.push_str(" LIKE ? ESCAPE '!'");
+            bind.push(pattern.clone());
+        } else {
+            // 只判断是否命中。大段 UTF-8 正文按字节匹配，跳过字符位置计算。
+            if matches!(*column, "a.content_html" | "a.rewrite_body" | "a.translation_md") {
+                sql.push_str(&format!("INSTR(CAST({column} AS BLOB), CAST(? AS BLOB))>0"));
+            } else {
+                sql.push_str(&format!("INSTR({column}, ?)>0"));
+            }
+            bind.push(token.to_owned());
         }
     }
 }
 
-fn append_highlight_short_token_clause(sql: &mut String, bind: &mut Vec<String>, tok: &str) {
-    if !tok.is_ascii() {
-        sql.push_str(
-            " AND (INSTR(quote_orig, ?) > 0
-                OR INSTR(quote_zh, ?) > 0
-                OR INSTR(note, ?) > 0
-                OR INSTR(source_title, ?) > 0
-                OR INSTR(source_author, ?) > 0
-                OR INSTR(COALESCE(tags_json,''), ?) > 0)",
-        );
-        for _ in 0..6 {
-            bind.push(tok.to_string());
-        }
-    } else {
-        sql.push_str(
-            " AND (quote_orig LIKE ?
-                OR quote_zh LIKE ?
-                OR note LIKE ?
-                OR source_title LIKE ?
-                OR source_author LIKE ?
-                OR COALESCE(tags_json,'') LIKE ?)",
-        );
-        let pat = format!("%{tok}%");
-        for _ in 0..6 {
-            bind.push(pat.clone());
-        }
-    }
+fn append_article_body_and_meta_fallback(sql: &mut String, bind: &mut Vec<String>, token: &str) {
+    append_literal_matches(sql, bind, token, &[
+        "a.content_html", "a.rewrite_title", "a.rewrite_body", "a.translation_md",
+        "COALESCE(NULLIF(qs.custom_name,''), pf.title, os.name, qs.name)",
+        "am.labels_json", "am.doc_note",
+    ]);
+}
+
+fn append_article_short_token_clause(sql: &mut String, bind: &mut Vec<String>, token: &str) {
+    sql.push_str(" AND (");
+    append_literal_matches(sql, bind, token, &["a.title", "a.title_zh", "a.summary", "a.source_name"]);
+    sql.push_str(" OR ");
+    append_article_body_and_meta_fallback(sql, bind, token);
+    sql.push(')');
+}
+
+fn append_highlight_short_token_clause(sql: &mut String, bind: &mut Vec<String>, token: &str) {
+    sql.push_str(" AND (");
+    append_literal_matches(sql, bind, token, &[
+        "quote_orig", "quote_zh", "note", "source_title", "source_author", "tags_json",
+    ]);
+    sql.push(')');
 }
 
 pub struct RssDb {
@@ -2655,10 +2615,10 @@ impl RssDb {
                     if raw.chars().count() >= 3 {
                         let fts_tok = format!("\"{}\"", raw.replace('"', "\"\""));
                         sql.push_str(
-                            " AND (id IN (SELECT highlight_id FROM highlights_fts WHERE highlights_fts MATCH ?) OR source_author LIKE ?)",
+                            " AND (id IN (SELECT highlight_id FROM highlights_fts WHERE highlights_fts MATCH ?) OR source_author LIKE ? ESCAPE '!')",
                         );
                         bind.push(fts_tok);
-                        bind.push(format!("%{raw}%"));
+                        bind.push(literal_pattern(raw));
                     } else {
                         append_highlight_short_token_clause(&mut sql, &mut bind, raw);
                     }
@@ -2902,8 +2862,8 @@ impl RssDb {
             if idx > 0 {
                 sql.push_str(" OR ");
             }
-            sql.push_str("(quote_orig LIKE ? OR quote_zh LIKE ? OR note LIKE ? OR tags_json LIKE ?)");
-            let pat = format!("%{term}%");
+            sql.push_str("(quote_orig LIKE ? ESCAPE '!' OR quote_zh LIKE ? ESCAPE '!' OR note LIKE ? ESCAPE '!' OR tags_json LIKE ? ESCAPE '!')");
+            let pat = literal_pattern(term);
             for _ in 0..4 {
                 bind.push(Box::new(pat.clone()));
             }

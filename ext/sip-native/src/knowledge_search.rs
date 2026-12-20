@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 使用 media_titles 的只读快照。从 SipState 读取划线、文章、单集和图书。复用 ambient_brain 分词和相似度计算。
+ * [INPUT]: 复用 rss_db 的字面量转义。使用 media_titles 的只读快照。从 SipState 读取划线、文章、单集和图书。复用 ambient_brain 分词和相似度计算。
  * [OUTPUT]: hybrid_search_knowledge 和带排序的入口返回正文或字幕命中片段。
  * [POS]: 供全局搜索与 MCP 共用。先筛候选，再合并精确匹配和语义匹配。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -166,11 +166,7 @@ fn episode_excerpts(conn: &rusqlite::Connection, needle: &str) -> Result<HashMap
     if needle.is_empty() {
         return Ok(snippets);
     }
-    let literal = needle
-        .replace('!', "!!")
-        .replace('%', "!%")
-        .replace('_', "!_");
-    let pattern = format!("%{literal}%");
+    let pattern = crate::rss_db::literal_pattern(needle);
     // 只有匹配正文的文档才占名额。同一集优先展示原句，再取译文和精读。
     for sql in [
         "SELECT episode_id, 'transcript', segments FROM transcripts
