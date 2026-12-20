@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SipShell 传入 WorkspaceCommands。i18n 提供搜索提示。commandSearch 分开调度本地和在线结果。depends on nsh primitives (computed, effect, keymap, Scroll, signal, Text, View), Dialog/Input from "nsh/base", sipApi, appStore, bookStore, hackerBooks, discoverSearch, commandCatalog, CommandSearchCanvas, PreviewDrawer, SipArt (SipSpinner), Icons, format utilities, tokens
- * [OUTPUT]: CommandModal 区分自动查询和手动刷新。按内容限定面板高度。dismissCommandStep 依次退出预览和搜索。
+ * [OUTPUT]: 全局查词时才加载推荐书目。仅本地模式禁用链接直达和在线补查。CommandModal 区分自动查询和手动刷新。按内容限定面板高度。dismissCommandStep 依次退出预览和搜索。
  * [POS]: 全局命令与搜索入口。优先读取本地库，异步补齐各平台结果，按键值跟随选择。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -40,7 +40,7 @@ import { SIP_ACCENT } from "../utils/tokens";
 import { buildCommandCatalog, type CommandAction, type WorkspaceCommands } from "./commandCatalog";
 import { type CommandNavItem, CommandSearchCanvas } from "./CommandSearchCanvas";
 import { loadCatalog, matchesBookName, type Catalog } from "./hackerBooks";
-import { CommandIcon, Ico, Link2, Search, X } from "./Icons";
+import { Check, CommandIcon, Ico, Link2, Search, X } from "./Icons";
 import { PreviewDrawer } from "./PreviewDrawer";
 import { SipSpinner } from "./SipArt";
 
@@ -130,6 +130,7 @@ export function CommandModal(props: { workspace: WorkspaceCommands }) {
 
   effect(() => {
     if (!commandOpen()) {
+      search.holdQuery.set(false);
       clearSearchResults();
       previewTarget.set(null);
       query.set("");
@@ -140,8 +141,11 @@ export function CommandModal(props: { workspace: WorkspaceCommands }) {
       cmdNavigated.set(false);
       wideNavItems.set([]);
       wideNavIdx.set(-1);
-      return;
     }
+  });
+
+  // 只执行命令或检索本机时，不加载和排序整份推荐书目。
+  function prepareDiscovery() {
     if (!socialConfigFetched) {
       socialConfigFetched = true;
       void sipApi
@@ -159,13 +163,13 @@ export function CommandModal(props: { workspace: WorkspaceCommands }) {
         .then((cat) => hbCatalog.set(cat))
         .catch(() => {});
     }
-  });
+  }
 
   const allCommands = computed<CommandAction[]>(() => buildCommandCatalog(props.workspace));
   const isCommandOnlyMode = computed(() => query().trim().startsWith(">"));
   const isLinkMode = computed(() => {
     const raw = query().trim();
-    return Boolean(raw) && !raw.startsWith(">") && looksLikeLink(raw);
+    return !search.libraryOnly() && Boolean(raw) && !raw.startsWith(">") && looksLikeLink(raw);
   });
   const isWideSearchMode = computed(
     () => Boolean(previewTarget()) || (query().trim() !== "" && !isCommandOnlyMode())
@@ -175,7 +179,10 @@ export function CommandModal(props: { workspace: WorkspaceCommands }) {
   const panelHeight = computed(() => {
     if (previewTarget()) return 680;
     if (isLinkMode()) return 420;
-    if (isWideSearchMode()) return Math.min(680, Math.max(336, resultHeight() + filterHeight() + 118));
+    if (isWideSearchMode()) {
+      const min = search.libraryOnly() ? 214 : 336;
+      return Math.min(680, Math.max(min, resultHeight() + filterHeight() + 118));
+    }
     return Math.min(520, Math.max(206, commandHeight() + 88));
   });
 
@@ -237,13 +244,20 @@ export function CommandModal(props: { workspace: WorkspaceCommands }) {
   function runUnifiedSearch(rawQ: string, manual = false) {
     const q = rawQ.trim();
     clearTimer();
-    if (!q || q.startsWith(">") || looksLikeLink(q)) {
+    if (manual && search.holdQuery()) {
+      search.holdQuery.set(false);
+      return;
+    }
+    if (!q || q.startsWith(">") || isLinkMode()) {
       clearSearchResults();
       return;
     }
     const refresh = manual && !searchPending();
     searchPending.set(false);
-    localCatalogQuery.set(q);
+    if (!search.libraryOnly()) {
+      prepareDiscovery();
+      localCatalogQuery.set(q);
+    }
     search.searchAll(q, sipSettings().showSocial !== false, refresh);
   }
 
@@ -256,15 +270,16 @@ export function CommandModal(props: { workspace: WorkspaceCommands }) {
     // 在等待新词输入完成前，让旧词的所有响应和键盘目标失效。
     localCatalogQuery.set("");
     clearSearchResults();
-    if (!rawQ || rawQ.startsWith(">") || looksLikeLink(rawQ)) return;
+    if (!rawQ) search.holdQuery.set(false);
+    if (!rawQ || rawQ.startsWith(">") || isLinkMode()) return;
+    const library = search.libraryOnly();
     searchPending.set(true);
     localQueryTimer = setTimeout(() => {
-      localCatalogQuery.set(rawQ);
+      if (library) searchPending.set(false);
+      else localCatalogQuery.set(rawQ);
       search.searchLocal(rawQ);
     }, 80);
-    searchTimer = setTimeout(() => {
-      runUnifiedSearch(rawQ);
-    }, 220);
+    if (!library) searchTimer = setTimeout(() => runUnifiedSearch(rawQ), 220);
   });
 
   effect(() => {
@@ -512,7 +527,7 @@ export function CommandModal(props: { workspace: WorkspaceCommands }) {
                   testID="command-input"
                   value={query()}
                   autoFocus
-                  placeholder={t("command.hint")}
+                  placeholder={t(search.libraryOnly() ? "command.localHint" : "command.hint")}
                   onChange={(e) => query.set(e.value)}
                   onSubmit={handleSubmit}
                   class="flex-1 text-[14px] text-foreground"
@@ -520,16 +535,40 @@ export function CommandModal(props: { workspace: WorkspaceCommands }) {
                 <If when={searchPending() || searchingLocal() || searchingDiscover()}>
                   <SipSpinner size={13} color={SIP_ACCENT.mark} />
                 </If>
+                <If when={search.ready() && !isCommandOnlyMode()}>
+                  <View
+                    testID="command-local-only"
+                    role="checkbox"
+                    accessibilityLabel={t("command.localOnly")}
+                    accessibilityState={{ checked: search.localOnly() }}
+                    class="flex-row items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-muted"
+                    style={{ cursor: "pointer" }}
+                    onPress={() => {
+                      void search.chooseLocal(!search.localOnly(), Boolean(query().trim()))
+                        .catch(() => notify(t("command.prefFailure"), "error"));
+                    }}
+                  >
+                    <View
+                      class={search.localOnly()
+                        ? "items-center justify-center rounded bg-primary"
+                        : "rounded border border-muted-foreground"}
+                      style={{ width: 13, height: 13 }}
+                    >
+                      <If when={search.localOnly()}><Ico icon={Check} size={10} class="text-primary-foreground" /></If>
+                    </View>
+                    <Text class="text-[12px] font-medium text-foreground">{t("command.localOnly")}</Text>
+                  </View>
+                </If>
                 <If when={isWideSearchMode() && !isLinkMode()}>
                   <View
                     testID="command-submit-btn"
-                    accessibilityLabel={t("command.runSearch")}
+                    accessibilityLabel={t(search.holdQuery() ? "command.onlineSearch" : "command.runSearch")}
                     onPress={() => runUnifiedSearch(query(), true)}
                     role="button"
                     style={{ cursor: "pointer" }}
                     class="rounded-lg bg-primary px-3 py-1 hover:opacity-90 active:opacity-80"
                   >
-                    <Text class="text-[12px] font-medium text-primary-foreground">{t("command.search")}</Text>
+                    <Text class="text-[12px] font-medium text-primary-foreground">{t(search.holdQuery() ? "command.onlineSearch" : "command.search")}</Text>
                   </View>
                 </If>
                 <View
@@ -623,6 +662,7 @@ export function CommandModal(props: { workspace: WorkspaceCommands }) {
                 <CommandSearchCanvas
                   query={() => query()}
                   isLinkMode={() => isLinkMode()}
+                  libraryOnly={search.libraryOnly}
                   searchingLocal={() => searchingLocal() || searchPending()}
                   waiting={searchPending}
                   onMeasureFilters={filterHeight.set}

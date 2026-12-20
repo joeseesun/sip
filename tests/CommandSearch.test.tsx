@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SubscriptionManagement 的离线账户、播客与频道检索。
- * [OUTPUT]: 验证四种语言、手动刷新、面板高度、分类、平台、空状态、增量结果、失败重试、键盘目标与视口滚动。
+ * [OUTPUT]: 校验按需加载书目。校验仅本地模式的请求边界。验证四种语言、手动刷新、面板高度、分类、平台、空状态、增量结果、失败重试、键盘目标与视口滚动。
  * [POS]: Cmd+K 的跨来源回归。用测试时钟控制各来源的返回顺序。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -8,14 +8,77 @@ import { expect, open, test } from "nsh/test";
 
 const input = "id:command-input";
 const podcast = "id:cmd-card-media-feeds.megaphone.fm/latentspace";
-async function openSearch() {
-  const app = await open("./SubscriptionManagement.tsx", { platform: "macos", locale: "zh-CN", clock: {} });
+async function openSearch(storage: Record<string, string> = {}) {
+  const app = await open("./SubscriptionManagement.tsx", { storage, platform: "macos", locale: "zh-CN", clock: {} });
   await app.setViewport(980, 640);
   await app.waitFor("id:sidebar-cmd-btn");
   await app.press("id:sidebar-cmd-btn");
   await app.waitFor(input);
   return app;
 }
+
+const local = "id:command-local-only";
+const clear = "id:command-clear-btn";
+const submit = "id:command-submit-btn";
+
+test("仅本地记住选择，输入、回车和粘贴网址均不发起站外检索", async () => {
+  using app = await openSearch();
+  await app.press(local);
+  expect(app.accessibility(local)?.checked).toBe("true");
+  await app.type(input, "稀缺货币");
+  await app.waitFor("id:cmd-hit-highlight-hl-deep-50");
+  await app.wait(160);
+  expect(app.layout("id:command-surface")!.height).toBeLessThan(306);
+  expect(app.layout("id:cmd-hit-highlight-hl-deep-50")?.clipped).toBe(false);
+  await app.keyboard.press("enter");
+  await app.wait(600);
+  expect(app.shows("id:cmd-scope-media")).toBe(false);
+  expect(app.shows("id:cmd-search-discover")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.keyboard.press("mod+k");
+  await app.waitFor(local);
+  expect(app.accessibility(local)?.checked).toBe("true");
+  await app.type(input, "https://example.org/private");
+  await app.waitFor("id:cmd-empty");
+  expect(app.shows("id:cmd-link-preview")).toBe(false);
+  await app.press(submit);
+  await app.wait(400);
+  await app.press(clear);
+  await app.type(input, "检索调用数");
+  await app.waitFor("text:在线检索 0 次");
+  await app.waitFor("text:书目读取 0 次");
+});
+
+test("恢复已保存的本地偏好，取消勾选后等用户明确提交当前词", async () => {
+  using app = await openSearch({ "sip.command.localOnly": "1" });
+  expect(app.accessibility(local)?.checked).toBe("true");
+  await app.type(input, "稀缺货币");
+  await app.wait(400);
+  await app.press(local);
+  await app.wait(400);
+  expect(app.shows("text:联网搜索")).toBe(true);
+  expect(app.shows("id:cmd-scope-media")).toBe(false);
+  await app.press(submit);
+  await app.waitFor("id:cmd-scope-media");
+  await app.wait(600);
+  await app.press(clear);
+  await app.type(input, "检索调用数");
+  await app.waitFor("text:在线检索 5 次");
+  await app.waitFor("text:书目读取 2 次");
+});
+
+test("启用仅本地后丢弃已在途的线上结果和重试入口", async () => {
+  using app = await openSearch();
+  await app.type(input, "latent-slow");
+  await app.waitFor(podcast);
+  await app.press(local);
+  await app.waitFor("id:cmd-empty");
+  await app.wait(1800);
+  expect(app.shows("text:远端访谈频道")).toBe(false);
+  expect(app.shows(podcast)).toBe(false);
+  expect(app.shows("id:cmd-source-error")).toBe(false);
+  expect(app.value(input)).toBe("latent-slow");
+});
 
 test("首个下方向键选中第一条命令，向上回绕至末项", async () => {
   using app = await openSearch();
@@ -172,7 +235,7 @@ for (const [locale, name, local, retry] of [
     await app.wait(120);
     expect(app.accessibility("id:cmd-scope-local")?.label?.startsWith(local)).toBe(true);
     expect(app.shows("text:" + retry)).toBe(true);
-    for (const id of ["cmd-scope-rss", "cmd-scope-books", "cmd-source-error", "cmd-retry-sources", "command-submit-btn"]) {
+    for (const id of ["command-local-only", "cmd-scope-rss", "cmd-scope-books", "cmd-source-error", "cmd-retry-sources", "command-submit-btn"]) {
       expect(app.layout("id:" + id)?.clipped).toBe(false);
     }
     await app.press("id:cmd-retry-sources");

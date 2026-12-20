@@ -1,10 +1,10 @@
 /**
- * [INPUT]: i18n 提供来源名称。sipApi 提供本地库、目录、博主、播客和视频频道查询。
- * [OUTPUT]: createCommandSearch 按来源返回进度与结果。显式刷新去重。部分失败时只补查失败来源。
+ * [INPUT]: Storage 仅保存本地检索偏好。i18n 提供来源名称。sipApi 提供本地库、目录、博主、播客和视频频道查询。
+ * [OUTPUT]: 读取偏好前仅查本机。createCommandSearch 按来源返回进度与结果。显式刷新去重。部分失败时只补查失败来源。
  * [POS]: 每个 CommandModal 持有一份会话。新词和关闭操作使所有旧请求失效。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { computed, signal } from "nsh";
+import { computed, signal, Storage } from "nsh";
 import { t } from "../utils/i18n";
 import { sipApi } from "../api/client";
 import type { BrainSearchHit, DiscoveryItem, MediaSearchResult, SocialSearchPerson } from "../types";
@@ -34,7 +34,27 @@ function channelResult(channel: Channel): MediaSearchResult {
   };
 }
 
+const LOCAL_ONLY_KEY = "sip.command.localOnly";
+
 export function createCommandSearch() {
+  // 先读偏好，再允许在线请求。读失败时保留本地模式。
+  const localOnly = signal(true);
+  const ready = signal(false);
+  const holdQuery = signal(false);
+  const libraryOnly = computed(() => !ready() || localOnly() || holdQuery());
+  let saving = Promise.resolve();
+  void Storage.getItem(LOCAL_ONLY_KEY).then(value => localOnly.set(value === "1"))
+    .catch(() => {}).finally(() => ready.set(true));
+
+  function chooseLocal(enabled: boolean, hasText: boolean) {
+    // 退出本地模式时，框内原词须经再次提交才会参与联网检索。
+    holdQuery.set(!enabled && hasText);
+    localOnly.set(enabled);
+    const save = () => Storage.setItem(LOCAL_ONLY_KEY, enabled ? "1" : "0");
+    saving = saving.then(save, save);
+    return saving;
+  }
+
   const knowledgeHits = signal<BrainSearchHit[]>([]);
   const knowledgeTotal = signal(0);
   const socialResults = signal<SocialSearchPerson[]>([]);
@@ -137,7 +157,7 @@ export function createCommandSearch() {
     if (!q) return;
     if (current && current !== q) reset();
     current = q;
-    const todo = sources.filter(s => !started.has(s));
+    const todo = sources.filter(s => !started.has(s) && (s === "local" || !libraryOnly()));
     if (!todo.length) return;
     pending.update(list => [...list, ...todo]);
     for (const source of todo) {
@@ -171,6 +191,7 @@ export function createCommandSearch() {
 
   async function loadMore(scope: CommandSearchScope, platform: string) {
     const q = current;
+    if (libraryOnly() && scope !== "local") return;
     const key = scope === "social" ? `social:${platform}` : scope;
     if (!q || loadingMoreScope() || deepFetchedKeys()[key]) return;
     const seq = generation;
@@ -206,6 +227,7 @@ export function createCommandSearch() {
   }
 
   return {
+    ready, localOnly, holdQuery, libraryOnly, chooseLocal,
     knowledgeHits, knowledgeTotal, rssResults, socialResults, mediaResults, failedSources, failedIn,
     searchingLocal, searchingRss, searchingSocial, searchingMedia, searchingDiscover,
     loadingMoreScope, deepFetchedKeys, loadMore, retryFailed, reset, searchAll,

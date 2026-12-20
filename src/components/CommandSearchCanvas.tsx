@@ -1,6 +1,6 @@
 /**
  * [INPUT]: i18n 提供分类和恢复操作。CommandModal 提供查询与分批结果。commandSources 生成稳定的预览目标。
- * [OUTPUT]: CommandSearchCanvas 显示分区、范围与空状态。CommandNavItem 向键盘提供同一批可见行。
+ * [OUTPUT]: 本地模式隐藏在线入口与分类。CommandSearchCanvas 显示分区、范围与空状态。CommandNavItem 向键盘提供同一批可见行。
  * [POS]: 向面板报告可见结果高度。保留当前范围。新词重置滚动和展开状态。关窗由 CommandModal 决定。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -52,6 +52,7 @@ export interface CommandNavItem {
 export interface CommandSearchCanvasProps {
   query: () => string;
   isLinkMode: () => boolean;
+  libraryOnly: () => boolean;
   searchingLocal: () => boolean;
   searchingSocial: () => boolean;
   searchingMedia: () => boolean;
@@ -91,7 +92,8 @@ export interface CommandSearchCanvasProps {
 type AllSectionKey = "social" | "media" | "local" | "qiaomu" | "rss" | "books";
 
 export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
-  const activeScope = signal<CommandSearchScope>("all");
+  const selectedScope = signal<CommandSearchScope>("all");
+  const activeScope = () => props.libraryOnly() ? "local" : selectedScope();
   const activeSocialPlatform = signal<string>("all");
   const allExpanded = signal<Record<string, boolean>>({});
   const scopeVisibleLimit = signal<number>(10);
@@ -105,13 +107,17 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
   }
 
   let prevQuery = "";
+  let wasLocal = props.libraryOnly();
   effect(() => {
     const q = props.query().trim();
-    if (q !== prevQuery) {
+    const local = props.libraryOnly();
+    if (q !== prevQuery || local !== wasLocal) {
+      if (local !== wasLocal) selectedScope.set("all");
+      wasLocal = local;
       wechatResults.set([]);
       prevQuery = q;
       if (!q || props.isLinkMode()) {
-        activeScope.set("all");
+        selectedScope.set("all");
         activeSocialPlatform.set("all");
       }
       scrollToFirst();
@@ -260,7 +266,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
 
   function switchScope(next: CommandSearchScope) {
     scrollToFirst();
-    activeScope.set(next);
+    selectedScope.set(next);
     scopeVisibleLimit.set(10);
     if (next !== "social") activeSocialPlatform.set("all");
   }
@@ -470,7 +476,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
   return (
     <View class="flex-1 flex-col min-h-0">
       <View class="shrink-0" onLayout={e => props.onMeasureFilters(Math.ceil(e.bounds.size.height))}>
-      <If when={!props.isLinkMode()}>
+      <If when={!props.isLinkMode() && !props.libraryOnly()}>
         <View class="flex-col gap-2 px-5 py-2.5 border-b border-border bg-background/95">
           <View class="flex-row items-center gap-1.5 flex-wrap">
             <ScopePill id="cmd-scope-all" label={t("stream.all")} active={overview} onPress={() => switchScope("all")} />
@@ -554,9 +560,10 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
             <If when={showEmpty()}>
               <View testID="cmd-empty" class="py-10 items-center px-6 gap-3">
                 <Text class="text-[13px] text-muted-foreground text-center line-clamp-2">
-                  {overview() ? t("command.noResults", { query: trimmedQ() }) : t("command.emptyScope")}
+                  {props.libraryOnly() ? t("command.noLocal") : overview()
+                    ? t("command.noResults", { query: trimmedQ() }) : t("command.emptyScope")}
                 </Text>
-                <If when={!overview()}>
+                <If when={!overview() && !props.libraryOnly()}>
                   <If when={activeScope() === "social" && activeSocialPlatform() !== "all" && props.socialResults().length > 0}
                     else={<SipButton testID="cmd-empty-all" size="sm" variant="secondary"
                       label={hasAnyResults() ? t("command.allScope") : t("command.searchAll")} onPress={() => switchScope("all")} />}>
@@ -567,6 +574,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
               </View>
             </If>
 
+            <If when={!props.libraryOnly()}>
             {/* On-demand WeChat Official Account bar (free via MP searchbiz or capped top-5 via Dajiala; never auto-fires on keystroke) */}
             <If when={(Boolean(props.wechatMpConfigured?.()) || Boolean(props.wechatDajialaConfigured?.())) && trimmedQ().length >= 2}>
               <View class="flex-col gap-2.5 rounded-xl border border-border bg-card px-4 py-3">
@@ -706,6 +714,7 @@ export function CommandSearchCanvas(props: CommandSearchCanvasProps) {
                 {t("command.discover")}
               </Text>
             </View>
+            </If>
           </View>
         </If>
       </Scroll>

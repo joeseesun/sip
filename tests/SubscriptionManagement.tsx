@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SipShell、sipApi 与全类型订阅（乔木精选/RSS/动态/音视频/本地文件夹）合成数据。
- * [OUTPUT]: 模拟手动刷新、快播客、慢视频和频道故障。模拟移组失败、首次 RSS 退订失败和断网搜索。覆盖全局搜索慢响应与同词并发。为 SubscriptionManagement.test.tsx 提供离线隔离窗口，含多平台社交订阅与批量移组/标已读/退订/撤销模拟接口。
+ * [OUTPUT]: 统计推荐书目读取和探针词触发的站外查询。模拟手动刷新、快播客、慢视频和频道故障。模拟移组失败、首次 RSS 退订失败和断网搜索。覆盖全局搜索慢响应与同词并发。为 SubscriptionManagement.test.tsx 提供离线隔离窗口，含多平台社交订阅与批量移组/标已读/退订/撤销模拟接口。
  * [POS]: 回归测试专用宿主入口，不读写本机数据库。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -168,11 +168,21 @@ sipApi.syncQiaomu = async () => ({
 });
 sipApi.refreshPersonal = async () => ({ added: 0, count: 0, personalFeeds: personalList });
 sipApi.refreshSocial = async () => ({ added: 0, count: 0, personalFeeds: personalList });
-sipApi.hackerbooksFetch = async () => ({ data: [] });
+let catalogLoads = 0;
+sipApi.hackerbooksFetch = async () => {
+  catalogLoads++;
+  return { data: [] };
+};
+// 用本地检索结果读回五个独立来源的调用次数。没有结果也须计入。
+let onlineCalls = 0;
+function countOnline(q?: string | null) {
+  if (q?.includes("稀缺货币") || q?.includes("example.org/private")) onlineCalls++;
+}
 let searchAttempts = 0;
 let slowSearchInFlight = false;
 let refreshAttempts = 0;
 sipApi.queryDiscovery = async (_col, q) => {
+  countOnline(q);
   if (q === "timeout" && ++searchAttempts === 1) throw new Error("模拟断网");
   const duplicate = q === "slow" && slowSearchInFlight;
   const refresh = q === "fresh" && ++refreshAttempts > 1;
@@ -206,6 +216,7 @@ let videoAttempts = 0;
 let podcastAttempts = 0;
 let remoteAttempts = 0;
 sipApi.youtubeSearch = async (q) => {
+  countOnline(q);
   if (q === "latent-slow" || q === "latent-retry") {
     if (q === "latent-slow") await new Promise<void>(resolve => setTimeout(resolve, 1500));
     if (q === "latent-retry" && ++remoteAttempts === 1) throw Error("模拟服务器繁忙");
@@ -220,32 +231,39 @@ sipApi.youtubeSearch = async (q) => {
   if (q === "offline" && ++videoAttempts === 1) throw new Error("模拟频道断网");
   return { results: [], signedIn: false };
 };
-sipApi.bilibiliSearch = async () => ({ results: [], signedIn: false });
+sipApi.bilibiliSearch = async (q) => {
+  countOnline(q);
+  return { results: [], signedIn: false };
+};
 sipApi.tedSearch = async () => ({ results: [] });
 sipApi.searchSocialContent = async (q, platform) => {
   if (q === "content-error") throw new Error("模拟内容搜索断网");
   return { platform, items: [], supportsContentSearch: true };
 };
-sipApi.searchMedia = async (q) => ({
-  results: q.toLowerCase().includes("latent")
-    ? [
-        {
-          title: q === "latent-retry" && ++podcastAttempts > 1 ? "重复拉取了成功来源" : "Latent Space Podcast",
-          origTitle: "Latent Space",
-          author: "swyx",
-          intro: "AI Engineering Podcast",
-          feedUrl: "https://feeds.megaphone.fm/latentspace",
-          source: "podcast",
-          isVideo: false,
-          hasDeep: false,
-          curated: false,
-          subscribed: false,
-        },
-      ]
-    : [],
-  warning: null,
-});
+sipApi.searchMedia = async (q) => {
+  countOnline(q);
+  return {
+    results: q.toLowerCase().includes("latent")
+      ? [
+          {
+            title: q === "latent-retry" && ++podcastAttempts > 1 ? "重复拉取了成功来源" : "Latent Space Podcast",
+            origTitle: "Latent Space",
+            author: "swyx",
+            intro: "AI Engineering Podcast",
+            feedUrl: "https://feeds.megaphone.fm/latentspace",
+            source: "podcast",
+            isVideo: false,
+            hasDeep: false,
+            curated: false,
+            subscribed: false,
+          },
+        ]
+      : [],
+    warning: null,
+  };
+};
 sipApi.searchSocialPeople = async (q, platform = "all", limit = 36) => {
+  countOnline(q);
   const low = q.toLowerCase();
   if (low.includes("karpathy")) {
     return {
@@ -407,7 +425,13 @@ const mockHighlights = Array.from({ length: 55 }, (_, i) => ({
 sipApi.listHighlights = async () => ({ highlights: mockHighlights });
 
 sipApi.hybridSearchKnowledge = async ({ query }) => ({
-  hits: query.includes("信息源")
+  hits: query === "检索调用数"
+    ? [{
+        kind: "article", id: "probe", title: `在线检索 ${onlineCalls} 次`,
+        subtitle: `书目读取 ${catalogLoads} 次`, snippet: "仅用于离线测试。", url: "", sourceKind: "personal",
+        score: 1, matchedTerms: [query],
+      }]
+    : query.includes("信息源")
     ? [
         {
           kind: "article",
