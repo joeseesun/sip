@@ -1,6 +1,6 @@
 /**
  * [INPUT]: ReaderScale 和 Player 提供侧栏、阅读器与播放器。
- * [OUTPUT]: 验证长文换栏、专注模式、伴读和字幕命令、分组检索、跨设备标记已读后连续翻页、输入焦点、订阅行复用与窄窗列宽。
+ * [OUTPUT]: 区分更新建议与进行中的任务。验证长文换栏、专注模式、伴读和字幕命令、分组检索、跨设备标记已读后连续翻页、输入焦点、订阅行复用与窄窗列宽。
  * [POS]: 用可重复的渲染工作量检查退化。耗时留给单独的性能对照。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -265,6 +265,20 @@ test("百段长文在专注与分栏之间切换时保持阅读位置", async ()
     expect(Math.abs(position - start)).toBeLessThan(0.015);
   }
 });
+
+for (const state of ["offer", "running"]) {
+  test(`专注时只保留已发起的更新 · ${state}`, async () => {
+    using app = await openReader({ "audit.size": "20", "audit.update": state });
+    await app.waitFor("id:article-document");
+    await app.waitFor("id:cli-update-toast");
+    await app.keyboard.press("f");
+    await app.wait(300);
+    expect(app.accessibility("id:article-focus")?.selected).toBe(true);
+    expect(app.shows("id:cli-update-toast")).toBe(state === "running");
+    await app.keyboard.press("escape");
+    await app.waitFor("id:cli-update-toast");
+  });
+}
 
 test("专注阅读保留笔记、连续切文与分栏偏好，Esc 先退出专注", async () => {
   using app = await openReader({ "audit.size": "36" });

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 读取测试存储中的订阅规模和显示偏好。使用真实 SipShell。
- * [OUTPUT]: 可生成百段编号长文。分页前模拟外部同步已读标记。第 245 集有字幕，属于指定分组。
+ * [OUTPUT]: 本地注入 CLI 更新状态。可生成百段编号长文。分页前模拟外部同步已读标记。第 245 集有字幕，属于指定分组。
  * [POS]: 大库首屏、切文、搜索与窄窗回归的独立入口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -9,6 +9,7 @@ import { Window } from "nsh/desktop";
 import { sipApi } from "../src/api/client";
 import { SipShell } from "../src/components/SipShell";
 import { activeChannel, sipSettings } from "../src/store/appStore";
+import { cliUpdateRuns, cliUpdatesMap, cliUpdateToastSession } from "../src/store/agentUpdates";
 import type { PersonalFeed, RssArticle, UnifiedSettings } from "../src/types";
 
 const titles = [
@@ -45,6 +46,21 @@ let settings = {
 activeChannel.set({ mode: "all", label: "全部订阅" });
 sipApi.bootstrap = async () => {
   const count = Number(await Storage.getItem("audit.size")) || 1000;
+  const update = await Storage.getItem("audit.update");
+  if (update) {
+    cliUpdatesMap.set({
+      sample: {
+        id: "sample", kind: "sample", name: "Sample", installedVersion: "1", latestVersion: "2",
+        runnable: false, command: "", binaryPath: "", realPath: "",
+      },
+    });
+    if (update === "running") {
+      cliUpdateRuns.set({ sample: { phase: "running" } });
+      cliUpdateToastSession.set({
+        targets: [{ kind: "sample", name: "Sample", from: "1", to: "2" }], shownKeys: [],
+      });
+    }
+  }
   longArticle = Boolean(await Storage.getItem("audit.long"));
   const paging = await Storage.getItem("audit.paged");
   paged = Boolean(paging);
@@ -128,6 +144,7 @@ sipApi.setArticleBookmark = async (id, bookmarked) => {
 };
 sipApi.recordLearningHeartbeat = async () => ({ ok: true });
 sipApi.detectAgents = async () => ({ agents: [] });
+sipApi.checkAgentUpdates = async () => ({ updates: [], checkedAt: 0 });
 sipApi.tasks = async () => ({ tasks: [] });
 sipApi.listHighlights = async () => ({ highlights: [] });
 sipApi.getVocabBook = async () => ({
