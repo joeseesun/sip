@@ -1,6 +1,6 @@
 /**
- * [INPUT]: rss_unsubscribe 在单个事务内移除订阅和普通缓存。depends on rusqlite::{Connection, params}, crate::discovery::lookup_bestblogs_wechat_for_legacy_t5t6, serde, serde_json, chrono
- * [OUTPUT]: 批量已读区分文章 ID 和订阅源 ID。目录检查与名称查询跳过未读聚合。已退订源的保留文章不再混入订阅流。提供 `list_articles_paged` 偏移分页、记忆闪电多池召回（`AmbientArticleCandidate`/`recall_ambient_article_candidates`，含剪藏/收藏/剔除批量已读后的真实已读/库内延伸）与持久缓存/忽略表（`ambient_recall_cache`/`ambient_dismissed`）、旧 `rss.t5t6.com` 微信公众号订阅自动迁移至 BestBlogs 源及零 Schema 迁移的 `FTS5 trigram + 零分配 INSTR/LIKE 正文与作者融合召回`（覆盖 1–2 字中文短词、英文缩写与中英混合检索）。支持精选源本地别名/跨模态分组/订阅态覆盖与公众号目录默认收敛、节目自定义名称与批量更新（含事务删除、恢复与批量标已读）、侧栏排序模式与展开记忆（`sidebarSortMode`/`sidebarExpandedFolders`）、任意订阅桶手动排序（`subscription_order`）与拖拽重排（`reorder_feed_folders`）以及订阅入库时间/内容活跃度聚合。支持社交动态与学习统计开关、动态元字段、study_pulse 与 hn_discussions 讨论缓存表。阅读状态和收藏独立保存，保留历史数据表。 保存频道倍速、精读语速。按名称移动现有分组，保留订阅关系。exports RssDb, HnDiscussionRow and core RSS domain models (PersonalFeed, QiaomuSource, RssArticle, SipSettings 含海报与 HN 双轨默认值)
+ * [INPUT]: rss_fts 升级并维护全文索引键。rss_unsubscribe 在单个事务内移除订阅和普通缓存。depends on rusqlite::{Connection, params}, crate::discovery::lookup_bestblogs_wechat_for_legacy_t5t6, serde, serde_json, chrono
+ * [OUTPUT]: 先筛选有效划线再分页。单源统计仅读取该源。批量已读区分文章 ID 和订阅源 ID。目录检查与名称查询跳过未读聚合。已退订源的保留文章不再混入订阅流。提供 `list_articles_paged` 偏移分页、记忆闪电多池召回（`AmbientArticleCandidate`/`recall_ambient_article_candidates`，含剪藏/收藏/剔除批量已读后的真实已读/库内延伸）与持久缓存/忽略表（`ambient_recall_cache`/`ambient_dismissed`）、旧 `rss.t5t6.com` 微信公众号订阅自动迁移至 BestBlogs 源及 `FTS5 trigram + 零分配 INSTR/LIKE 正文与作者融合召回`（覆盖 1–2 字中文短词、英文缩写与中英混合检索）。支持精选源本地别名/跨模态分组/订阅态覆盖与公众号目录默认收敛、节目自定义名称与批量更新（含事务删除、恢复与批量标已读）、侧栏排序模式与展开记忆（`sidebarSortMode`/`sidebarExpandedFolders`）、任意订阅桶手动排序（`subscription_order`）与拖拽重排（`reorder_feed_folders`）以及订阅入库时间/内容活跃度聚合。支持社交动态与学习统计开关、动态元字段、study_pulse 与 hn_discussions 讨论缓存表。阅读状态和收藏独立保存，保留历史数据表。 保存频道倍速、精读语速。按名称移动现有分组，保留订阅关系。exports RssDb, HnDiscussionRow and core RSS domain models (PersonalFeed, QiaomuSource, RssArticle, SipSettings 含海报与 HN 双轨默认值)
  * [POS]: Local SQLite persistence layer for Sip RSS feeds, Qiaomu cache, read/bookmark state, and typography preferences
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -908,11 +908,15 @@ impl RssDb {
             [],
         );
         let db = Self { conn };
+        crate::rss_fts::install(&db.conn)?;
         let _ = db.migrate_clean_highlight_colors();
         let _ = db.migrate_qiaomu_wechat_opt_in();
         let _ = db.migrate_legacy_t5t6_wechat_feeds();
-        let _ = db.repair_corrupted_readability_html();
-        db.ensure_fts5_indexes()?;
+        // 旧版抓取器才会写入二进制正文。修复成功后，启动时跳过全库正文扫描。
+        const BODY_REPAIR: &str = "readability_binary_repair_v1";
+        if db.get_kv(BODY_REPAIR).as_deref() != Some("1") && db.repair_corrupted_readability_html().is_ok() {
+            let _ = db.set_kv(BODY_REPAIR, "1");
+        }
         Ok(db)
     }
 
@@ -939,76 +943,6 @@ impl RssDb {
         conn.pragma_update(None, "cache_size", -16000_i64)?;
         conn.pragma_update(None, "mmap_size", 134_217_728_i64)?;
         Ok(Self { conn })
-    }
-
-    fn ensure_fts5_indexes(&self) -> Result<()> {
-        self.conn.execute_batch(
-            "
-            CREATE VIRTUAL TABLE IF NOT EXISTS articles_fts USING fts5(
-                article_id UNINDEXED,
-                title,
-                title_zh,
-                summary,
-                source_name,
-                tokenize='trigram'
-            );
-            CREATE TRIGGER IF NOT EXISTS trg_articles_fts_ai AFTER INSERT ON articles BEGIN
-                DELETE FROM articles_fts WHERE article_id = NEW.id;
-                INSERT INTO articles_fts(article_id, title, title_zh, summary, source_name)
-                VALUES (NEW.id, NEW.title, COALESCE(NEW.title_zh,''), NEW.summary, NEW.source_name);
-            END;
-            CREATE TRIGGER IF NOT EXISTS trg_articles_fts_au AFTER UPDATE ON articles BEGIN
-                DELETE FROM articles_fts WHERE article_id = OLD.id;
-                INSERT INTO articles_fts(article_id, title, title_zh, summary, source_name)
-                VALUES (NEW.id, NEW.title, COALESCE(NEW.title_zh,''), NEW.summary, NEW.source_name);
-            END;
-            CREATE TRIGGER IF NOT EXISTS trg_articles_fts_ad AFTER DELETE ON articles BEGIN
-                DELETE FROM articles_fts WHERE article_id = OLD.id;
-            END;
-
-            CREATE VIRTUAL TABLE IF NOT EXISTS highlights_fts USING fts5(
-                highlight_id UNINDEXED,
-                quote_orig,
-                quote_zh,
-                note,
-                source_title,
-                tags_json,
-                tokenize='trigram'
-            );
-            CREATE TRIGGER IF NOT EXISTS trg_highlights_fts_ai AFTER INSERT ON highlights BEGIN
-                DELETE FROM highlights_fts WHERE highlight_id = NEW.id;
-                INSERT INTO highlights_fts(highlight_id, quote_orig, quote_zh, note, source_title, tags_json)
-                SELECT NEW.id, NEW.quote_orig, COALESCE(NEW.quote_zh,''), COALESCE(NEW.note,''), NEW.source_title, COALESCE(NEW.tags_json,'[]')
-                WHERE NEW.deleted_at IS NULL;
-            END;
-            CREATE TRIGGER IF NOT EXISTS trg_highlights_fts_au AFTER UPDATE ON highlights BEGIN
-                DELETE FROM highlights_fts WHERE highlight_id = OLD.id;
-                INSERT INTO highlights_fts(highlight_id, quote_orig, quote_zh, note, source_title, tags_json)
-                SELECT NEW.id, NEW.quote_orig, COALESCE(NEW.quote_zh,''), COALESCE(NEW.note,''), NEW.source_title, COALESCE(NEW.tags_json,'[]')
-                WHERE NEW.deleted_at IS NULL;
-            END;
-            CREATE TRIGGER IF NOT EXISTS trg_highlights_fts_ad AFTER DELETE ON highlights BEGIN
-                DELETE FROM highlights_fts WHERE highlight_id = OLD.id;
-            END;
-            ",
-        )?;
-        if self.get_kv("fts5_trigram_v1").as_deref() != Some("1") {
-            self.conn.execute_batch(
-                "
-                BEGIN;
-                DELETE FROM articles_fts;
-                INSERT INTO articles_fts(article_id, title, title_zh, summary, source_name)
-                SELECT id, title, COALESCE(title_zh,''), summary, source_name FROM articles;
-                DELETE FROM highlights_fts;
-                INSERT INTO highlights_fts(highlight_id, quote_orig, quote_zh, note, source_title, tags_json)
-                SELECT id, quote_orig, COALESCE(quote_zh,''), COALESCE(note,''), source_title, COALESCE(tags_json,'[]')
-                FROM highlights WHERE deleted_at IS NULL;
-                COMMIT;
-                ",
-            )?;
-            self.set_kv("fts5_trigram_v1", "1")?;
-        }
-        Ok(())
     }
 
     /// One-time & idempotent opt-in migration: separates curated WeChat directory (`131` opt-in sources)
@@ -1840,7 +1774,20 @@ impl RssDb {
     }
 
     pub fn list_personal_feeds(&self) -> Result<Vec<PersonalFeed>> {
-        let mut stmt = self.conn.prepare(
+        self.personal_feed_rows(None)
+    }
+
+    pub fn get_personal_feed(&self, id: &str) -> Result<Option<PersonalFeed>> {
+        Ok(self.personal_feed_rows(Some(id))?.into_iter().next())
+    }
+
+    fn personal_feed_rows(&self, id: Option<&str>) -> Result<Vec<PersonalFeed>> {
+        // 将单源约束放进聚合子查询。只限定外层仍需统计全部订阅。
+        let (scope, feed) = match id {
+            Some(_) => ("AND a.source_id = ?1", "WHERE f.id = ?1"),
+            None => ("", ""),
+        };
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT f.id, f.title, f.url, f.group_name, f.site_url, f.updated_at, f.last_error,
                     COALESCE(s.unread_count, 0) AS unread_count,
                     COALESCE(NULLIF(f.feed_kind,''), 'rss') AS feed_kind,
@@ -1858,12 +1805,13 @@ impl RssDb {
                       SUM(CASE WHEN r.article_id IS NULL THEN 1 ELSE 0 END) AS unread_count
                FROM articles a
                LEFT JOIN read_state r ON r.article_id = a.id
-               WHERE a.origin IN ('personal', 'social')
+               WHERE a.origin IN ('personal', 'social') {scope}
                GROUP BY a.source_id
              ) s ON s.source_id = f.id
-             ORDER BY f.group_name, f.title",
-        )?;
-        let rows = stmt.query_map([], |r| {
+             {feed}
+             ORDER BY f.group_name, f.title"
+        ))?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(id), |r| {
             Ok(PersonalFeed {
                 id: r.get(0)?,
                 title: r.get(1)?,
@@ -1882,12 +1830,7 @@ impl RssDb {
                 latest_published_ts: r.get(14)?,
             })
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
-    }
-
-    pub fn get_personal_feed(&self, id: &str) -> Result<Option<PersonalFeed>> {
-        let feeds = self.list_personal_feeds()?;
-        Ok(feeds.into_iter().find(|f| f.id == id))
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     pub fn upsert_articles(&mut self, articles: &[RssArticle]) -> Result<usize> {
@@ -1900,12 +1843,7 @@ impl RssDb {
             let mut tombstone_stmt = tx.prepare_cached(
                 "SELECT 1 FROM rss_sync_tombstones WHERE scope = 'article' AND item_id = ?1 LIMIT 1",
             )?;
-            for a in articles {
-                if tombstone_stmt.exists(params![a.id])? {
-                    continue;
-                }
-                let existed = exists_stmt.exists(params![a.id])?;
-                tx.execute(
+            let mut upsert = tx.prepare_cached(
                 "INSERT INTO articles(
                     id, source_id, source_name, origin, title, title_zh, summary, link,
                     image, audio_url, video_url, published, published_ts,
@@ -1984,7 +1922,13 @@ impl RssDb {
                      THEN articles.social_meta_json
                      ELSE COALESCE(excluded.social_meta_json, articles.social_meta_json)
                    END",
-                params![
+            )?;
+            for a in articles {
+                if tombstone_stmt.exists(params![a.id])? {
+                    continue;
+                }
+                let existed = exists_stmt.exists(params![a.id])?;
+                upsert.execute(params![
                     a.id,
                     a.source_id,
                     a.source_name,
@@ -2004,8 +1948,7 @@ impl RssDb {
                     a.translation_md,
                     now,
                     a.social_meta_json
-                ],
-                )?;
+                ])?;
                 if !existed {
                     added += 1;
                 }
@@ -2073,16 +2016,14 @@ impl RssDb {
     ) -> Result<Vec<RssArticle>> {
         let safe_limit = limit.clamp(1, 501);
         let safe_offset = offset.max(0);
-        let parsed = query
+        let mut parsed = query
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(crate::query_dsl::ParsedQuery::parse);
         let use_dsl = parsed.as_ref().is_some_and(|p| p.has_structured_filters());
-        let sql_limit = if use_dsl {
-            ((safe_offset + safe_limit) * 4).clamp(200, 4000)
-        } else {
-            safe_limit
-        };
+        // 计数在选页后批量填充。先用有效划线的文章 ID 做筛选，避免用占位零判断。
+        let highlights = parsed.as_mut().and_then(|p| p.has_highlights.take());
+        let filter_rows = use_dsl && parsed.as_ref().is_some_and(|p| !p.is_empty());
         let mut sql = String::from(
             "SELECT a.id, a.source_id,
                     COALESCE(NULLIF(qs.custom_name,''), NULLIF(pf.title,''), NULLIF(os.name,''), NULLIF(a.source_name,''), qs.name, a.source_id) AS sname,
@@ -2121,13 +2062,14 @@ impl RssDb {
             );
         }
         if let Some(o) = origin.filter(|s| !s.is_empty()) {
+            // 多种来源共用发布时间索引。对文本枚举加一元 +，避开按来源分段再全量排序。
             if o == "all" {
                 sql.push_str(
-                    " AND a.origin IN ('qiaomu', 'personal', 'social', 'obsidian') AND (a.origin != 'qiaomu' OR qs.id IS NULL OR qs.subscribed = 1)",
+                    " AND +a.origin IN ('qiaomu', 'personal', 'social', 'obsidian') AND (a.origin != 'qiaomu' OR qs.id IS NULL OR qs.subscribed = 1)",
                 );
             } else if o == "article" {
                 sql.push_str(
-                    " AND a.origin IN ('qiaomu', 'personal', 'obsidian') AND (a.origin != 'qiaomu' OR qs.id IS NULL OR qs.subscribed = 1)",
+                    " AND +a.origin IN ('qiaomu', 'personal', 'obsidian') AND (a.origin != 'qiaomu' OR qs.id IS NULL OR qs.subscribed = 1)",
                 );
             } else {
                 sql.push_str(" AND a.origin = ?");
@@ -2157,6 +2099,10 @@ impl RssDb {
         if only_unread {
             sql.push_str(" AND rs.article_id IS NULL");
         }
+        if let Some(want) = highlights {
+            sql.push_str(if want { " AND a.id IN " } else { " AND a.id NOT IN " });
+            sql.push_str("(SELECT source_id FROM highlights WHERE deleted_at IS NULL)");
+        }
         if !use_dsl {
             if let Some(q) = query.map(str::trim).filter(|s| !s.is_empty()) {
                 for raw in q.split_whitespace().map(str::trim).filter(|s| !s.is_empty()) {
@@ -2174,21 +2120,13 @@ impl RssDb {
                 }
             }
         }
-        if use_dsl || safe_offset == 0 {
-            sql.push_str(&format!(
-                " ORDER BY a.published_ts DESC, a.fetched_at DESC LIMIT {}",
-                sql_limit
-            ));
-        } else {
-            sql.push_str(&format!(
-                " ORDER BY a.published_ts DESC, a.fetched_at DESC LIMIT {} OFFSET {}",
-                sql_limit, safe_offset
-            ));
+        // 复合条件逐条匹配，收满本页即停。固定候选上限会截断稀疏结果。
+        sql.push_str(" ORDER BY a.published_ts DESC, a.fetched_at DESC, a.rowid ASC");
+        if !filter_rows {
+            sql.push_str(&format!(" LIMIT {safe_limit} OFFSET {safe_offset}"));
         }
-        let mut stmt = self.conn.prepare(&sql)?;
-        let params_refs: Vec<&dyn rusqlite::ToSql> =
-            bind.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
-        let rows = stmt.query_map(params_refs.as_slice(), |r| {
+        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(&bind), |r| {
             let labels_raw: String = r.get(19)?;
             let labels = serde_json::from_str::<Vec<String>>(&labels_raw).unwrap_or_default();
             let note_raw: String = r.get(20)?;
@@ -2226,13 +2164,14 @@ impl RssDb {
         })?;
         let mut items: Vec<RssArticle> = Vec::new();
         let mut skipped_dsl = 0_i64;
-        for art in rows.flatten() {
+        for art in rows {
+            let art = art?;
             if let Some(ref pq) = parsed {
-                if use_dsl && !pq.matches_article(&art) {
+                if filter_rows && !pq.matches_article(&art) {
                     continue;
                 }
             }
-            if use_dsl && skipped_dsl < safe_offset {
+            if filter_rows && skipped_dsl < safe_offset {
                 skipped_dsl += 1;
                 continue;
             }
@@ -2249,7 +2188,7 @@ impl RssDb {
             let hl_sql = format!(
                 "SELECT source_id, COUNT(*) FROM highlights WHERE deleted_at IS NULL AND source_id IN ({placeholders}) GROUP BY source_id"
             );
-            let mut hl_stmt = self.conn.prepare(&hl_sql)?;
+            let mut hl_stmt = self.conn.prepare_cached(&hl_sql)?;
             let id_refs: Vec<&dyn rusqlite::ToSql> = items
                 .iter()
                 .map(|a| &a.id as &dyn rusqlite::ToSql)
