@@ -20,7 +20,7 @@ import {
 import { refreshXStatus, xBookmarkCount, xStatus, xFolders } from "../src/store/xBookmarks";
 import { lastSavedTab, readSavedPage, refreshSavedCounts, savedCounts } from "../src/store/saved";
 import { clearPrefetchCache, getPrefetchedArticle, setPrefetchedArticle } from "../src/utils/articlePrefetch";
-import type { MediaEpisode, ObsidianSource, RssArticle } from "../src/types";
+import type { MediaEpisode, ObsidianSource, RssArticle, XBookmarksStatus } from "../src/types";
 
 const sidebar = "id:sidebar-saved-btn";
 const mediaTab = "id:saved-tab-media";
@@ -556,7 +556,7 @@ test("X 书签状态刷新乱序返回，文件夹和总数保留最近值", iso
   const old = gate();
   const status = (total: number) => ({
     total, folders: [{ name: "订阅", count: total }], accounts: [],
-  } as XBookmarksStatus);
+  } as Partial<XBookmarksStatus> as XBookmarksStatus);
   sipApi.getXStatus = async () => {
     await old.wait;
     return status(8);
