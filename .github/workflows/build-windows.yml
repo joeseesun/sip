@@ -1,8 +1,8 @@
-# [INPUT]: 公开的 0.4.6 与打包任务的临时 ZIP，均核对摘要。
-# [OUTPUT]: 日志只记录本地连接的分组计数。两个临时资料库互相隔离。
+# [INPUT]: 公开的 0.4.6 安装包和模拟的本机工具。
+# [OUTPUT]: 记录冷启动及重启的外部程序调用和窗口状态。
 # [POS]: 手动触发的对照测试。完成后归档并清理临时分支。
 # [PROTOCOL]: Update this header on change, then check AGENTS.md
-name: Windows Cindy connection comparison
+name: Windows startup control
 on: workflow_dispatch
 permissions:
   contents: read
@@ -12,43 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [released, patched]
+        build: [released]
     runs-on: windows-latest
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - name: Prepare independently pinned client and runtime
-        shell: python
-        run: |
-          import base64, hashlib, io, pathlib, tarfile, urllib.request as url
-          def read(link):
-              with url.urlopen(link,timeout=35) as fp: return fp.read()
-          raw=read('https://raw.githubusercontent.com/makecindy/cindy/45e4c52d3235454932433104ae137003a0de4dcd/packages/maker-core/src/agents/pi/cindy-bridge-source.ts')
-          assert hashlib.sha256(raw).hexdigest()=='16e24777a9a275aaf5a747dae4e01025b18b124f583b4608041fac1bf541eb53'
-          lines=raw.decode().splitlines()
-          client=('\n'.join(lines[131:134]+lines[2877:3356])+'\n').encode()
-          assert hashlib.sha256(client).hexdigest()=='5d960edc4ea6c15b8ec68592310d011baa4eb32b3b6a1dfb9f30e41913f1a31a'
-          pathlib.Path('client.mts').write_bytes(client+pathlib.Path('scripts/exercise-pi.ts').read_bytes())
-          tgz=read('https://registry.npmjs.org/@oven/bun-windows-x64/-/bun-windows-x64-1.4.2.tgz')
-          assert base64.b64encode(hashlib.sha512(tgz).digest()).decode()=='+bN6OuVld/9diT/RLSXSW7JE6CvNE3gL9XsAEjULi1nUsXd6DNO6GuA9jNdNb3r8PdJFnYHr5aypNV1Oj3Rd9g=='
-          with tarfile.open(fileobj=io.BytesIO(tgz),mode='r:gz') as data:
-              pathlib.Path('bun.exe').write_bytes(data.extractfile('package/bin/bun.exe').read())
-      - uses: actions/download-artifact@v5
-        if: matrix.build == 'patched'
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50767482671
-          name: Sip-windows-x86_64
-          path: extracted
-      - name: Start isolated Sip and initialize via Cindy Pi client
+      - name: Test packaged Sip with synthetic Claude, Codex and dsh
         shell: pwsh
         env:
           MODE: ${{ matrix.build }}
@@ -59,9 +30,6 @@ jobs:
             $zip = Join-Path $env:RUNNER_TEMP 'sip-046.zip'
             Invoke-WebRequest 'https://github.com/joeseesun/sip/releases/download/v0.4.6/Sip-0.4.6-windows-x86_64.zip' -OutFile $zip
             $wanted = 'c92c1bd8ea180373c23b7004a757c787f43177e4778ba877b66e37a4b8115b85'
-          } else {
-            $zip = (Get-Item 'extracted/Sip-0.4.6-windows-x86_64.zip').FullName
-            $wanted = 'bd4c6f46701df225235c1866e51a7257944151faf191fb6425999d7bfcf7db46'
           }
           if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $wanted) { throw 'Wrong ZIP' }
           Write-Host "Testing $env:MODE $wanted"
@@ -71,26 +39,39 @@ jobs:
           $env:SIP_USE_KEYCHAIN = 'false'
           $exe = Join-Path $stage 'Sip\Sip.exe'
           $config = Join-Path $env:SIP_DATA_DIR 'mcp-server.json'
-          $app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -PassThru
-          try {
-            $deadline = (Get-Date).AddSeconds(90)
-            while (!(Test-Path -LiteralPath $config) -and (Get-Date) -lt $deadline) {
-              if ($app.HasExited) { throw "Sip exited during startup" }
-              Start-Sleep -Milliseconds 500
+          $probe = Join-Path $stage '本机助手'
+          New-Item -ItemType Directory -Path $probe | Out-Null
+          rustc --edition 2024 scripts/agent-startup-probe.rs -o "$probe\claude.exe"
+          if ($LASTEXITCODE) { throw 'Failed to compile startup probe' }
+          $env:PATH = "$probe;$env:PATH"
+          foreach ($name in 'claude','codex','dsh') {
+            if ($name -ne 'claude') { Copy-Item -LiteralPath "$probe\claude.exe" -Destination "$probe\$name.exe" }
+            & "$name.exe" --version
+            $log = "$probe\$name.events"
+            if (!(Test-Path -LiteralPath $log)) { throw "Missing positive control for $name" }
+            Remove-Item -LiteralPath $log
+          }
+          foreach ($pass in 'cold start','restart') {
+            $app = Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -PassThru
+            try {
+              $deadline = (Get-Date).AddSeconds(30)
+              while (!$app.HasExited -and !$app.MainWindowHandle -and (Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds 300
+                $app.Refresh()
+              }
+              Start-Sleep -Seconds 12
+              $app.Refresh()
+              Write-Host "Control $pass window=$($app.MainWindowHandle) Responding=$($app.Responding)"
+              if ($app.HasExited -or !$app.Responding) { throw 'Sip not responding' }
+              foreach ($name in 'claude','codex','dsh') {
+                $log = Join-Path $probe "$name.events"
+                if (Test-Path -LiteralPath $log) {
+                  $lines = @(Get-Content -LiteralPath $log)
+                  Write-Host "Control $pass $name=$($lines.Count)" ($lines -join ', ')
+                  Remove-Item -LiteralPath $log
+                } else { Write-Host "Control $pass $name=0" }
+              }
+            } finally {
+              if (!$app.HasExited) { Stop-Process -InputObject $app; $app.WaitForExit(5000) | Out-Null }
             }
-            if (!(Test-Path -LiteralPath $config)) { throw 'Missing service config' }
-            Start-Sleep -Seconds 3
-            .\bun.exe --version
-            .\bun.exe client.mts "$config"
-            $bun = $LASTEXITCODE
-            node --experimental-transform-types client.mts "$config"
-            $node = $LASTEXITCODE
-            python -B scripts/check-mcp.py "$config"
-            $http = $LASTEXITCODE
-            Write-Host "Result bun=$bun node=$node http=$http"
-            if ($app.HasExited -or !$app.Responding) { throw 'Sip not responding' }
-            if ($env:MODE -eq 'patched' -and ($bun -ne 0 -or $node -ne 0 -or $http -ne 0)) { throw 'Patched build failed' }
-            exit 0
-          } finally {
-            if (!$app.HasExited) { Stop-Process -InputObject $app; $app.WaitForExit(5000) | Out-Null }
           }
