@@ -1,259 +1,33 @@
-# [INPUT]: 正式标签、指定提交或 release.sh 的版本与构建号。使用 NSH 0.10.1 的 runner 配置。
-# [OUTPUT]: 解压并启动验证后的 Windows x64 ZIP 与 SHA-256。独立保留合成文章的 A4 样张、逐帧录制和双语烧录测试片。
-# [POS]: 检查与打包并行。用 Node 测试本机工具启动，在隔离资料目录验证 ZIP。候选包只传到 Actions。已带桌面包的发布不重复编译。
+# [INPUT]: Sip 0.4.6 原版 Windows ZIP，匹配上个公开版的 SHA256。
+# [OUTPUT]: Windows 端重复请求的基线结果，无上传或发布步骤。
+# [POS]: 本次诊断的短期对照分支。只在手动触发时启动临时目录中的原版。
 # [PROTOCOL]: Update this header on change, then check AGENTS.md
-name: Build Windows Release
-
-on:
-  release:
-    types: [published]
-  workflow_dispatch:
-    inputs:
-      candidate:
-        description: "Version and build for release.sh, for example 0.4.3+23. Never publishes."
-        required: false
-        default: ""
-        type: string
-      release_tag:
-        description: "Optional existing GitHub Release tag to attach the Windows zip to (e.g. v0.3.6). Leave blank to upload as a workflow artifact only."
-        required: false
-        default: ""
-
+name: Windows MCP comparison
+on: workflow_dispatch
 permissions:
   contents: read
-
-env:
-  NSH_VERSION: v0.10.1
-  # rust-cache 会设置此值。命中原生程序时也须使用同一编译环境。
-  CARGO_INCREMENTAL: "0"
-  PYTHONUTF8: "1"
-  SIP_CANDIDATE: ${{ inputs.candidate }}
-
-concurrency:
-  group: build-windows-${{ github.ref }}-${{ inputs.candidate || inputs.release_tag || 'regular' }}
-  cancel-in-progress: false
-
 jobs:
-  build-windows:
-    if: github.event_name == 'workflow_dispatch' || !contains(github.event.release.body, '<!-- sip:desktop-bundled -->')
-    name: Windows x86_64 (${{ matrix.task }})
-    strategy:
-      fail-fast: false
-      matrix:
-        task: [check, package]
+  baseline:
     runs-on: windows-latest
-    timeout-minutes: 45
-
+    timeout-minutes: 6
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
           persist-credentials: false
-
-      - name: Set up Rust (stable MSVC)
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
         with:
-          targets: x86_64-pc-windows-msvc
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Identify native inputs
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag == ''
-        id: identity
-        run: python -B scripts/check-build-cache.py key package
-      - name: Restore verified NSH executables
-        id: native
-        if: matrix.task == 'package' && steps.identity.outputs.key != ''
-        uses: actions/cache@v4
-        with: &programs
-          key: sip-native-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.NSH_VERSION }}-${{ steps.identity.outputs.key }}
-          path: |
-            .nsh/rust-describe/Cargo.lock
-            .nsh/rust-describe/.built
-            target/describe/nsh-app-*-describe.exe
-            target/runner/nsh-app-*-windows-app.exe
-
-      - name: Cache Cargo registry and target
-        if: steps.native.outputs.cache-hit != 'true'
-        id: rust
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: nsh-${{ env.NSH_VERSION }}-${{ matrix.task == 'package' && 'runner16' || 'check' }}-${{ hashFiles('nsh.lock') }}
-          save-if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag == '' }}
-          # Cargo 从 ext 读取依赖。NSH 另在仓库根目录编译 describe 和 runner。
-          cache-directories: target
-          cache-all-crates: true
-          cache-bin: false
-          workspaces: |
-            ext/sip-native -> target
-            ext/subcast-core -> target
-
-      # 检查任务要保留 cargo test 的库。先恢复依赖，再恢复带有 NSH 指纹的程序。
-      - name: Restore NSH executables for type-check
-        id: checkedNative
-        if: matrix.task == 'check' && steps.identity.outputs.key != ''
-        uses: actions/cache/restore@v4
-        with: *programs
-
-      - name: Install LLVM 18 for bindgen
-        uses: KyleMayes/install-llvm-action@v2
-        with:
-          version: "18.1.8"
-          directory: ${{ runner.temp }}\llvm18
-
-      - name: Set candidate version
-        if: github.event_name == 'workflow_dispatch' && inputs.candidate != ''
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: python -B scripts/desktop_release.py stage
-
-      - name: Measure restored Rust libraries
-        if: inputs.release_tag == ''
-        env:
-          CACHE_HIT: ${{ steps.rust.outputs.cache-hit }}
-          NATIVE_CACHE_HIT: ${{ steps.native.outputs.cache-hit == 'true' || steps.checkedNative.outputs.cache-hit == 'true' }}
-        run: python scripts/check-build-cache.py before ${{ matrix.task }}
-
-      - name: Install Native Shell (nsh)
+          python-version: '3.12'
+      - name: Check public v0.4.6 with isolated data
         shell: pwsh
-        run: |
-          irm https://nsh.dev/install.ps1 | iex
-          $nshDirs = @(
-            "$env:USERPROFILE\.local\bin",
-            "$env:USERPROFILE\.nsh\bin",
-            "$env:LOCALAPPDATA\nsh\bin"
-          )
-          foreach ($d in $nshDirs) {
-            if (Test-Path "$d\nsh.exe") {
-              Add-Content -Path $env:GITHUB_PATH -Value $d
-              $env:PATH = "$d;$env:PATH"
-            }
-          }
-          nsh --version
-
-      - name: Prepare sample book catalog
-        shell: pwsh
-        run: |
-          python scripts/pack-hackerbooks.py --sample
-
-      - name: Type-check and test translations and local AI tools
-        if: matrix.task == 'check'
-        shell: pwsh
-        env:
-          LIBCLANG_PATH: ${{ runner.temp }}\llvm18\bin
-        run: |
-          # 两个 Cargo 工作区使用不同的 target。必须等两项都完成。
-          $tests = Start-Process -FilePath cargo -NoNewWindow -PassThru -ArgumentList @(
-            'test', '--locked', '--manifest-path', 'ext/subcast-core/Cargo.toml', '--', 'translate', 'llm::', 'ai::tests::', 'agents::', 'agent_updates::'
-          )
-          try {
-            $env:CARGO_PROFILE_RUNNER_LTO = 'off'
-            $env:CARGO_PROFILE_RUNNER_CODEGEN_UNITS = '16'
-            nsh check
-            $check = $LASTEXITCODE
-          } finally {
-            $tests.WaitForExit()
-          }
-          if ($check -ne 0 -or $tests.ExitCode -ne 0) {
-            throw "nsh check=$check, cargo test=$($tests.ExitCode)"
-          }
-
-          cargo test --locked --manifest-path ext/subcast-core/Cargo.toml --test windows_agent -- --ignored
-          if ($LASTEXITCODE -ne 0) { throw "Windows npm agent test failed" }
-
-      - name: Test Windows desktop features, A4 and video export
-        if: matrix.task == 'check'
-        shell: pwsh
-        env:
-          LIBCLANG_PATH: ${{ runner.temp }}\llvm18\bin
-          SIP_PDF_TEST_OUTPUT: ${{ runner.temp }}\Sip-A4.pdf
-          SIP_VIDEO_TEST_OUTPUT: ${{ runner.temp }}\Sip-video.mp4
-          SIP_CAPTION_TEST_OUTPUT: ${{ runner.temp }}\Sip-bilingual.mp4
-          CARGO_PROFILE_TEST_DEBUG: "0"
-        run: |
-          $runtime = @("${env:ProgramFiles(x86)}", "$env:ProgramFiles", "$env:LOCALAPPDATA") |
-            ForEach-Object { Get-Item "$_\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue }
-          if (!$runtime) {
-            $setup = Join-Path $env:RUNNER_TEMP MicrosoftEdgeWebview2Setup.exe
-            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
-            $signature = Get-AuthenticodeSignature $setup
-            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation,') {
-              throw "WebView2 bootstrapper verification failed"
-            }
-            $install = Start-Process $setup -ArgumentList '/silent','/install' -PassThru -Wait
-            if ($install.ExitCode -ne 0) { throw "WebView2 install failed: $($install.ExitCode)" }
-          }
-          cargo test --locked --manifest-path ext/sip-native/Cargo.toml --lib -- pdf_export:: desktop_files:: image_gen:: windows_desktop_ --include-ignored --nocapture
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path $env:SIP_PDF_TEST_OUTPUT) -or !(Test-Path $env:SIP_VIDEO_TEST_OUTPUT) -or !(Test-Path $env:SIP_CAPTION_TEST_OUTPUT)) { throw "Windows desktop tests failed" }
-
-      - name: Keep the synthetic PDF separate from the release
-        if: matrix.task == 'check'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Sip-A4-sample
-          path: ${{ runner.temp }}/Sip-A4.pdf
-          if-no-files-found: error
-          retention-days: 5
-
-      - name: Keep the synthetic movie separate from the release
-        if: matrix.task == 'check'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Sip-video-sample
-          path: |
-            ${{ runner.temp }}/Sip-video.mp4
-            ${{ runner.temp }}/Sip-bilingual.mp4
-          if-no-files-found: error
-          retention-days: 5
-
-      - name: Package Windows x86_64 zip
-        if: matrix.task == 'package'
-        shell: pwsh
-        env:
-          LIBCLANG_PATH: ${{ runner.temp }}\llvm18\bin
-          SIP_SAVE_NATIVE: ${{ steps.identity.outputs.key }}
-          CARGO_PROFILE_RUNNER_LTO: 'off'
-          CARGO_PROFILE_RUNNER_CODEGEN_UNITS: '16'
-        run: |
-          nsh package --target windows -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # 首次生成 Cargo.lock 后，再让 NSH 为 describe 写入输入指纹。
-          if ($env:SIP_SAVE_NATIVE -and !(Test-Path '.nsh/rust-describe/.built/*profile-describe.json')) {
-            nsh build --release -o "$env:RUNNER_TEMP/sip-describe"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
-          $zip = Get-ChildItem -Path ".nsh\out" -Filter "Sip-*-windows-x86_64.zip" | Select-Object -First 1
-          if (-not $zip) {
-            Write-Error "Expected Sip-*-windows-x86_64.zip in .nsh\out, found:"
-            Get-ChildItem -Path ".nsh\out"
-            exit 1
-          }
-          $hash = (Get-FileHash -Path $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          $shaFile = "$($zip.FullName).sha256"
-          "$hash  $($zip.Name)" | Out-File -FilePath $shaFile -Encoding ascii -NoNewline
-          Write-Host "Built: $($zip.FullName) ($([math]::Round($zip.Length / 1MB, 2)) MB)"
-          Write-Host "SHA256: $hash"
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "zip_path=$($zip.FullName)"
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "zip_name=$($zip.Name)"
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "sha_path=$shaFile"
-        id: pkg
-
-      - name: Launch the extracted Windows app and verify both Clipper handshakes
-        if: matrix.task == 'package'
-        shell: pwsh
-        timeout-minutes: 3
-        env:
-          SIP_ZIP: ${{ steps.pkg.outputs.zip_path }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $stage = Join-Path $env:RUNNER_TEMP "Sip 测试 #1"
-          Expand-Archive -LiteralPath $env:SIP_ZIP -DestinationPath $stage
-          $env:SIP_DATA_DIR = Join-Path $stage "独立数据"
-          $env:SUBCAST_DATA_DIR = Join-Path $stage "独立媒体"
+          $stage = Join-Path $env:RUNNER_TEMP 'Sip baseline'
+          $zip = Join-Path $env:RUNNER_TEMP 'sip-046.zip'
+          Invoke-WebRequest 'https://github.com/joeseesun/sip/releases/download/v0.4.6/Sip-0.4.6-windows-x86_64.zip' -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'c92c1bd8ea180373c23b7004a757c787f43177e4778ba877b66e37a4b8115b85') { throw 'Wrong ZIP' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $stage
+          $env:SIP_DATA_DIR = Join-Path $stage 'data'
+          $env:SUBCAST_DATA_DIR = Join-Path $stage 'media'
           $env:SIP_USE_KEYCHAIN = 'false'
           $exe = Join-Path $stage 'Sip\Sip.exe'
           $config = Join-Path $env:SIP_DATA_DIR 'mcp-server.json'
@@ -261,62 +35,16 @@ jobs:
           try {
             $deadline = (Get-Date).AddSeconds(90)
             while (!(Test-Path -LiteralPath $config) -and (Get-Date) -lt $deadline) {
-              if ($app.HasExited) { throw "Sip exited during startup ($($app.ExitCode))" }
+              if ($app.HasExited) { throw "Sip exited during startup" }
               Start-Sleep -Milliseconds 500
             }
-            if (!(Test-Path -LiteralPath $config)) { throw "Sip did not start its local service" }
+            if (!(Test-Path -LiteralPath $config)) { throw 'Missing service config' }
             Start-Sleep -Seconds 5
-            $info = Get-Content -LiteralPath $config -Raw -Encoding utf8 | ConvertFrom-Json
-            if ($info.url -notmatch '^http://127\.0\.0\.1:[0-9]+/mcp$') { throw "Unexpected service URL" }
-            $base = $info.url -replace '/mcp$', ''
-            foreach ($name in 'clip','x-bookmarks') {
-              $endpoint = "$base/api/$name/handshake"
-              $reply = Invoke-RestMethod -Uri $endpoint -NoProxy -MaximumRedirection 0 -TimeoutSec 10 -Headers @{Authorization=$info.authorization}
-              if (!$reply.ok) { throw "Handshake failed for $name" }
-              Write-Host "$name OK"
-            }
-            $app.Refresh()
-            if ($app.HasExited -or !$app.Responding) { throw "Sip is not responding" }
-            Write-Host "Extracted Sip.exe is running and responding"
+            python -B scripts/check-mcp.py "$config"
+            $measurement = $LASTEXITCODE
+            if ($measurement -notin 0,1) { throw 'Measurement failed' }
+            Write-Host 'Completed pre-fix reference measurement'
+            exit 0
           } finally {
             if (!$app.HasExited) { Stop-Process -InputObject $app; $app.WaitForExit(5000) | Out-Null }
           }
-
-      - name: Measure Rust libraries after build
-        if: inputs.release_tag == ''
-        env:
-          NATIVE_CACHE_HIT: ${{ steps.native.outputs.cache-hit == 'true' || steps.checkedNative.outputs.cache-hit == 'true' }}
-          NATIVE_CHECK: ${{ matrix.task == 'package' && steps.identity.outputs.key || '' }}
-        run: python scripts/check-build-cache.py after ${{ matrix.task }}
-
-      - name: Upload Windows build artifact
-        if: matrix.task == 'package'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ inputs.candidate && format('Sip-win-{0}', inputs.candidate) || 'Sip-windows-x86_64' }}
-          path: |
-            ${{ steps.pkg.outputs.zip_path }}
-            ${{ steps.pkg.outputs.sha_path }}
-          retention-days: 14
-
-  publish:
-    needs: build-windows
-    if: github.event_name == 'release' || (inputs.release_tag != '' && inputs.candidate == '')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Sip-windows-x86_64
-          path: dist
-      - name: Verify and attach Windows zip
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
-        working-directory: dist
-        run: |
-          set -euo pipefail
-          sha256sum -c Sip-*-windows-x86_64.zip.sha256
-          unzip -tq Sip-*-windows-x86_64.zip
-          gh release upload "$TARGET_TAG" Sip-*-windows-x86_64.zip Sip-*-windows-x86_64.zip.sha256 --repo "$GITHUB_REPOSITORY" --clobber
