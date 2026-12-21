@@ -3057,8 +3057,42 @@ export function ArticleReader(props: {
                   </View>
                 </If>
 
-                {/* Inline Video Bridge (Podcast/YouTube only; Social posts use inline SocialVideoPlayer) */}
-                <If when={Boolean(art().videoUrl) && !isSocialArticle() && art().origin !== "x_bookmark"}>
+                {/* Inline Video Player for clipped/local/direct MP4 videos */}
+                <If
+                  when={
+                    Boolean(art().videoUrl) &&
+                    !isSocialArticle() &&
+                    art().origin !== "x_bookmark" &&
+                    (art().origin === "obsidian" ||
+                      /\/vault-asset\b|video\.twimg\.com|\.(?:mp4|m4v|webm|mov|m3u8)(?:$|\?)/i.test(
+                        art().videoUrl!
+                      ))
+                  }
+                >
+                  <SocialVideoPlayer
+                    video={{
+                      url: art().videoUrl!,
+                      poster: art().image || null,
+                    }}
+                    originUrl={art().link}
+                    title={displayTitle()}
+                  />
+                </If>
+
+                {/* Inline Video Bridge (Podcast/YouTube only; Social & clipped inline videos use SocialVideoPlayer) */}
+                <If
+                  when={
+                    Boolean(art().videoUrl) &&
+                    !isSocialArticle() &&
+                    art().origin !== "x_bookmark" &&
+                    !(
+                      art().origin === "obsidian" ||
+                      /\/vault-asset\b|video\.twimg\.com|\.(?:mp4|m4v|webm|mov|m3u8)(?:$|\?)/i.test(
+                        art().videoUrl!
+                      )
+                    )
+                  }
+                >
                   <View class="flex-row items-center justify-between rounded-xl border border-border bg-muted px-4 py-3 gap-3">
                     <View class="flex-1 gap-0.5">
                       <Text class="text-[13px] font-medium text-foreground">

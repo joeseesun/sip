@@ -106,7 +106,7 @@ src/media.rs: 读取详情和预览时核对单集收藏。写操作交给 ops�
 src/book_db.rs: 新增 `english_font_family` / `english_font_size_offset`、WebDAV 同步字段、同步墓碑表与释放本地缓存。Local SQLite persistence (`sip-books.db`) for Bookshelf items (including rich metadata & attached audio paths), reading progress/timer, named bookmarks, per-book AI chat sessions & drafts, 20 custom quick prompts, appearance/watch-folder preferences KV, and 6 bundled public-domain starter EPUB seeding with deletion guard.
 src/webdav_client.rs: 统一同步传输层（SyncTransport），封装纯 Rust RFC 4918 WebDAV 客户端（含并发限流与坚果云 429 退避）、零配置本机云盘文件夹驱动（LocalSyncClient 原子写入）与 macOS / Windows 跨平台云盘目录自动探测（iCloud/坚果云本地盘/OneDrive/Dropbox/Google Drive）。
 src/app_sync.rs: 同步退订以本机源 ID 记录远端删除时间。全站多端数据同步引擎（`_sip/sync/*.json`），基于 `SyncTransport` 实现订阅源与分组、播客/视频节目（`subcast-core`）、文章已读/收藏/元数据、跨模态金句划线、生词本 FSRS + 已认识词、AI 阅读记忆（`MEMORY.md`）与白名单安全设置（`settings.json`）的语义级无冲突合并、墓碑防复活与每域 ETag 快路径。
-src/book_webdav.rs: 全站与书籍云同步统一编排引擎（同时支持本机云盘文件夹与 WebDAV 且数据格式 100% 互通），按 `AppSyncScopes` 调度书籍原件/进度/书签/划线/伴读与 `app_sync` 六大域同步，并以 `index.json` 的 `app_revision` 保持闲置态 1 次 `HEAD` 请求零传输快路径。
+src/book_webdav.rs: 全站与书籍云同步统一编排引擎（同时支持本机云盘文件夹与 WebDAV 且数据格式 100% 互通），按 `AppSyncScopes` 调度书籍原件/进度/书签/划线/伴读与 `app_sync` 六大域同步，并以 `index.json` 的 `app_revision` 保持闲置态 1 次 `HEAD` 请求零传输快路径；状态查询默认关闭本机云盘目录探测（仅在用户打开云同步设置页时按需探测），避免启动阶段触发 macOS TCC 权限弹窗。
 src/test_state.rs: 隔离标题快照。在独立目录初始化运行时、书籍库、订阅库和媒体库。仅供测试。
 src/media_request_tests.rs: 本机模型记录播客请求。核对模型覆盖、个人偏好和长文片段还原。
 src/webdav_tests.rs: 本机 Mock WebDAV 与本地云盘双端集成测试，覆盖书籍无冲突合并、按需下载、网盘新书发现、墓碑删除、1 请求 ETag 快路径以及全站六大域双端同步合并与冲突保留。

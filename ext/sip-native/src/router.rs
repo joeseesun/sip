@@ -2386,7 +2386,13 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
             let folder = payload.get("folder").and_then(Value::as_str);
             state.rt.block_on(book_meta::scan_watch_folder(&state, folder))?
         }
-        "/books/webdav/status" => book_webdav::webdav_get_status(&state)?,
+        "/books/webdav/status" => {
+            let detect_folders = payload
+                .get("detectFolders")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            book_webdav::webdav_get_status_with_detect(&state, detect_folders)?
+        }
         "/books/webdav/save" => book_webdav::webdav_save_config(&state, &payload)?,
         "/books/webdav/disconnect" => book_webdav::webdav_disconnect(&state)?,
         "/books/webdav/test" => state.rt.block_on(book_webdav::webdav_test_connection(&state, &payload))?,

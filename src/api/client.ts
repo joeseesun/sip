@@ -1618,7 +1618,11 @@ export const sipApi = {
       books: BookItem[];
     }>("/books/watch/scan", { folder }),
 
-  getWebDavStatus: () => rpc<WebDavStatus>("/books/webdav/status"),
+  getWebDavStatus: (detectFolders = false) =>
+    rpc<WebDavStatus>(
+      "/books/webdav/status",
+      detectFolders ? { detectFolders: true } : {}
+    ),
 
   saveWebDavConfig: (payload: {
     enabled?: boolean;
