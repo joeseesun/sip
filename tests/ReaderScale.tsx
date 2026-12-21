@@ -95,6 +95,7 @@ sipApi.bootstrap = async () => {
     settings.sip.showXBookmarks = saved !== "paged";
     const xStatus: Partial<XBookmarksStatus> = { total: 9, folders: [], accounts: [], apiConnected: false };
     sipApi.getXStatus = async () => xStatus as XBookmarksStatus;
+    sipApi.getObsidianRevision = async () => ({ revision: 1 });
     sipApi.resolveVideoStream = async () => new Promise(() => {});
     if (saved === "paged") {
       for (let i = 120; i <= 204; i++) favoriteEpisodes.add("ep-" + i);
@@ -143,6 +144,7 @@ sipApi.bootstrap = async () => {
   }));
   return {
     qiaomuSources: [], personalFeeds: feeds, folders: groupName || media ? ["我的频道"] : [],
+    xBookmarkCount: saved ? 9 : 0, vaultRevision: 1,
     mediaCollections: saved ? { linkCount: 4, localCount: 2 } : undefined,
     obsidianSources: saved ? [{
       id: "local-reading", name: "本地文件", folderPath: "", vaultRoot: "", recursive: true,

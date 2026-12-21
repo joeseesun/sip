@@ -72,6 +72,7 @@ test("播放器收藏视频后直接进入音视频收藏，取消文章和视�
   await app.waitUntil(() => !app.shows(video));
   expect(app.shows(sidebar + "-count")).toBe(false);
   expect(app.shows(count(xTab, 9))).toBe(true);
+  expect(app.shows(count("id:sidebar-clips-btn", 11))).toBe(true);
 });
 
 test("关闭 X 书签仍可检索首屏之外的已收藏播客，分类数字始终统计全部收藏", async () => {
