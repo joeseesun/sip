@@ -1,12 +1,12 @@
-//! [INPUT]: guided 通过书库核对原句、练习和前后文。普通问答使用近期日志、知识库命中与离线推荐卡。
-//! [OUTPUT]: 原句和练习走单轮短答，按轮次读取原回执。五分钟选读和观点对照直接从本机选材。与流式问答共用写入和取消。
+//! [INPUT]: prediction 隔离末行预测。guided 通过书库核对原句、练习和前后文。普通问答使用近期日志、知识库命中与离线推荐卡。
+//! [OUTPUT]: 预测只随本次回执返回。原句和练习走单轮短答，按轮次读取原回执。五分钟选读和观点对照直接从本机选材。与流式问答共用写入和取消。
 //! [POS]: 只提交仍然有效的回答。工具执行和模型请求期间不持有会话锁。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{
     AssistantMessage, AssistantToolCall, SipState, assistant_activity, atomic_write,
     begin_assistant_chat, best_markdown_link, display_model_name, ensure_heartbeat_md,
     heartbeat_md_path, load_config, load_messages, picks, resolve_persona, save_config,
-    save_messages, sip_open_link, truncate_chars, unwrap_json_reply, user_md_path,
+    save_messages, sip_open_link, truncate_chars, user_md_path,
 };
 use super::{
     guided,
@@ -565,7 +565,7 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
     let studying = study.is_some();
     let ModelTurn {
         sources: picks,
-        system,
+        mut system,
         messages: mut llm_msgs,
     } = match study {
         Some(turn) => turn,
@@ -578,6 +578,8 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         )?,
     };
 
+    let predict = prediction::prepare(&mut system, payload);
+    let mut next = None;
     let mut executed_tools: Vec<AssistantToolCall> = Vec::new();
     let mut settings_patch_accum = serde_json::Map::new();
     let mut refresh_subscriptions = false;
@@ -607,13 +609,19 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         if let Some(k) = stream_key {
             state.clear_stream(k);
         }
-        let round_text = unwrap_json_reply(&answer_res?);
+        let (round_text, candidate) = prediction::separate(&answer_res?);
+        if predict && round_text.trim().is_empty() && executed_tools.is_empty() {
+            return Err(anyhow!("本次助理没有返回正文"));
+        }
         let calls = if studying {
             Vec::new()
         } else {
             extract_tool_calls(&round_text)
         };
         if calls.is_empty() || round == 2 {
+            if predict && calls.is_empty() {
+                next = candidate.filter(|s| s != prediction::example(payload));
+            }
             raw_final = round_text;
             break;
         }
@@ -764,6 +772,7 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
 
     Ok(json!({
         "answer": clean_answer,
+        "prediction": prediction::unique(next, &messages),
         "model": model_label,
         "message": assistant_msg,
         "messages": messages,
@@ -778,6 +787,9 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         }
     }))
 }
+
+#[path = "prediction.rs"]
+mod prediction;
 
 #[cfg(test)]
 #[path = "study_turn_tests.rs"]

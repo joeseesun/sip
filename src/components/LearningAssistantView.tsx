@@ -1,6 +1,6 @@
 /**
  * [INPUT]: assistantPickReason 提供与卡片一致的检索文字。学习助理状态、阅读来源与对话滚动控制器。独立组件渲染首访、会话和学习建议。
- * [OUTPUT]: 核对出处后恢复题卡和作答。快捷操作行右端预留回底位置。推荐文章落到卡片中的原句。原句、练习与普通对话共用发送入口。每次本地抽题开启独立作答。搜索命中后跳转至对应消息。快捷提示向上展开。练习短答重查划线目标或打开原词条。恢复聊天位置及草稿。重试保留新草稿。普通问题仅回填或复制。
+ * [OUTPUT]: 将下一句与草稿分开。核对出处后恢复题卡和作答。快捷操作行右端预留回底位置。推荐文章落到卡片中的原句。原句、练习与普通对话共用发送入口。每次本地抽题开启独立作答。搜索命中后跳转至对应消息。快捷提示向上展开。练习短答重查划线目标或打开原词条。恢复聊天位置及草稿。重试保留新草稿。普通问题仅回填或复制。
  * [POS]: SipShell 的学习助理页面。集中处理导航、工具栏和会话输入。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -9,7 +9,7 @@ import { sipApi } from "../api/client";
 import {
   activeAssistantPersona,
   actOnAssistantNextStep,
-  askLearningAssistant,
+  askLearningAssistant, assistantPrediction, dismissAssistantPrediction,
   type AssistantChatRow,
   retryAssistantStudy,
   assistantBusy,
@@ -303,6 +303,7 @@ export function LearningAssistantView() {
         notify(t("common.copyFailed"), "error");
       }
     } else {
+      dismissAssistantPrediction();
       draft.set(pending.question);
     }
   }
@@ -764,12 +765,18 @@ export function LearningAssistantView() {
             scope="all"
             value={() => draft()}
             onChange={(v) => {
+              if (v && v !== draft()) dismissAssistantPrediction();
               draft.set(v);
               chatScroll.clearUnread();
             }}
             onSubmit={() => void submitPrompt()}
             onStop={stopLearningAssistant}
-            placeholder={() => t("assistant.placeholder")}
+            placeholder={() => t("assistant.compose")}
+            prediction={{
+              text: () => findOpen() || assistantMemoryModalOpen() || assistantPersonaModalOpen()
+                || previewTarget() ? "" : assistantPrediction(),
+              dismiss: dismissAssistantPrediction,
+            }}
             busy={() => assistantBusy()}
             mode={() => composerMode()}
             onModeChange={(m) => composerMode.set(m)}

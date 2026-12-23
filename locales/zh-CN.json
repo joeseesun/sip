@@ -16,7 +16,7 @@
     "unread": "「全部订阅」会记住你是否开启了「仅未读」。",
     "switch": "在深色主题下，开关的滑块和底色更容易分辨。",
     "video": "讲解视频中的标题会避开图名，并随原图一起淡出。",
-    "study": "学习助理按兴趣挑出原句，带你读到那一段。划线可留到明天再练。追问中断时，点「重新回答」就能带上原句或作答。",
+    "study": "学习助理会根据对话建议下一句。按 Tab 填入，编辑后按回车发送。划线练习可以留到明天，追问中断后能带着原句重试。",
     "browser": "另装 Sip 浏览器扩展，轻按 Shift 翻译一段。对比两版译文，也能自己改写。批注和译文随剪藏写入 Markdown，换书库还能复习。"
   },
   "release051": {
@@ -1066,6 +1066,8 @@
     "pickNow": "帮我挑一篇",
     "memoryAndHeartbeat": "偏好与提醒",
     "switchPersona": "切换学习助理…",
+    "compose": "和助理聊聊…",
+    "acceptPrediction": "按 Tab 填入「%{text}」，可编辑后再发送",
     "placeholder": "这周我读到了哪些相反的观点？",
     "onboardTitle": "选一位陪你读书的助理",
     "onboardSubtitle": "想从哪里开始？选一位助理，接着上次的阅读，或拿你划过的句子练一练。",
@@ -1251,6 +1253,9 @@
   },
   "assistantPreferences": {
     "title": "偏好与提醒",
+    "predictionToggle": "预测下一句",
+    "predictionDescription": "助理回复后，在空输入框里提示一句追问。按 Tab 填入，按 Esc 忽略。",
+    "predictionError": "未能保存输入框偏好，请重试。",
     "tabMemory": "阅读偏好",
     "tabReminders": "主动提醒",
     "tabProfile": "读者档案",

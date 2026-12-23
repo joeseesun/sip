@@ -16,7 +16,7 @@
     "unread": "All Subscriptions remembers whether you left the Unread filter on or off.",
     "switch": "It’s easier to tell whether a switch is on or off in dark themes.",
     "video": "Titles in explainer videos now leave room for figure labels and fade out with the image.",
-    "study": "Start at a passage the assistant picked for your interests. Revisit a highlight tomorrow. If a reply stops, try again with the same passage or practice answer.",
+    "study": "The assistant can suggest what to ask next. Press Tab to fill, edit, then press Enter to send. Revisit a highlight tomorrow or retry a question with the original passage.",
     "browser": "With the separate Sip extension, tap Shift to translate a paragraph. Compare two versions or edit your own. Keep notes and translations in Markdown clips for review in another library."
   },
   "release051": {
@@ -1066,6 +1066,8 @@
     "pickNow": "Pick for me",
     "memoryAndHeartbeat": "Preferences & reminders",
     "switchPersona": "Switch Assistant…",
+    "compose": "Message your assistant…",
+    "acceptPrediction": "Press Tab to insert “%{text}” and edit before sending",
     "placeholder": "Which readings this week disagree with each other?",
     "onboardTitle": "Pick a reading partner",
     "onboardSubtitle": "Continue a recent read or practice with your highlights. You can switch partners anytime.",
@@ -1251,6 +1253,9 @@
   },
   "assistantPreferences": {
     "title": "Preferences and reminders",
+    "predictionToggle": "Suggest my next message",
+    "predictionDescription": "After a reply, show a suggestion in the empty message box. Press Tab to insert it or Esc to dismiss it.",
+    "predictionError": "Couldn’t save your message box preference. Try again.",
     "tabMemory": "Reading preferences",
     "tabReminders": "Reminders",
     "tabProfile": "Reader profile",

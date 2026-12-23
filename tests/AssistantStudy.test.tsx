@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 学习助理独立窗口与四种语言。AssistantStudyChecks 提供可见性和定位断言。
+ * [INPUT]: 通过固定编号访问助理输入框。学习助理独立窗口与四种语言。AssistantStudyChecks 提供可见性和定位断言。
  * [OUTPUT]: 核对原句和前后文独立展开。答错或未作答时隐藏新题。核对答对后带原句练习，重答不改期。核对长摘录可展开，提问材料完整。核对出处不换题或改期。作答追问只展示引文和简短问题。验证中断后恢复原段和作答。普通问题仅回填。验证短答独立传递并完整显示原句。列表等待期间也能直达指定段落。验证主动导读、原句跳转和聊天搜索。验证四语推荐理由及其检索。验证原句偏好和失败重试。验证窄窗完整原句、追问时保留草稿、译文提示和同题重练。保留原生截图。
  * [POS]: 真实卡片和状态仓库共同执行。阅读数据全部由夹具提供。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -14,7 +14,7 @@ test("zh-CN 学习中断后带着原段重试，保留读到的半段和输入�
     storage: { "assistant.scenario": "daily", "assistant.interrupt": "stop" }, reducedMotion: true });
   await app.setViewport(width, 820);
   await app.waitFor("id:assistant-next-step-discuss");
-  await app.type("text:这周我读到了哪些相反的观点？", "我还想问的问题");
+  await app.type("id:ai-composer-input", "我还想问的问题");
   await app.press("id:assistant-next-step-discuss");
   const partial = "先看答卷人数，再判断这个比例的含义。";
   await app.waitUntil(() => app.texts().join("").includes(partial));
@@ -92,7 +92,7 @@ test("学习中断时普通问题先放回输入框，配置错误能打开设�
     storage: { "assistant.interrupt": "setup" }, reducedMotion: true });
   const question = "帮我找到上周读的一篇文章";
   await app.waitFor("id:learning-assistant-view");
-  await app.type("text:这周我读到了哪些相反的观点？", question);
+  await app.type("id:ai-composer-input", question);
   await app.press("id:ai-composer-send");
   await app.waitFor("text:编辑问题");
   expect(app.shows("text:配置模型")).toBe(true);
@@ -363,7 +363,7 @@ test("长聊天顶部能找到今日建议，原文返回同一条聊天", async
   const conversation = app.layout("id:assistant-conversation-scroll")!;
   expect(app.layout("id:assistant-scroll-bottom-pill")!.y)
     .toBeGreaterThanOrEqual(conversation.y + conversation.height - 1);
-  await app.type("text:这周我读到了哪些相反的观点？", "未发送的自己的问题");
+  await app.type("id:ai-composer-input", "未发送的自己的问题");
   await app.scroll("id:assistant-conversation-scroll", 1080);
   await app.waitUntil(() => !visible(app, "assistant-next-step-card"));
   const frames = Array.from({ length: 24 }, (_, i) => `assistant-turn-history-${i + 1}`);
@@ -513,7 +513,7 @@ test("zh-CN 五分钟单篇选读在窄窗展示三行以后的关键条件", as
   fits(app, "pick-discuss-a1", width);
   expect(app.texts().join(" ")).toContain("作者给了什么证据");
   await shot(app, "five-narrow");
-  await app.type("text:这周我读到了哪些相反的观点？", "我的问题先留在这里");
+  await app.type("id:ai-composer-input", "我的问题先留在这里");
   await app.press("id:assistant-pick-discuss-a1");
   await app.waitUntil(() => app.storage()["assistant.questionCount"] === "2");
   const prompt = app.storage()["assistant.question"]!;
