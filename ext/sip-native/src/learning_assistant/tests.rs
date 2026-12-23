@@ -2,7 +2,7 @@
 //! [OUTPUT]: 核验剪藏出处变更后的退回行为。核验前后文与原句的持久化、缺省兼容和推荐去重。验证文件夹导入 Markdown。复验主动推荐和五分钟选读、主动提醒、会话取消、偏好与工具写入。
 //! [POS]: 覆盖助理各入口共享的状态约束。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
-use super::chat::detect_recommend_intent;
+use super::dialogue::detect_recommend_intent;
 use super::heartbeat::{
     begin_heartbeat, finish_heartbeat, heartbeat_kind, read_recent_daily_logs,
     should_heartbeat_speak, write_daily_log,

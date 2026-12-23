@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Sip API 提供助理对话、配置与下一步。appStore 提供导航与流式读取。
- * [OUTPUT]: 本轮提问保留可见引文和作答。出处区分文章、划线和词条。历史消息从相邻短答恢复原句。问答携带界面语言。导读和练习使用当前模型与流式显示。限时选读与观点对照直接走本地选编。文章反馈携带展示的原句。写入阅读偏好后直接采用重排结果。隔离对话、配置、记忆和建议的回执。停止或断线保留已读片段。原句和作答重试沿用学习轮次。清空和回退废弃旧结果。
+ * [OUTPUT]: 主动消息沿用界面语言。本轮提问保留可见引文和作答。出处区分文章、划线和词条。历史消息从相邻短答恢复原句。问答携带界面语言。导读和练习使用当前模型与流式显示。限时选读与观点对照直接走本地选编。文章反馈携带展示的原句。写入阅读偏好后直接采用重排结果。隔离对话、配置、记忆和建议的回执。停止或断线保留已读片段。原句和作答重试沿用学习轮次。清空和回退废弃旧结果。
  * [POS]: 供助理页面、侧栏和设置弹窗共享。定时心跳独立于主动问答。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -550,7 +550,7 @@ export async function triggerAssistantHeartbeat(opts?: {
   heartbeat = request;
   if (opts?.force) assistantHeartbeatBusy.set(true);
   try {
-    const res = await sipApi.runAssistantHeartbeat(opts);
+    const res = await sipApi.runAssistantHeartbeat({ ...opts, language: resolvedUiLocale() });
     if (heartbeat !== request) return false;
     if (res.spoke && res.message) mergeMessages([res.message]);
     if (opts?.force && res.spoke) {
