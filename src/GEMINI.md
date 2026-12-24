@@ -78,7 +78,7 @@ utils/tagSuggestions.ts: 为标注提供标签候选和笔记投影。
 utils/aiArtifacts.ts: 解析对话中的图表。生成离线画布页面。
 utils/hnSummaryStream.ts: 提取流式 JSON 中已就绪的讨论摘要。
 utils/aiMemoryPrompt.ts: 生成伴读提示与记忆模板。表单回读与主题评分共用四语分段和标题继承。
-utils/floatingPlayerPos.ts: 为悬浮播放器计算位置。
+utils/floatingPlayerPos.ts: 为悬浮播放器计算位置，提供展开尺寸。
 utils/storeSelectors.ts: 按条目标识订阅状态，避免整列字幕刷新。
 utils/mediaContextMenu.ts: 图片与音频直接保存。视频统一打开下载窗口。随单集传入播放时间、字幕模式与上下顺序。
 store/videoDownload.ts: 根据片源限定选项。切换行序、样本、字体时同步预览。确认后保留适用的下载偏好。

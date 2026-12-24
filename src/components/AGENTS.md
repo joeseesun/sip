@@ -1,7 +1,7 @@
 # components/
 > L2 | Parent: ../AGENTS.md
 
-Icons.tsx: 提供静音、上下排序、侧栏排序（`ArrowUpDown`/`ChevronsDownUp`/`GripVertical`）与导图/图解（`GitBranch`/`Code2`/`Minus`）图标。 Lucide vector icon wrappers plus official SipLogo (orange ribbon S PNG, zero sparkles icons).
+Icons.tsx: 提供跳转图标 ArrowUpRight、静音、上下排序、侧栏排序（`ArrowUpDown`/`ChevronsDownUp`/`GripVertical`）与导图/图解（`GitBranch`/`Code2`/`Minus`）图标。 Lucide vector icon wrappers plus official SipLogo (orange ribbon S PNG, zero sparkles icons).
 AiArtifactCard.tsx: 将视频编辑请求转给当前伴读栏。AI 对话内联交互卡片（`sip-ui`/`mindmap`/`mermaid`/`infographic`/`svg`/`html`）与 `AiArtifactMessage` 统一渲染器（启用 `<Each key="index">`、`TextView options={{ streaming }}`、无左竖线 `blockquote`、`splitThinkingAndBody` 隔离与行内 WebView 上限 ≤2 且禁用滚轮劫持）。
 SipUiCard.tsx: 纯 NSH 原生「细品五器」（`digest`/`compare`/`sequence`/`recall`/`lexicon`），支持 <460pt 窄栏自适应、离线原位「考考我」遮罩回忆、苏格拉底多级提示、AnchorBus 反幻觉胶囊、v1/v2 原地迭代、存笔记与加入 FSRS 生词本五态闭环。
 AiArtifactModal.tsx: 展示实际保存位置。全局全屏 WKWebView AI Artifact 交互画布（离线 MindMap 缩放/拖拽/折叠/展开且默认收起末级、SVG 缩放、HTML 沙盒交互、跟随全局正文字体与主题自适应、高清 PNG/复制图片/独立 HTML 及 `~/OpenArtifacts` 导出）。
@@ -74,7 +74,7 @@ BriefingVideoSetupDialog.tsx: 新建整期与单篇。切换文章或关闭时�
 BriefingVideoStyles.tsx: BRIEFING_CHOICES 供新建与重绘共用。briefingPreset 区分日报预设与自由定制。放映室可编辑提示，确认后才提交。
 BriefingVideoStudioDialog.tsx: 日报放映室播放成片与定位原文。按当前版本换画幅、重做单镜或重绘。切换作品或页签时丢弃草稿。仅提交时的重绘面板响应回执。导出视频、封面和发布资料。
 BriefingPictorialDialog.tsx: 零等待实时声画早报弹窗（SipDialog 840px），从悬浮播控条唤起，随早报 TTS 同步展示 L1 高清图/排版舞台、来源标、霞鹜文楷标题与柔底口播词，支持一键跳原文及导出高清视频。
-GlobalMiniPlayer.tsx: 统一可拖拽单球胶囊悬浮播控条，同时支持全局音频播客（封面进度环、实时时间、时间拖动、快退15s/快进30s、倍速切换、加载态、一键回到播放详情页、主动关闭销毁）与今日早报口播（保留全部原有 testID 与交互）。
+GlobalMiniPlayer.tsx: 统一可拖拽悬浮精听卡（方案 D 双层结构，376×128，收起为 54×54 圆形封面进度环球），同时支持全局音频播客（方形封面、节目副题、ArrowUpRight 回详情、Minus 收起、全宽进度条与对称时间、倍速胶囊、快退15s/实心主播放键/快进30s、字幕直达、加载态、主动关闭销毁）与今日早报口播（保留全部原有 testID 与交互）。
 BriefingMiniPlayer.tsx: 兼容导出层，转发至 GlobalMiniPlayer。
 AmbientRecallCards.tsx: 主动记忆闪电（`AmbientRecallEndSection` 文末主展示区 + `AmbientRecallSection` 右侧栏卡片 + `ReaderReturnButton` 跨篇/跨模态返回胶囊），整卡可点（忽略与底部操作保持兄弟节点零嵌套）、打开中加载态、AI 一句话连接点（柔和圆角底色无左竖线）、手动重新挖掘与永久忽略。
 BriefingQuickSection.tsx: 卡片和目录共用多看、减少推荐操作。写入期间锁定同一条反馈。按来源组合速览卡片与目录。只看未读时提供返回全部。

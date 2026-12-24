@@ -1,6 +1,6 @@
 /**
- * [INPUT]: depends on nsh primitives (Canvas, cleanup, colorScheme, Image, PanResponder, reduceMotion, signal, Storage, Text, View, type ViewRef, windowSize), globalAudio store, briefingAudio store, briefingVideo store, appStore, sipTts, floatingPlayerPos helpers, formatClock/formatDuration, i18n, SIP_ACCENT/SIP_BACKDROP/SIP_LAYOUT/activeThemePalette/currentThemeId, Icons, SipArt (SipSpinner), and SipTooltip
- * [OUTPUT]: exports GlobalMiniPlayer — a unified draggable floating capsule player supporting both continuous Podcast/Audio Episode playback (cover, live clock, time scrubber, -15s/+30s skip, playback speed cycle, resolving spinner, one-click return to episode detail, explicit close) and Daily Briefing voice playback (exact existing briefing behavior and testIDs)
+ * [INPUT]: depends on nsh primitives (Canvas, cleanup, colorScheme, computed, Image, PanResponder, reduceMotion, signal, Storage, Text, View, type ViewRef, windowSize), globalAudio store, briefingAudio store, briefingVideo store, appStore, sipTts, floatingPlayerPos helpers, formatClock, i18n, SIP_ACCENT/SIP_BACKDROP/SIP_LAYOUT/activeThemePalette/currentThemeId, Icons (ArrowUpRight/Minus/Subtitles/etc.), SipArt (SipSpinner), and SipTooltip
+ * [OUTPUT]: exports GlobalMiniPlayer — Two-Tier Studio Precision Card (方案 D) draggable floating mini player supporting both Podcast Episode mode (square cover, subtitle, ArrowUpRight return-to-detail, full-width scrubber with flanking clocks, fixed-width speed pill, -15s/+30s skip, solid accent play/pause) and Daily Briefing mode, collapsing seamlessly into a circular Cover + 60fps Canvas progress ring orb
  * [POS]: Mounted globally in SipShell so podcast and briefing audio persist seamlessly across Learning Assistant and all other Sip views
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -61,17 +61,17 @@ import {
   clampFloatingPlayerPos,
   commitDragToFloatingPos,
   DEFAULT_FLOATING_PLAYER_POS,
+  FLOATING_CARD_EXPANDED_H,
+  FLOATING_CARD_EXPANDED_W,
   FLOATING_PLAYER_BORDER,
   FLOATING_PLAYER_COLLAPSED_SIZE,
-  FLOATING_PLAYER_EXPANDED_H,
-  FLOATING_PLAYER_EXPANDED_W,
   FLOATING_PLAYER_MARGIN,
   FLOATING_PLAYER_ORB_SIZE,
   FLOATING_PLAYER_PILL_PAD,
   parseFloatingPlayerPos,
   type FloatingPlayerPos,
 } from "../utils/floatingPlayerPos";
-import { formatClock, formatDuration } from "../utils/format";
+import { formatClock } from "../utils/format";
 import { t } from "../utils/i18n";
 import { sipTts } from "../utils/ttsController";
 import {
@@ -82,19 +82,22 @@ import {
   SIP_LAYOUT,
 } from "../utils/tokens";
 import {
+  ArrowUpRight,
   BookOpen,
   Check,
+  Clapperboard,
   Download,
   Headphones,
   Ico,
   Maximize2,
-  Minimize2,
+  Minus,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
   SkipBack,
   SkipForward,
+  Subtitles,
   X,
 } from "./Icons";
 import { sipButtonTransition, sipIconPressStyle } from "../utils/motion";
@@ -133,7 +136,7 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
   let dragOriginLeft = 0;
   let dragOriginBottom = 0;
   let dragBoxW = FLOATING_PLAYER_COLLAPSED_SIZE;
-  let dragBoxH = FLOATING_PLAYER_EXPANDED_H;
+  let dragBoxH = FLOATING_PLAYER_COLLAPSED_SIZE;
 
   if (!hydrated) {
     hydrated = true;
@@ -211,12 +214,11 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
     return Math.min(1, Math.max(0, (displayIdx() + 1) / tCount));
   };
 
-  const expandedWidth = () =>
-    Math.min(FLOATING_PLAYER_EXPANDED_W, Math.max(296, viewport().width - FLOATING_PLAYER_MARGIN * 2));
-  const drawerWidth = () => Math.max(0, expandedWidth() - FLOATING_PLAYER_COLLAPSED_SIZE);
+  const cardWidth = () =>
+    Math.min(FLOATING_CARD_EXPANDED_W, Math.max(300, viewport().width - FLOATING_PLAYER_MARGIN * 2));
   const currentBox = () => ({
-    width: expanded() ? expandedWidth() : FLOATING_PLAYER_COLLAPSED_SIZE,
-    height: FLOATING_PLAYER_EXPANDED_H,
+    width: expanded() ? cardWidth() : FLOATING_PLAYER_COLLAPSED_SIZE,
+    height: expanded() ? FLOATING_CARD_EXPANDED_H : FLOATING_PLAYER_COLLAPSED_SIZE,
   });
 
   const clampedPos = () => {
@@ -238,7 +240,7 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
       pillRef?.animateLayout({
         type: "spring",
         stiffness: 360,
-        damping: 37,
+        damping: 36,
         mass: 1,
       });
     }
@@ -262,20 +264,21 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
       void openArticleFromCommand(seg.articleId);
       return;
     }
-    void selectChannel({ mode: "recommend", label: "为你推荐" });
+    void selectChannel({ mode: "recommend", label: "今日细品" });
   };
 
-  const handleOrbPress = () => {
+  const handleTogglePlay = () => {
     if (Date.now() < suppressPressUntil) return;
-    if (!expanded()) {
-      setExpandedAnimated(true);
-      return;
-    }
     if (isEpisode()) {
       toggleGlobalEpisodePlay();
       return;
     }
     togglePauseBriefingAudio();
+  };
+
+  const handleOrbPress = () => {
+    if (Date.now() < suppressPressUntil) return;
+    setExpandedAnimated(true);
   };
 
   const posPan = PanResponder.create({
@@ -418,41 +421,29 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
     return displaySegment()?.label || "正在播报今日细品…";
   };
 
+  const subtitleLabel = () => {
+    if (isEpisode()) {
+      return globalEpisode()?.showTitle?.trim() || "播客音频";
+    }
+    const seg = displaySegment();
+    return [seg?.tag || "今日细品", seg?.sourceName].filter(Boolean).join(" · ");
+  };
+
   const cycleEpisodeRate = () => {
+    if (Date.now() < suppressPressUntil) return;
     const cur = globalAudioRate();
     const curIdx = MINI_PLAYER_RATES.findIndex((r) => Math.abs(r - cur) < 0.05);
     const next = MINI_PLAYER_RATES[(curIdx + 1) % MINI_PLAYER_RATES.length] ?? 1;
     setGlobalAudioRate(next);
   };
 
-  const rateLabel = () => {
-    const r = globalAudioRate();
-    return Number.isInteger(r) ? `${r}x` : `${r}x`;
-  };
+  const rateLabel = () => `${globalAudioRate()}x`;
 
-  const orbAriaLabel = () => {
-    if (!expanded()) return isEpisode() ? "展开播控条" : "展开早报播控条";
-    if (loading()) return isEpisode() ? "正在缓冲音频" : "正在加载早报";
-    return playing() ? "暂停" : "继续播放";
-  };
-
-  const orbTooltipLabel = () => {
-    if (expanded()) {
-      if (loading()) return "正在缓冲…";
-      return playing() ? "暂停" : "继续播放";
-    }
-    const label = titleLabel();
-    return label ? `展开播控条 · ${label}` : "展开播控条";
-  };
-
-  const overlayBg = () => {
+  const orbOverlayBg = () => {
     if (!hasCover()) return "transparent";
-    if (expanded()) {
-      return orbHovered() ? "rgba(14, 14, 18, 0.54)" : "rgba(14, 14, 18, 0.36)";
-    }
-    if (loading()) return "rgba(14, 14, 18, 0.44)";
-    if (orbHovered()) return "rgba(14, 14, 18, 0.52)";
-    if (playing()) return "rgba(14, 14, 18, 0.08)";
+    if (loading()) return "rgba(14, 14, 18, 0.48)";
+    if (orbHovered()) return "rgba(14, 14, 18, 0.54)";
+    if (playing()) return "rgba(14, 14, 18, 0.14)";
     return "rgba(14, 14, 18, 0.44)";
   };
 
@@ -474,6 +465,7 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
           const live = dragLivePos();
           const side = posState().pos.side;
           const clamped = clampedPos();
+          const exp = expanded();
           return {
             ...(live
               ? { left: live.left, bottom: live.bottom }
@@ -481,123 +473,123 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
                 ? { left: clamped.edgeX, bottom: clamped.bottomY }
                 : { right: clamped.edgeX, bottom: clamped.bottomY }),
             boxSizing: "border-box",
-            width: expanded() ? expandedWidth() : FLOATING_PLAYER_COLLAPSED_SIZE,
-            height: FLOATING_PLAYER_EXPANDED_H,
-            borderRadius: FLOATING_PLAYER_EXPANDED_H / 2,
-            padding: FLOATING_PLAYER_PILL_PAD,
+            width: exp ? cardWidth() : FLOATING_PLAYER_COLLAPSED_SIZE,
+            height: exp ? FLOATING_CARD_EXPANDED_H : FLOATING_PLAYER_COLLAPSED_SIZE,
+            borderRadius: exp ? 18 : FLOATING_PLAYER_COLLAPSED_SIZE / 2,
+            paddingHorizontal: exp ? 14 : FLOATING_PLAYER_PILL_PAD,
+            paddingVertical: exp ? 11 : FLOATING_PLAYER_PILL_PAD,
             borderWidth: FLOATING_PLAYER_BORDER,
-            flexDirection: "row",
-            alignItems: "center",
             cursor: draggingPos() ? "grabbing" : "grab",
           };
         })()}
         class={
           draggingPos()
-            ? "absolute z-40 border-sip-dot/28 bg-popover/95 shadow-2xl"
-            : "absolute z-40 border-border/80 bg-popover/95 shadow-2xl"
+            ? "absolute z-40 border-sip-dot/28 bg-popover/95 shadow-2xl justify-center"
+            : "absolute z-40 border-border/80 bg-popover/95 shadow-2xl justify-center"
         }
       >
-        {/* LEFT (ALWAYS FIXED): 42×42 Cover + 60fps Canvas Progress Ring Orb */}
-        <View
-          testID={isEpisode() ? "global-mini-toggle" : "briefing-mini-toggle"}
-          onPress={handleOrbPress}
-          onMouseEnter={() => orbHovered.set(true)}
-          onMouseLeave={() => orbHovered.set(false)}
-          role="button"
-          accessibilityLabel={orbAriaLabel()}
-          tooltip={
-            <SipTooltip
-              label={orbTooltipLabel}
-              placement="top"
-              disabled={draggingPos}
-            />
-          }
-          style={{
-            width: FLOATING_PLAYER_ORB_SIZE,
-            height: FLOATING_PLAYER_ORB_SIZE,
-            flexShrink: 0,
-            cursor: draggingPos() ? "grabbing" : "pointer",
-          }}
-          class="rounded-full items-center justify-center relative active:opacity-80"
-        >
-          <Canvas
-            style={{
-              position: "absolute",
-              left: 0,
-              top: 0,
-              width: FLOATING_PLAYER_ORB_SIZE,
-              height: FLOATING_PLAYER_ORB_SIZE,
-              pointerEvents: "none",
-            }}
-            draw={(cx) => {
-              void currentThemeId();
-              const scheme = colorScheme();
-              const dragging = draggingPos();
-              const frac = progressFraction();
-              const accent = SIP_ACCENT.mark;
-              const size = FLOATING_PLAYER_ORB_SIZE;
-              const c = size / 2;
-              const r = 19.5;
-
-              cx.clearRect(0, 0, size, size);
-              cx.lineCap = "round";
-              cx.lineWidth = dragging ? 2.4 : 2.1;
-
-              cx.strokeStyle =
-                scheme === "dark"
-                  ? dragging
-                    ? "rgba(255, 255, 255, 0.28)"
-                    : "rgba(255, 255, 255, 0.14)"
-                  : dragging
-                    ? "rgba(20, 22, 26, 0.24)"
-                    : "rgba(20, 22, 26, 0.12)";
-              cx.beginPath();
-              cx.arc(c, c, r, 0, Math.PI * 2);
-              cx.stroke();
-
-              if (frac > 0) {
-                cx.strokeStyle = accent;
-                cx.beginPath();
-                cx.arc(c, c, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
-                cx.stroke();
+        <If
+          when={expanded()}
+          else={
+            /* Collapsed: Circular Cover + 60fps Canvas Progress Ring Orb */
+            <View
+              testID={isEpisode() ? "global-mini-orb" : "briefing-mini-toggle"}
+              onPress={handleOrbPress}
+              onMouseEnter={() => orbHovered.set(true)}
+              onMouseLeave={() => orbHovered.set(false)}
+              role="button"
+              accessibilityLabel={isEpisode() ? "展开精听卡" : "展开早报播控卡"}
+              tooltip={
+                <SipTooltip
+                  label={() => {
+                    const label = titleLabel();
+                    return label ? `展开 · ${label}` : "展开播控卡";
+                  }}
+                  placement="top"
+                  disabled={draggingPos}
+                />
               }
-            }}
-          />
-
-          <View
-            style={{ width: INNER_MEDALLION_SIZE, height: INNER_MEDALLION_SIZE }}
-            class="rounded-full overflow-hidden items-center justify-center relative bg-primary"
-          >
-            <If when={hasCover()}>
-              <Image
-                src={activeImage()}
-                onError={() => brokenImgUrl.set(activeImage())}
+              style={{
+                width: FLOATING_PLAYER_ORB_SIZE,
+                height: FLOATING_PLAYER_ORB_SIZE,
+                cursor: draggingPos() ? "grabbing" : "pointer",
+              }}
+              class="rounded-full items-center justify-center relative active:opacity-80"
+            >
+              <Canvas
                 style={{
-                  width: INNER_MEDALLION_SIZE,
-                  height: INNER_MEDALLION_SIZE,
-                  objectFit: "cover",
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  width: FLOATING_PLAYER_ORB_SIZE,
+                  height: FLOATING_PLAYER_ORB_SIZE,
+                  pointerEvents: "none",
+                }}
+                draw={(cx) => {
+                  void currentThemeId();
+                  const scheme = colorScheme();
+                  const dragging = draggingPos();
+                  const frac = progressFraction();
+                  const accent = SIP_ACCENT.mark;
+                  const size = FLOATING_PLAYER_ORB_SIZE;
+                  const c = size / 2;
+                  const r = 19.5;
+
+                  cx.clearRect(0, 0, size, size);
+                  cx.lineCap = "round";
+                  cx.lineWidth = dragging ? 2.4 : 2.1;
+
+                  cx.strokeStyle =
+                    scheme === "dark"
+                      ? dragging
+                        ? "rgba(255, 255, 255, 0.28)"
+                        : "rgba(255, 255, 255, 0.14)"
+                      : dragging
+                        ? "rgba(20, 22, 26, 0.24)"
+                        : "rgba(20, 22, 26, 0.12)";
+                  cx.beginPath();
+                  cx.arc(c, c, r, 0, Math.PI * 2);
+                  cx.stroke();
+
+                  if (frac > 0) {
+                    cx.strokeStyle = accent;
+                    cx.beginPath();
+                    cx.arc(c, c, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
+                    cx.stroke();
+                  }
                 }}
               />
-            </If>
 
-            <View
-              style={{
-                position: "absolute",
-                left: 0,
-                top: 0,
-                width: INNER_MEDALLION_SIZE,
-                height: INNER_MEDALLION_SIZE,
-                backgroundColor: overlayBg(),
-                transitionProperty: reduceMotion() ? "none" : "background-color, opacity",
-                transitionDuration: 150,
-              }}
-              class="items-center justify-center"
-            >
-              <If
-                when={loading()}
-                else={
+              <View
+                style={{ width: INNER_MEDALLION_SIZE, height: INNER_MEDALLION_SIZE }}
+                class="rounded-full overflow-hidden items-center justify-center relative bg-primary"
+              >
+                <If when={hasCover()}>
+                  <Image
+                    src={activeImage()}
+                    onError={() => brokenImgUrl.set(activeImage())}
+                    style={{
+                      width: INNER_MEDALLION_SIZE,
+                      height: INNER_MEDALLION_SIZE,
+                      objectFit: "cover",
+                    }}
+                  />
+                </If>
+                <View
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    width: INNER_MEDALLION_SIZE,
+                    height: INNER_MEDALLION_SIZE,
+                    backgroundColor: orbOverlayBg(),
+                    transitionProperty: reduceMotion() ? "none" : "background-color, opacity",
+                    transitionDuration: 140,
+                  }}
+                  class="items-center justify-center"
+                >
                   <If
-                    when={expanded()}
+                    when={loading()}
                     else={
                       <If
                         when={orbHovered()}
@@ -624,104 +616,151 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
                       >
                         <Ico
                           icon={Maximize2}
-                          size={13.5}
+                          size={13}
                           class={hasCover() ? "text-white" : "text-primary-foreground"}
                         />
                       </If>
                     }
                   >
-                    <Ico
-                      icon={playing() ? Pause : Play}
+                    <SipSpinner
                       size={14}
-                      class={hasCover() ? "text-white" : "text-primary-foreground"}
+                      color={hasCover() ? "#FFFFFF" : activeThemePalette(colorScheme()).btnFg}
                     />
-                  </If>
-                }
-              >
-                <SipSpinner
-                  size={14}
-                  color={hasCover() ? "#FFFFFF" : activeThemePalette(colorScheme()).btnFg}
-                />
-              </If>
-            </View>
-          </View>
-        </View>
-
-        {/* RIGHT (ALWAYS MOUNTED): Clip wrapper + constant-width content for smooth spring morph */}
-        <View
-          style={{
-            width: expanded() ? drawerWidth() : 0,
-            height: FLOATING_PLAYER_ORB_SIZE,
-            overflow: "hidden",
-            flexShrink: 0,
-            pointerEvents: expanded() ? "auto" : "none",
-          }}
-        >
-          <View
-            style={{
-              width: drawerWidth(),
-              height: FLOATING_PLAYER_ORB_SIZE,
-              paddingLeft: 10,
-              paddingRight: 2,
-              opacity: expanded() ? 1 : 0,
-              transform: expanded() ? "translateX(0px)" : "translateX(-8px)",
-              transitionProperty: reduceMotion() ? "none" : "opacity, transform",
-              transitionDuration: expanded() ? 220 : 130,
-              transitionDelay: expanded() ? 40 : 0,
-              transitionTimingFunction: "ease-out",
-            }}
-            class="flex-row items-center gap-2"
-          >
-            {/* Center Column: Clean single-line title + thin scrubber */}
-            <View class="flex-1 min-w-0 justify-center gap-0.5">
-              <View
-                onPress={jumpToCurrentTarget}
-                role="button"
-                accessibilityLabel={
-                  isEpisode()
-                    ? t("player.backToDetail")
-                    : currentBriefingSegment()?.articleId
-                      ? "暂停早报并阅读原文"
-                      : "打开今日早报"
-                }
-                tooltip={
-                  <SipTooltip
-                    label={() => {
-                      if (isEpisode()) {
-                        const show = globalEpisode()?.showTitle;
-                        return show
-                          ? `${t("player.backToDetail")} · ${show}`
-                          : t("player.backToDetail");
-                      }
-                      return currentBriefingSegment()?.articleId
-                        ? "暂停并阅读原文"
-                        : "打开今日早报";
-                    }}
-                    placement="top"
-                    disabled={controlsTooltipDisabled}
-                  />
-                }
-                style={{ cursor: draggingPos() ? "grabbing" : "pointer" }}
-                class="hover:opacity-75 active:opacity-60"
-              >
-                <View class="flex-row items-center gap-1.5 min-w-0">
-                  <Text class="flex-1 min-w-0 text-[12.5px] leading-[17px] font-medium text-foreground line-clamp-1">
-                    {titleLabel()}
-                  </Text>
-                  <If when={isEpisode()}>
-                    <Text
-                      style={{ flexShrink: 0 }}
-                      class="text-[10.5px] leading-[15px] font-mono text-muted-foreground"
-                    >
-                      {globalAudioResolving()
-                        ? "…"
-                        : epDur() > 0
-                          ? `${formatClock(epDisplayTime())} / ${formatClock(epDur())}`
-                          : formatClock(epDisplayTime())}
-                    </Text>
                   </If>
                 </View>
               </View>
+            </View>
+          }
+        >
+          {/* Expanded: Two-Tier Studio Precision Card (方案 D) */}
+          <View class="flex-1 justify-between gap-1.5">
+            {/* Tier 1: Square Cover + Title/Subtitle + ArrowUpRight / Minus / X */}
+            <View class="flex-row items-center gap-2.5">
+              <View
+                role="button"
+                onPress={jumpToCurrentTarget}
+                accessibilityLabel={isEpisode() ? t("player.backToDetail") : "打开原文"}
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 9,
+                  flexShrink: 0,
+                  overflow: "hidden",
+                  cursor: draggingPos() ? "grabbing" : "pointer",
+                }}
+                class="bg-secondary border border-border/55 items-center justify-center active:opacity-80"
+              >
+                <If
+                  when={hasCover()}
+                  else={
+                    <Ico
+                      icon={isEpisode() ? Headphones : BookOpen}
+                      size={18}
+                      class="text-muted-foreground"
+                    />
+                  }
+                >
+                  <Image
+                    src={activeImage()}
+                    onError={() => brokenImgUrl.set(activeImage())}
+                    style={{ width: 42, height: 42, objectFit: "cover" }}
+                  />
+                </If>
+              </View>
+
+              <View
+                role="button"
+                onPress={jumpToCurrentTarget}
+                style={{ cursor: draggingPos() ? "grabbing" : "pointer", minWidth: 0 }}
+                class="flex-1 gap-0.5 hover:opacity-75 active:opacity-60"
+              >
+                <Text class="text-[13px] leading-[18px] font-semibold text-foreground line-clamp-1">
+                  {titleLabel()}
+                </Text>
+                <Text class="text-[11px] leading-[15px] text-muted-foreground line-clamp-1">
+                  {subtitleLabel()}
+                </Text>
+              </View>
+
+              <View class="flex-row items-center gap-0.5 self-start" style={{ flexShrink: 0 }}>
+                <View
+                  testID={isEpisode() ? "global-mini-jump" : "briefing-mini-jump"}
+                  onPress={jumpToCurrentTarget}
+                  role="button"
+                  accessibilityLabel={
+                    isEpisode()
+                      ? t("player.backToDetail")
+                      : currentBriefingSegment()?.articleId
+                        ? "暂停并阅读原文"
+                        : "打开今日细品"
+                  }
+                  tooltip={
+                    <SipTooltip
+                      label={() =>
+                        isEpisode()
+                          ? t("player.backToDetail")
+                          : currentBriefingSegment()?.articleId
+                            ? "暂停并阅读原文"
+                            : "打开今日细品"
+                      }
+                      placement="top"
+                      disabled={controlsTooltipDisabled}
+                    />
+                  }
+                  activeStyle={sipIconPressStyle(false)}
+                  style={{ cursor: "pointer", ...sipButtonTransition() }}
+                  class="w-[26px] h-[26px] rounded-full items-center justify-center hover:bg-sip-dot/12 active:opacity-75"
+                >
+                  <Ico icon={ArrowUpRight} size={14} class={SIP_ACCENT.text} />
+                </View>
+
+                <View
+                  testID={isEpisode() ? "global-mini-collapse" : "briefing-mini-collapse"}
+                  onPress={() => setExpandedAnimated(false)}
+                  role="button"
+                  accessibilityLabel="收起为悬浮球"
+                  tooltip={<SipTooltip label="收起为悬浮球" placement="top" disabled={controlsTooltipDisabled} />}
+                  activeStyle={sipIconPressStyle(false)}
+                  style={{ cursor: "pointer", ...sipButtonTransition() }}
+                  class={iconBtnClass}
+                >
+                  <Ico icon={Minus} size={14} class="text-muted-foreground" />
+                </View>
+
+                <View
+                  testID={isEpisode() ? "global-mini-close" : "briefing-mini-close"}
+                  onPress={() => {
+                    if (isEpisode()) stopGlobalEpisode();
+                    else stopBriefingAudio();
+                  }}
+                  role="button"
+                  accessibilityLabel={isEpisode() ? t("player.stopEpisode") : "停止早报"}
+                  tooltip={
+                    <SipTooltip
+                      label={() => (isEpisode() ? t("player.stopEpisode") : "停止早报")}
+                      placement="top"
+                      disabled={controlsTooltipDisabled}
+                    />
+                  }
+                  activeStyle={sipIconPressStyle(false)}
+                  style={{ cursor: "pointer", ...sipButtonTransition() }}
+                  class={iconBtnClass}
+                >
+                  <Ico icon={X} size={13.5} class="text-muted-foreground" />
+                </View>
+              </View>
+            </View>
+
+            {/* Tier 2: Full-Width Precision Scrubber + Flanking Clocks */}
+            <View class="flex-row items-center gap-2">
+              <Text
+                style={{ width: 46, flexShrink: 0 }}
+                class="text-[10.5px] leading-[14px] font-mono tabular-nums text-muted-foreground"
+              >
+                {isEpisode()
+                  ? formatClock(epDisplayTime())
+                  : `${displayIdx() + 1}/${Math.max(1, total())}`}
+              </Text>
 
               <View
                 testID={isEpisode() ? "global-mini-seek" : "briefing-mini-seek"}
@@ -736,8 +775,8 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
                   <SipTooltip
                     label={() =>
                       isEpisode()
-                        ? `${formatDuration(epDisplayTime())} / ${epDur() > 0 ? formatDuration(epDur()) : "--:--"}`
-                        : `第 ${displayIdx() + 1}/${Math.max(1, total())} 条${total() > 1 ? " · 拖动切换" : ""}`
+                        ? `${formatClock(epDisplayTime())} / ${epDur() > 0 ? formatClock(epDur()) : "--:--"}`
+                        : `第 ${displayIdx() + 1}/${Math.max(1, total())} 段${total() > 1 ? " · 拖动切换" : ""}`
                     }
                     placement="top"
                     disabled={controlsTooltipDisabled}
@@ -750,265 +789,296 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
                 style={{
                   cursor: (isEpisode() ? epDur() > 0 : total() > 1) ? "pointer" : "default",
                 }}
-                class="py-1 justify-center"
+                class="flex-1 py-1.5 justify-center"
               >
-                <View class="h-[3px] rounded-full bg-border/80 overflow-hidden">
+                <View class="h-[4px] rounded-full bg-border/85 overflow-hidden">
                   <View
                     class={`h-full rounded-full ${SIP_ACCENT.dotBg}`}
                     style={{ width: `${Math.round(progressFraction() * 100)}%` }}
                   />
                 </View>
               </View>
+
+              <Text
+                style={{ width: 46, flexShrink: 0, textAlign: "right" }}
+                class="text-[10.5px] leading-[14px] font-mono tabular-nums text-muted-foreground line-clamp-1"
+              >
+                {isEpisode()
+                  ? epDur() > 0
+                    ? formatClock(epDur())
+                    : "--:--"
+                  : `共 ${Math.max(1, total())} 段`}
+              </Text>
             </View>
 
-            {/* Right Controls */}
+            {/* Tier 3: Balanced 3-Column Transport */}
             <If
               when={isEpisode()}
               else={
-                <View class="flex-row items-center gap-0.5" style={{ flexShrink: 0 }}>
-                  <View
-                    testID="briefing-mini-pictorial"
-                    onPress={() => {
-                      if (Date.now() < suppressPressUntil) return;
-                      openBriefingPictorial();
-                    }}
-                    role="button"
-                    accessibilityLabel="打开实时画报模式"
-                    tooltip={<SipTooltip label="实时画报模式" placement="top" disabled={controlsTooltipDisabled} />}
-                    activeStyle={sipIconPressStyle(false)}
-                    style={{ cursor: "pointer", ...sipButtonTransition() }}
-                    class={iconBtnClass}
-                  >
-                    <Ico icon={Maximize2} size={12.5} class="text-foreground" />
-                  </View>
-
-                  <View
-                    testID="briefing-mini-jump"
-                    onPress={jumpToCurrentTarget}
-                    role="button"
-                    accessibilityLabel={
-                      currentBriefingSegment()?.articleId
-                        ? "跳进当前播报原文"
-                        : "打开今日早报"
-                    }
-                    tooltip={
-                      <SipTooltip
-                        label={() =>
-                          currentBriefingSegment()?.articleId
-                            ? "暂停并阅读原文"
-                            : "打开今日早报"
-                        }
-                        placement="top"
-                        disabled={controlsTooltipDisabled}
-                      />
-                    }
-                    activeStyle={sipIconPressStyle(false)}
-                    style={{ cursor: "pointer", ...sipButtonTransition() }}
-                    class={iconBtnClass}
-                  >
-                    <Ico
-                      icon={BookOpen}
-                      size={13}
-                      class={
-                        currentBriefingSegment()?.articleId
-                          ? "text-foreground"
-                          : "text-muted-foreground"
-                      }
-                    />
-                  </View>
-
-                  <View
-                    testID="briefing-mini-download"
-                    onPress={() => {
-                      if (Date.now() < suppressPressUntil) return;
-                      void exportBriefingAudio();
-                    }}
-                    role="button"
-                    accessibilityLabel={
-                      briefingAudioExporting()
-                        ? "取消下载早报音频"
-                        : briefingAudioExportDone()
-                          ? "已保存早报音频"
-                          : "下载完整早报音频"
-                    }
-                    tooltip={
-                      <SipTooltip
-                        label={() =>
-                          briefingAudioExporting()
-                            ? `${briefingAudioExportStage() || "正在生成…"}（点击取消）`
-                            : briefingAudioExportDone()
-                              ? "已保存至「下载」"
-                              : "下载完整早报音频"
-                        }
-                        placement="top"
-                        disabled={controlsTooltipDisabled}
-                      />
-                    }
-                    activeStyle={sipIconPressStyle(false)}
-                    style={{ cursor: "pointer", ...sipButtonTransition() }}
-                    class={iconBtnClass}
-                  >
-                    <If
-                      when={briefingAudioExporting()}
-                      else={
-                        <If
-                          when={briefingAudioExportDone()}
-                          else={<Ico icon={Download} size={13} class="text-muted-foreground" />}
-                        >
-                          <Ico icon={Check} size={13} class="text-emerald-600 dark:text-emerald-400" />
-                        </If>
-                      }
+                <View class="flex-row items-center">
+                  <View class="flex-1 flex-row items-center gap-1">
+                    <View
+                      testID="briefing-mini-pictorial"
+                      onPress={() => {
+                        if (Date.now() < suppressPressUntil) return;
+                        openBriefingPictorial();
+                      }}
+                      role="button"
+                      accessibilityLabel="打开实时画报模式"
+                      tooltip={<SipTooltip label="实时画报模式" placement="top" disabled={controlsTooltipDisabled} />}
+                      activeStyle={sipIconPressStyle(false)}
+                      style={{ cursor: "pointer", ...sipButtonTransition() }}
+                      class={iconBtnClass}
                     >
-                      <SipSpinner size={12.5} />
-                    </If>
+                      <Ico icon={Clapperboard} size={13.5} class="text-muted-foreground" />
+                    </View>
+
+                    <View
+                      testID="briefing-mini-download"
+                      onPress={() => {
+                        if (Date.now() < suppressPressUntil) return;
+                        void exportBriefingAudio();
+                      }}
+                      role="button"
+                      accessibilityLabel={
+                        briefingAudioExporting()
+                          ? "取消下载早报音频"
+                          : briefingAudioExportDone()
+                            ? "已保存早报音频"
+                            : "下载完整早报音频"
+                      }
+                      tooltip={
+                        <SipTooltip
+                          label={() =>
+                            briefingAudioExporting()
+                              ? `${briefingAudioExportStage() || "正在生成…"}（点击取消）`
+                              : briefingAudioExportDone()
+                                ? "已保存至「下载」"
+                                : "下载完整早报音频"
+                          }
+                          placement="top"
+                          disabled={controlsTooltipDisabled}
+                        />
+                      }
+                      activeStyle={sipIconPressStyle(false)}
+                      style={{ cursor: "pointer", ...sipButtonTransition() }}
+                      class={iconBtnClass}
+                    >
+                      <If
+                        when={briefingAudioExporting()}
+                        else={
+                          <If
+                            when={briefingAudioExportDone()}
+                            else={<Ico icon={Download} size={13.5} class="text-muted-foreground" />}
+                          >
+                            <Ico icon={Check} size={13.5} class="text-emerald-600 dark:text-emerald-400" />
+                          </If>
+                        }
+                      >
+                        <SipSpinner size={12.5} />
+                      </If>
+                    </View>
                   </View>
 
-                  <View
-                    testID="briefing-mini-prev"
-                    onPress={prevBriefingSegment}
-                    role="button"
-                    accessibilityLabel="上一条"
-                    tooltip={<SipTooltip label="上一条" placement="top" disabled={controlsTooltipDisabled} />}
-                    activeStyle={sipIconPressStyle(idx() <= 0)}
-                    style={{
-                      cursor: idx() > 0 ? "pointer" : "default",
-                      opacity: idx() > 0 ? 1 : 0.35,
-                      ...sipButtonTransition(),
-                    }}
-                    class={iconBtnClass}
-                  >
-                    <Ico icon={SkipBack} size={13} class="text-foreground" />
+                  <View class="flex-row items-center gap-2.5">
+                    <View
+                      testID="briefing-mini-prev"
+                      onPress={prevBriefingSegment}
+                      role="button"
+                      accessibilityLabel="上一条"
+                      tooltip={<SipTooltip label="上一条" placement="top" disabled={controlsTooltipDisabled} />}
+                      activeStyle={sipIconPressStyle(idx() <= 0)}
+                      style={{
+                        cursor: idx() > 0 ? "pointer" : "default",
+                        opacity: idx() > 0 ? 1 : 0.35,
+                        ...sipButtonTransition(),
+                      }}
+                      class="w-[28px] h-[28px] rounded-full items-center justify-center hover:bg-accent active:opacity-75"
+                    >
+                      <Ico icon={SkipBack} size={14} class="text-foreground" />
+                    </View>
+
+                    <View
+                      testID="briefing-mini-toggle"
+                      onPress={handleTogglePlay}
+                      role="button"
+                      accessibilityLabel={loading() ? "正在加载早报" : playing() ? "暂停早报" : "继续播报"}
+                      tooltip={
+                        <SipTooltip
+                          label={() => (loading() ? "正在准备…" : playing() ? "暂停" : "继续播报")}
+                          placement="top"
+                          disabled={controlsTooltipDisabled}
+                        />
+                      }
+                      activeStyle={sipIconPressStyle(false)}
+                      style={{
+                        width: 34,
+                        height: 34,
+                        backgroundColor: SIP_ACCENT.mark,
+                        cursor: "pointer",
+                        ...sipButtonTransition(),
+                      }}
+                      class="rounded-full items-center justify-center hover:opacity-90 active:opacity-75"
+                    >
+                      <If
+                        when={loading()}
+                        else={
+                          <Ico
+                            icon={playing() ? Pause : Play}
+                            size={14}
+                            class="text-white"
+                          />
+                        }
+                      >
+                        <SipSpinner size={14} color="#FFFFFF" />
+                      </If>
+                    </View>
+
+                    <View
+                      testID="briefing-mini-next"
+                      onPress={nextBriefingSegment}
+                      role="button"
+                      accessibilityLabel="下一条"
+                      tooltip={<SipTooltip label="下一条" placement="top" disabled={controlsTooltipDisabled} />}
+                      activeStyle={sipIconPressStyle(idx() + 1 >= total())}
+                      style={{
+                        cursor: idx() + 1 < total() ? "pointer" : "default",
+                        opacity: idx() + 1 < total() ? 1 : 0.35,
+                        ...sipButtonTransition(),
+                      }}
+                      class="w-[28px] h-[28px] rounded-full items-center justify-center hover:bg-accent active:opacity-75"
+                    >
+                      <Ico icon={SkipForward} size={14} class="text-foreground" />
+                    </View>
                   </View>
 
-                  <View
-                    testID="briefing-mini-next"
-                    onPress={nextBriefingSegment}
-                    role="button"
-                    accessibilityLabel="下一条"
-                    tooltip={<SipTooltip label="下一条" placement="top" disabled={controlsTooltipDisabled} />}
-                    activeStyle={sipIconPressStyle(idx() + 1 >= total())}
-                    style={{
-                      cursor: idx() + 1 < total() ? "pointer" : "default",
-                      opacity: idx() + 1 < total() ? 1 : 0.35,
-                      ...sipButtonTransition(),
-                    }}
-                    class={iconBtnClass}
-                  >
-                    <Ico icon={SkipForward} size={13} class="text-foreground" />
-                  </View>
-
-                  <View
-                    testID="briefing-mini-collapse"
-                    onPress={() => setExpandedAnimated(false)}
-                    role="button"
-                    accessibilityLabel="收起为悬浮球"
-                    tooltip={<SipTooltip label="收起为悬浮球" placement="top" disabled={controlsTooltipDisabled} />}
-                    activeStyle={sipIconPressStyle(false)}
-                    style={{ cursor: "pointer", ...sipButtonTransition() }}
-                    class={iconBtnClass}
-                  >
-                    <Ico icon={Minimize2} size={13} class="text-muted-foreground" />
-                  </View>
-
-                  <View
-                    testID="briefing-mini-close"
-                    onPress={stopBriefingAudio}
-                    role="button"
-                    accessibilityLabel="停止早报"
-                    tooltip={<SipTooltip label="停止早报" placement="top" disabled={controlsTooltipDisabled} />}
-                    activeStyle={sipIconPressStyle(false)}
-                    style={{ cursor: "pointer", ...sipButtonTransition() }}
-                    class={iconBtnClass}
-                  >
-                    <Ico icon={X} size={13} class="text-muted-foreground" />
+                  <View class="flex-1 flex-row items-center justify-end">
+                    <View
+                      onPress={jumpToCurrentTarget}
+                      role="button"
+                      accessibilityLabel="查看原文"
+                      tooltip={<SipTooltip label="查看原文" placement="top" disabled={controlsTooltipDisabled} />}
+                      activeStyle={sipIconPressStyle(false)}
+                      style={{ cursor: "pointer", ...sipButtonTransition() }}
+                      class={iconBtnClass}
+                    >
+                      <Ico icon={BookOpen} size={13.5} class="text-muted-foreground" />
+                    </View>
                   </View>
                 </View>
               }
             >
-              <View class="flex-row items-center gap-0.5" style={{ flexShrink: 0 }}>
-                <View
-                  testID="global-mini-back15"
-                  onPress={() => skipGlobalEpisode(-15)}
-                  role="button"
-                  accessibilityLabel={t("player.skipBack15")}
-                  tooltip={<SipTooltip label={() => t("player.skipBack15")} placement="top" disabled={controlsTooltipDisabled} />}
-                  activeStyle={sipIconPressStyle(false)}
-                  style={{ cursor: "pointer", ...sipButtonTransition() }}
-                  class={iconBtnClass}
-                >
-                  <Ico icon={RotateCcw} size={12.5} class="text-foreground" />
+              <View class="flex-row items-center">
+                <View class="flex-1 flex-row items-center">
+                  <View
+                    testID="global-mini-rate"
+                    onPress={cycleEpisodeRate}
+                    role="button"
+                    accessibilityLabel={t("player.playbackSpeed")}
+                    tooltip={
+                      <SipTooltip
+                        label={() => `${t("player.playbackSpeed")} · ${rateLabel()}`}
+                        placement="top"
+                        disabled={controlsTooltipDisabled}
+                      />
+                    }
+                    activeStyle={sipIconPressStyle(false)}
+                    style={{
+                      minWidth: 44,
+                      height: 24,
+                      paddingHorizontal: 8,
+                      cursor: "pointer",
+                      ...sipButtonTransition(),
+                    }}
+                    class="rounded-full border border-border bg-secondary/75 items-center justify-center hover:bg-accent active:opacity-75"
+                  >
+                    <Text class="text-[11px] font-mono font-semibold text-foreground tabular-nums">
+                      {rateLabel()}
+                    </Text>
+                  </View>
                 </View>
 
-                <View
-                  testID="global-mini-fwd30"
-                  onPress={() => skipGlobalEpisode(30)}
-                  role="button"
-                  accessibilityLabel={t("player.skipForward30")}
-                  tooltip={<SipTooltip label={() => t("player.skipForward30")} placement="top" disabled={controlsTooltipDisabled} />}
-                  activeStyle={sipIconPressStyle(false)}
-                  style={{ cursor: "pointer", ...sipButtonTransition() }}
-                  class={iconBtnClass}
-                >
-                  <Ico icon={RotateCw} size={12.5} class="text-foreground" />
+                <View class="flex-row items-center gap-2.5">
+                  <View
+                    testID="global-mini-back15"
+                    onPress={() => skipGlobalEpisode(-15)}
+                    role="button"
+                    accessibilityLabel={t("player.skipBack15")}
+                    tooltip={<SipTooltip label={() => t("player.skipBack15")} placement="top" disabled={controlsTooltipDisabled} />}
+                    activeStyle={sipIconPressStyle(false)}
+                    style={{ cursor: "pointer", ...sipButtonTransition() }}
+                    class="w-[28px] h-[28px] rounded-full items-center justify-center hover:bg-accent active:opacity-75"
+                  >
+                    <Ico icon={RotateCcw} size={14} class="text-foreground" />
+                  </View>
+
+                  <View
+                    testID="global-mini-toggle"
+                    onPress={handleTogglePlay}
+                    role="button"
+                    accessibilityLabel={loading() ? "正在缓冲音频" : playing() ? "暂停" : "继续播放"}
+                    tooltip={
+                      <SipTooltip
+                        label={() => (loading() ? "正在缓冲…" : playing() ? "暂停" : "继续播放")}
+                        placement="top"
+                        disabled={controlsTooltipDisabled}
+                      />
+                    }
+                    activeStyle={sipIconPressStyle(false)}
+                    style={{
+                      width: 34,
+                      height: 34,
+                      backgroundColor: SIP_ACCENT.mark,
+                      cursor: "pointer",
+                      ...sipButtonTransition(),
+                    }}
+                    class="rounded-full items-center justify-center hover:opacity-90 active:opacity-75"
+                  >
+                    <If
+                      when={loading()}
+                      else={
+                        <Ico
+                          icon={playing() ? Pause : Play}
+                          size={14}
+                          class="text-white"
+                        />
+                      }
+                    >
+                      <SipSpinner size={14} color="#FFFFFF" />
+                    </If>
+                  </View>
+
+                  <View
+                    testID="global-mini-fwd30"
+                    onPress={() => skipGlobalEpisode(30)}
+                    role="button"
+                    accessibilityLabel={t("player.skipForward30")}
+                    tooltip={<SipTooltip label={() => t("player.skipForward30")} placement="top" disabled={controlsTooltipDisabled} />}
+                    activeStyle={sipIconPressStyle(false)}
+                    style={{ cursor: "pointer", ...sipButtonTransition() }}
+                    class="w-[28px] h-[28px] rounded-full items-center justify-center hover:bg-accent active:opacity-75"
+                  >
+                    <Ico icon={RotateCw} size={14} class="text-foreground" />
+                  </View>
                 </View>
 
-                <View
-                  testID="global-mini-rate"
-                  onPress={cycleEpisodeRate}
-                  role="button"
-                  accessibilityLabel={t("player.playbackSpeed")}
-                  tooltip={<SipTooltip label={() => `${t("player.playbackSpeed")} · ${rateLabel()}`} placement="top" disabled={controlsTooltipDisabled} />}
-                  activeStyle={sipIconPressStyle(false)}
-                  style={{ width: 32, height: 26, cursor: "pointer", flexShrink: 0, ...sipButtonTransition() }}
-                  class="rounded-full items-center justify-center hover:bg-accent active:opacity-75"
-                >
-                  <Text class="text-[10.5px] font-mono font-medium text-muted-foreground">
-                    {rateLabel()}
-                  </Text>
-                </View>
-
-                <View
-                  testID="global-mini-jump"
-                  onPress={jumpToCurrentTarget}
-                  role="button"
-                  accessibilityLabel={t("player.backToDetail")}
-                  tooltip={<SipTooltip label={() => t("player.backToDetail")} placement="top" disabled={controlsTooltipDisabled} />}
-                  activeStyle={sipIconPressStyle(false)}
-                  style={{ cursor: "pointer", ...sipButtonTransition() }}
-                  class={iconBtnClass}
-                >
-                  <Ico icon={Maximize2} size={12.5} class="text-foreground" />
-                </View>
-
-                <View
-                  testID="global-mini-collapse"
-                  onPress={() => setExpandedAnimated(false)}
-                  role="button"
-                  accessibilityLabel="收起为悬浮球"
-                  tooltip={<SipTooltip label="收起为悬浮球" placement="top" disabled={controlsTooltipDisabled} />}
-                  activeStyle={sipIconPressStyle(false)}
-                  style={{ cursor: "pointer", ...sipButtonTransition() }}
-                  class={iconBtnClass}
-                >
-                  <Ico icon={Minimize2} size={13} class="text-muted-foreground" />
-                </View>
-
-                <View
-                  testID="global-mini-close"
-                  onPress={() => stopGlobalEpisode()}
-                  role="button"
-                  accessibilityLabel={t("player.stopEpisode")}
-                  tooltip={<SipTooltip label={() => t("player.stopEpisode")} placement="top" disabled={controlsTooltipDisabled} />}
-                  activeStyle={sipIconPressStyle(false)}
-                  style={{ cursor: "pointer", ...sipButtonTransition() }}
-                  class={iconBtnClass}
-                >
-                  <Ico icon={X} size={13} class="text-muted-foreground" />
+                <View class="flex-1 flex-row items-center justify-end">
+                  <View
+                    onPress={jumpToCurrentTarget}
+                    role="button"
+                    accessibilityLabel="查看字幕与精读"
+                    tooltip={<SipTooltip label="查看字幕与精读" placement="top" disabled={controlsTooltipDisabled} />}
+                    activeStyle={sipIconPressStyle(false)}
+                    style={{ cursor: "pointer", ...sipButtonTransition() }}
+                    class={iconBtnClass}
+                  >
+                    <Ico icon={Subtitles} size={14} class="text-muted-foreground" />
+                  </View>
                 </View>
               </View>
             </If>
           </View>
-        </View>
+        </If>
       </View>
     </If>
   );

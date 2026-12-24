@@ -22,13 +22,15 @@ test("播客时间戳原地起播、同集跳转不重开、主动关闭隐藏",
 
   await app.press("id:trigger-play-708");
   await app.waitFor("id:global-mini-player");
-  await app.waitFor("text:00:18 / 01:00");
+  await app.waitFor("text:00:18");
+  await app.waitFor("text:01:00");
   expect(app.audio().filter((a) => a.command === "open").length).toBe(1);
   expect(app.audio().filter((a) => a.command === "seek").at(-1)?.position).toBe(18);
 
   // 同集二次点击时间戳：直接 seek，不重新 open AudioPlayer
   await app.press("id:trigger-play-1024");
-  await app.waitFor("text:00:41 / 01:00");
+  await app.waitFor("text:00:41");
+  await app.waitFor("text:01:00");
   expect(app.audio().filter((a) => a.command === "open").length).toBe(1);
   expect(app.audio().filter((a) => a.command === "seek").at(-1)?.position).toBe(41);
 
@@ -36,6 +38,12 @@ test("播客时间戳原地起播、同集跳转不重开、主动关闭隐藏",
   await app.waitFor("text:1x");
   await app.press("id:global-mini-rate");
   await app.waitFor("text:1.25x");
+
+  // 收起为悬浮球再展开
+  await app.press("id:global-mini-collapse");
+  await app.waitFor("id:global-mini-orb");
+  await app.press("id:global-mini-orb");
+  await app.waitFor("id:global-mini-close");
 
   // 主动关闭销毁
   await app.press("id:global-mini-close");

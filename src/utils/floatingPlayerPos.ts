@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Pure TypeScript geometry helpers with zero external runtime dependencies
- * [OUTPUT]: exports FloatingPlayerSide, FloatingPlayerPos, FloatingPlayerBox, FloatingPlayerClampOpts, DEFAULT_FLOATING_PLAYER_POS, FLOATING_PLAYER_MARGIN, FLOATING_PLAYER_ORB_SIZE, FLOATING_PLAYER_PILL_PAD, FLOATING_PLAYER_BORDER, FLOATING_PLAYER_COLLAPSED_SIZE, FLOATING_PLAYER_EXPANDED_W, FLOATING_PLAYER_EXPANDED_H, parseFloatingPlayerPos, clampDragFrame, commitDragToFloatingPos, clampFloatingPlayerPos
+ * [OUTPUT]: exports FLOATING_CARD_EXPANDED_W, FLOATING_CARD_EXPANDED_H, FloatingPlayerSide, FloatingPlayerPos, FloatingPlayerBox, FloatingPlayerClampOpts, DEFAULT_FLOATING_PLAYER_POS, FLOATING_PLAYER_MARGIN, FLOATING_PLAYER_ORB_SIZE, FLOATING_PLAYER_PILL_PAD, FLOATING_PLAYER_BORDER, FLOATING_PLAYER_COLLAPSED_SIZE, FLOATING_PLAYER_EXPANDED_W, FLOATING_PLAYER_EXPANDED_H, parseFloatingPlayerPos, clampDragFrame, commitDragToFloatingPos, clampFloatingPlayerPos
  * [POS]: Shared positioning and clamping math for SubCast-style draggable single-orb floating mini players (used by BriefingMiniPlayer and regression tests)
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -31,6 +31,8 @@ export const FLOATING_PLAYER_COLLAPSED_SIZE =
   FLOATING_PLAYER_ORB_SIZE + FLOATING_PLAYER_PILL_PAD * 2 + FLOATING_PLAYER_BORDER * 2;
 export const FLOATING_PLAYER_EXPANDED_W = 458;
 export const FLOATING_PLAYER_EXPANDED_H = FLOATING_PLAYER_COLLAPSED_SIZE;
+export const FLOATING_CARD_EXPANDED_W = 376;
+export const FLOATING_CARD_EXPANDED_H = 128;
 
 export const DEFAULT_FLOATING_PLAYER_POS: FloatingPlayerPos = {
   side: "right",
