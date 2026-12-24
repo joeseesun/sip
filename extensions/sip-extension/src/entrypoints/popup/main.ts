@@ -1,11 +1,11 @@
 /**
  * [INPUT]: 扩展连接状态、当前标签、本地偏好与多倍率图标。
- * [OUTPUT]: 展示页面工具、实际连接状态、配对和剪藏重试。
+ * [OUTPUT]: 展示悬浮球开关、站点恢复、连接状态和页面工具。
  * [POS]: 用打开弹窗时的标签编号发起剪藏和伴读。剪藏回执由来源页显示。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { ClipResult } from "../../lib/clipReceipt";
-import { matchesDomain, toggleDomainInList } from "../../lib/domainRules";
+import { matchesDomain, normalizeHost, toggleDomainInList } from "../../lib/domainRules";
 import { detectPdfOrArxivUrl } from "../../lib/readability";
 import { getBrowserRuntime, sendBgMessage } from "../../lib/storage";
 import {
@@ -56,6 +56,7 @@ let tabState: TabState = {
   isAutoDomain: false,
   isDisabledDomain: false,
 };
+let pillSaveError = false;
 let pairingOpen = false;
 let feedbackMsg = "";
 let feedbackErr = false;
@@ -113,6 +114,14 @@ function render(): void {
   ];
   const isAuto = matchesDomain(tabState.host, settings.autoBilingualDomains);
   const isDisabled = matchesDomain(tabState.host, settings.disabledDomains);
+  const hiddenRules = settings.hiddenPillDomains.filter((rule) => matchesDomain(tabState.host, [rule]));
+  const canRestore = settings.showFloatingPill && hiddenRules.length > 0 && !isDisabled && !tabState.videoPlatform;
+  const inherited = hiddenRules.some((rule) => normalizeHost(rule) !== normalizeHost(tabState.host));
+  const pillHint = !settings.showFloatingPill ? "在网页右侧显示 Sip 快捷菜单"
+    : isDisabled ? "此站已暂停 Sip"
+    : tabState.videoPlatform ? "播放页自动隐藏，避免遮挡视频"
+    : canRestore ? "此站已隐藏悬浮球"
+    : "点击网页右侧的 S 可选择隐藏范围";
   const pdfInfo = tabState.pdfInfo;
   const videoLabel =
     tabState.videoPlatform === "bilibili"
@@ -173,6 +182,18 @@ function render(): void {
             </button>`
           : ""
       }
+
+      <div class="card">
+        <div class="row">
+          <label class="row-label" for="tog-pill">
+            <span class="row-title">显示网页悬浮球</span>
+            <span class="row-desc" id="pill-description">${pillHint}</span>
+          </label>
+          ${canRestore ? `<button type="button" class="mini-pill" id="restore-pill">${inherited ? "恢复整站" : "在此站恢复"}</button>` : ""}
+          <input id="tog-pill" aria-label="显示网页悬浮球" aria-describedby="pill-description" type="checkbox" class="toggle" ${settings.showFloatingPill ? "checked" : ""} />
+        </div>
+        ${pillSaveError ? '<span class="msg err" role="alert">悬浮球设置未保存，请重试</span>' : ""}
+      </div>
 
       <button id="btn-companion" class="btn-companion">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg>
@@ -279,14 +300,6 @@ function render(): void {
 
         <div class="row">
           <div class="row-label">
-            <span class="row-title">页面边缘悬浮球</span>
-            <span class="row-desc">可上下拖动，快捷切换双语/仅译/伴读</span>
-          </div>
-          <input id="tog-pill" type="checkbox" class="toggle" ${settings.floatingPillEnabled ? "checked" : ""} />
-        </div>
-
-        <div class="row">
-          <div class="row-label">
             <span class="row-title">输入框三连空格翻译</span>
             <span class="row-desc">中英自动互译，支持 ⌘Z 撤销</span>
           </div>
@@ -344,7 +357,7 @@ function render(): void {
     </div>
   `;
 
-  const feedback = app.querySelector(".msg");
+  const feedback = app.querySelector(".msg[role=status]");
   if (feedback) feedback.textContent = feedbackMsg;
 
   document.getElementById("btn-autopair")?.addEventListener("click", async () => {
@@ -520,12 +533,23 @@ function render(): void {
     render();
   });
 
-  document.getElementById("tog-pill")?.addEventListener("change", async (ev) => {
-    const checked = (ev.target as HTMLInputElement).checked;
-    settings = { ...settings, floatingPillEnabled: checked };
-    await sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { floatingPillEnabled: checked } });
+  const togglePill = document.querySelector<HTMLInputElement>("#tog-pill")!;
+  const restorePill = document.querySelector<HTMLButtonElement>("#restore-pill");
+  async function savePill(patch: Partial<Pick<ExtSettings, "showFloatingPill" | "hiddenPillDomains">>) {
+    togglePill.disabled = true;
+    if (restorePill) restorePill.disabled = true;
+    const result = await sendBgMessage<{ ok: boolean; settings: ExtSettings }>({
+      type: "SIP_SAVE_SETTINGS", patch,
+    }).catch(() => null);
+    pillSaveError = !result?.ok;
+    if (result?.ok) settings = result.settings;
     render();
-  });
+    document.getElementById("tog-pill")?.focus({ preventScroll: true });
+  }
+  togglePill.addEventListener("change", () => void savePill({ showFloatingPill: togglePill.checked }));
+  restorePill?.addEventListener("click", () => void savePill({
+    hiddenPillDomains: settings.hiddenPillDomains.filter((rule) => !hiddenRules.includes(rule)),
+  }));
 
   document.getElementById("tog-input-tr")?.addEventListener("change", async (ev) => {
     const checked = (ev.target as HTMLInputElement).checked;
