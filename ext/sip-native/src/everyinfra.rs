@@ -1637,176 +1637,182 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn account_check_parses_funded_zero_and_401() {
+    #[test]
+    fn account_check_parses_funded_zero_and_401() {
         clear_cache_for_test();
-        let (base, _) = spawn_mock_server(|_m, path, _body| {
-            if path == "/api/v1/account" {
+        let (state, _dir) = make_state("ei_mock_key_123456");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (base, _) = spawn_mock_server(|_m, path, _body| {
+                if path == "/api/v1/account" {
+                    (
+                        200,
+                        json!({
+                            "balance": { "total_usd": 12.5 },
+                            "rate_limit": { "requests_per_minute": 180 },
+                            "key": { "prefix": "ei_mock…1234" },
+                            "usage_24h": { "spent_usd": 0.25 }
+                        })
+                        .to_string(),
+                    )
+                } else {
+                    (404, "{}".into())
+                }
+            })
+            .await;
+            let res = test_connection_with_base(&state, &base).await.unwrap();
+            assert_eq!(res["ok"], true);
+            assert_eq!(res["balanceUsd"], 12.5);
+            assert_eq!(res["rateLimitRpm"], 180);
+            assert!(res["message"].as_str().unwrap().contains("$12.50"));
+
+            let (base_zero, _) = spawn_mock_server(|_m, _p, _b| {
                 (
                     200,
                     json!({
-                        "balance": { "total_usd": 12.5 },
-                        "rate_limit": { "requests_per_minute": 180 },
-                        "key": { "prefix": "ei_mock…1234" },
-                        "usage_24h": { "spent_usd": 0.25 }
+                        "balance": { "total_usd": 0.0 },
+                        "rate_limit": { "requests_per_minute": 60 },
+                        "key": { "prefix": "ei_zero…1234" },
+                        "usage_24h": { "spent_usd": 0.0 }
                     })
                     .to_string(),
                 )
-            } else {
-                (404, "{}".into())
-            }
-        })
-        .await;
-        let (state, _dir) = make_state("ei_mock_key_123456");
-        let res = test_connection_with_base(&state, &base).await.unwrap();
-        assert_eq!(res["ok"], true);
-        assert_eq!(res["balanceUsd"], 12.5);
-        assert_eq!(res["rateLimitRpm"], 180);
-        assert!(res["message"].as_str().unwrap().contains("$12.50"));
+            })
+            .await;
+            let res_zero = test_connection_with_base(&state, &base_zero).await.unwrap();
+            assert!(res_zero["message"].as_str().unwrap().contains("余额 $0.00"));
 
-        let (base_zero, _) = spawn_mock_server(|_m, _p, _b| {
-            (
-                200,
-                json!({
-                    "balance": { "total_usd": 0.0 },
-                    "rate_limit": { "requests_per_minute": 60 },
-                    "key": { "prefix": "ei_zero…1234" },
-                    "usage_24h": { "spent_usd": 0.0 }
-                })
-                .to_string(),
-            )
-        })
-        .await;
-        let res_zero = test_connection_with_base(&state, &base_zero).await.unwrap();
-        assert!(res_zero["message"].as_str().unwrap().contains("余额 $0.00"));
-
-        let (base_401, _) = spawn_mock_server(|_m, _p, _b| {
-            (
-                401,
-                json!({ "error": { "code": "invalid_api_key", "message": "Invalid API key" } }).to_string(),
-            )
-        })
-        .await;
-        let err = test_connection_with_base(&state, &base_401).await.unwrap_err().to_string();
-        assert!(err.contains("API Key 无效或无权限"));
+            let (base_401, _) = spawn_mock_server(|_m, _p, _b| {
+                (
+                    401,
+                    json!({ "error": { "code": "invalid_api_key", "message": "Invalid API key" } }).to_string(),
+                )
+            })
+            .await;
+            let err = test_connection_with_base(&state, &base_401).await.unwrap_err().to_string();
+            assert!(err.contains("API Key 无效或无权限"));
+        });
     }
 
-    #[tokio::test]
-    async fn social_and_search_cache_hits_and_402_error() {
+    #[test]
+    fn social_and_search_cache_hits_and_402_error() {
         clear_cache_for_test();
-        let (base, count) = spawn_mock_server(|_m, path, body| {
-            let v: Value = serde_json::from_str(&body).unwrap_or_default();
-            if path == "/api/v1/social" {
-                let plat = v["platform"].as_str().unwrap_or("");
-                let act = v["action"].as_str().unwrap_or("");
-                match (plat, act) {
-                    ("twitter", "user_posts") => (
-                        200,
-                        json!({
-                            "results": [{
-                                "id": "t1",
-                                "url": "https://x.com/openai/status/123456",
-                                "text": "Hello from EveryInfra X",
-                                "author_name": "OpenAI",
-                                "author_username": "openai",
-                                "like_count": 42,
-                                "retweet_count": 7,
-                                "reply_count": 3,
-                                "posted_at": "2026-12-01T10:00:00Z"
-                            }]
-                        })
-                        .to_string(),
-                    ),
-                    ("telegram", "channel_posts") => (
-                        200,
-                        json!({
-                            "results": [{
-                                "id": "tg1",
-                                "url": "https://t.me/openai/1",
-                                "channel_username": "openai",
-                                "channel_title": "OpenAI Channel",
-                                "text": "Telegram channel post",
-                                "view_count": 1500,
-                                "posted_at": "2026-12-02T12:00:00Z"
-                            }]
-                        })
-                        .to_string(),
-                    ),
-                    ("wechat_oa", "account_search") => (
-                        200,
-                        json!({
-                            "results": [{
-                                "name": "向阳乔木",
-                                "biz": "MzI=",
-                                "ghid": "gh_test",
-                                "alias": "qiaomu",
-                                "description": "AI 产品实测"
-                            }]
-                        })
-                        .to_string(),
-                    ),
-                    ("reddit", "subreddit_posts") => (
-                        402,
-                        json!({ "error": { "code": "insufficient_balance", "message": "Balance exhausted" } })
-                            .to_string(),
-                    ),
-                    _ => (200, json!({ "results": [] }).to_string()),
-                }
-            } else if path == "/api/v1/search" {
-                (
-                    200,
-                    json!({
-                        "results": [{
-                            "title": "Sip Reader Docs",
-                            "url": "https://example.com/sip",
-                            "snippet": "All-in-one native reader",
-                            "published": "2026-12-10"
-                        }]
-                    })
-                    .to_string(),
-                )
-            } else {
-                (404, "{}".into())
-            }
-        })
-        .await;
-
         let (state, _dir) = make_state("ei_mock_key_cache_test");
-        let v1 = call_social_with_base(&state, &base, "twitter", "user_posts", json!({ "username": "openai" }))
-            .await
-            .unwrap();
-        let v2 = call_social_with_base(&state, &base, "twitter", "user_posts", json!({ "username": "openai" }))
-            .await
-            .unwrap();
-        assert_eq!(count.load(Ordering::SeqCst), 1, "second identical call must hit cache");
-        assert_eq!(v1, v2);
-        let (name, _, _, arts) = build_timeline(&state, "x", "f1", "@openai", "@openai", None, &v1);
-        assert_eq!(name, "OpenAI");
-        assert_eq!(arts.len(), 1);
-        assert_eq!(arts[0].id, format!("ei:x:{}", sha256_short("x:t1")));
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (base, count) = spawn_mock_server(|_m, path, body| {
+                let v: Value = serde_json::from_str(&body).unwrap_or_default();
+                if path == "/api/v1/social" {
+                    let plat = v["platform"].as_str().unwrap_or("");
+                    let act = v["action"].as_str().unwrap_or("");
+                    match (plat, act) {
+                        ("twitter", "user_posts") => (
+                            200,
+                            json!({
+                                "results": [{
+                                    "id": "t1",
+                                    "url": "https://x.com/openai/status/123456",
+                                    "text": "Hello from EveryInfra X",
+                                    "author_name": "OpenAI",
+                                    "author_username": "openai",
+                                    "like_count": 42,
+                                    "retweet_count": 7,
+                                    "reply_count": 3,
+                                    "posted_at": "2026-12-01T10:00:00Z"
+                                }]
+                            })
+                            .to_string(),
+                        ),
+                        ("telegram", "channel_posts") => (
+                            200,
+                            json!({
+                                "results": [{
+                                    "id": "tg1",
+                                    "url": "https://t.me/openai/1",
+                                    "channel_username": "openai",
+                                    "channel_title": "OpenAI Channel",
+                                    "text": "Telegram channel post",
+                                    "view_count": 1500,
+                                    "posted_at": "2026-12-02T12:00:00Z"
+                                }]
+                            })
+                            .to_string(),
+                        ),
+                        ("wechat_oa", "account_search") => (
+                            200,
+                            json!({
+                                "results": [{
+                                    "name": "向阳乔木",
+                                    "biz": "MzI=",
+                                    "ghid": "gh_test",
+                                    "alias": "qiaomu",
+                                    "description": "AI 产品实测"
+                                }]
+                            })
+                            .to_string(),
+                        ),
+                        ("reddit", "subreddit_posts") => (
+                            402,
+                            json!({ "error": { "code": "insufficient_balance", "message": "Balance exhausted" } })
+                                .to_string(),
+                        ),
+                        _ => (200, json!({ "results": [] }).to_string()),
+                    }
+                } else if path == "/api/v1/search" {
+                    (
+                        200,
+                        json!({
+                            "results": [{
+                                "title": "Sip Reader Docs",
+                                "url": "https://example.com/sip",
+                                "snippet": "All-in-one native reader",
+                                "published": "2026-12-10"
+                            }]
+                        })
+                        .to_string(),
+                    )
+                } else {
+                    (404, "{}".into())
+                }
+            })
+            .await;
 
-        let tg = call_social_with_base(&state, &base, "telegram", "channel_posts", json!({ "username": "openai" }))
-            .await
-            .unwrap();
-        let (tg_name, _, _, tg_arts) = build_timeline(&state, "telegram", "f2", "@openai", "@openai", None, &tg);
-        assert_eq!(tg_name, "OpenAI Channel");
-        assert_eq!(tg_arts.len(), 1);
+            let v1 = call_social_with_base(&state, &base, "twitter", "user_posts", json!({ "username": "openai" }))
+                .await
+                .unwrap();
+            let v2 = call_social_with_base(&state, &base, "twitter", "user_posts", json!({ "username": "openai" }))
+                .await
+                .unwrap();
+            assert_eq!(count.load(Ordering::SeqCst), 1, "second identical call must hit cache");
+            assert_eq!(v1, v2);
+            let (name, _, _, arts) = build_timeline(&state, "x", "f1", "@openai", "@openai", None, &v1);
+            assert_eq!(name, "OpenAI");
+            assert_eq!(arts.len(), 1);
+            assert_eq!(arts[0].id, format!("ei:x:{}", sha256_short("x:t1")));
 
-        let err_402 = call_social_with_base(&state, &base, "reddit", "subreddit_posts", json!({ "subreddit": "rust" }))
-            .await
-            .unwrap_err()
-            .to_string();
-        assert!(err_402.contains("余额不足"));
+            let tg = call_social_with_base(&state, &base, "telegram", "channel_posts", json!({ "username": "openai" }))
+                .await
+                .unwrap();
+            let (tg_name, _, _, tg_arts) = build_timeline(&state, "telegram", "f2", "@openai", "@openai", None, &tg);
+            assert_eq!(tg_name, "OpenAI Channel");
+            assert_eq!(tg_arts.len(), 1);
 
-        let s1 = call_search_with_base(&state, &base, "web", json!({ "q": "sip", "num": 5 }))
-            .await
-            .unwrap();
-        let s2 = call_search_with_base(&state, &base, "web", json!({ "q": "sip", "num": 5 }))
-            .await
-            .unwrap();
-        assert_eq!(extract_rows(&s1).len(), 1);
-        assert_eq!(s1, s2);
-        // 1 twitter + 1 telegram + 1 reddit(402 not cached) + 1 web search = 4 requests total
-        assert_eq!(count.load(Ordering::SeqCst), 4);
+            let err_402 = call_social_with_base(&state, &base, "reddit", "subreddit_posts", json!({ "subreddit": "rust" }))
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err_402.contains("余额不足"));
+
+            let s1 = call_search_with_base(&state, &base, "web", json!({ "q": "sip", "num": 5 }))
+                .await
+                .unwrap();
+            let s2 = call_search_with_base(&state, &base, "web", json!({ "q": "sip", "num": 5 }))
+                .await
+                .unwrap();
+            assert_eq!(extract_rows(&s1).len(), 1);
+            assert_eq!(s1, s2);
+            // 1 twitter + 1 telegram + 1 reddit(402 not cached) + 1 web search = 4 requests total
+            assert_eq!(count.load(Ordering::SeqCst), 4);
+        });
     }
 }

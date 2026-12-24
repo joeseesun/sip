@@ -16,7 +16,7 @@ test("SipUiCard recall 支持单选核对与苏格拉底渐进提示", async () 
 
   await app.waitFor("text:记忆巩固测验");
   await app.press("id:sip-ui-recall-hint");
-  await app.waitFor("text:提取困难");
+  await app.waitFor("text:提示 1：想一想哪一种会触发提取困难");
   await app.press("id:sip-ui-recall-opt-1");
   await app.waitFor("text:主动提取与间隔效应叠加最显著。");
 });
@@ -31,7 +31,7 @@ test("SipUiCard sequence 支持时间戳跳播与清单勾选", async () => {
 
   await app.waitFor("id:sip-ui-seq-check-0");
   await app.press("id:sip-ui-seq-check-0");
-  await app.press("id:sip-ui-anchor-timestamp-02:30");
+  await app.press("id:sip-ui-seq-badge-0");
   await app.waitFor("text:150");
 });
 

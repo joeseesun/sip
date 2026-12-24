@@ -535,6 +535,7 @@ function SequenceBody(props: {
                 </View>
               </If>
               <View
+                testID={`sip-ui-seq-badge-${idx()}`}
                 role={canSeek() ? "button" : undefined}
                 style={{
                   cursor: canSeek() ? "pointer" : "default",
