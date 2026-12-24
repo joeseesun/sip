@@ -30,7 +30,7 @@ companionDrawer.ts: 封闭影子树隔离听写和草稿。会话跨抽屉开关
 clipReceipt.ts: 合并来源页的剪藏请求。回执按保存编号打开，失败在原页重试。
 knowledgeSpotlight.ts: 在网页内检索 Sip 知识库并展示按类型筛选的结果。
 sipMark.ts: 按显示尺寸生成同一折带 S。工具栏导出与网页入口共用。
-floatingPill.ts: 显示阅读入口和快捷菜单。按本页、此站或所有网站请求隐藏。卸载时移除监听。剪藏交给来源页回执。
+floatingPill.ts: 显示阅读入口和快捷菜单。展开隐藏选项后，按本页、此站或所有网站请求隐藏。卸载时移除监听。剪藏交给来源页回执。
 readability.ts: 估算阅读量，识别 PDF 与 arXiv 入口。
 pdfBanner.ts: 在网页显示 PDF 导入入口，交给后台打开。
 youtubeSubtitles.ts: 把 YouTube、B 站和 Netflix 的播放器事件接入双语字幕、时间轴与学习操作。

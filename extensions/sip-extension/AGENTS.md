@@ -24,13 +24,13 @@ tests/companion.node.ts: 驱动侧栏和伴读按钮。核对抽屉的封闭影�
 tests/highlightPractice.node.ts: 校验来源标签、练习回执编号、旧版响应与多标签先后点击。
 tests/clipReceipt.node.ts: 验证并发剪藏、原页重试和按已有编号打开。
 tests/companionShortcut.node.ts: 验证侧栏在命令回调内接收标签。覆盖 Safari 抽屉和失效标签。
-tests/icons_e2e.py: 从 Chromium 的扩展详情和弹窗检查图源。验证默认隐藏、三种隐藏范围、站点恢复和写入失败重试。覆盖五档缩放、图标拖动、焦点和小窗边界。
+tests/icons_e2e.py: 从 Chromium 的扩展详情和弹窗检查图源。验证首屏操作、偏好折叠、默认隐藏、三种隐藏范围、站点恢复和写入失败重试。覆盖五档缩放、图标拖动、焦点和小窗边界。
 tests/command_shortcuts_macos.py: 只向临时 Chromium 发送原生按键。核对伴读侧栏、原页回退与剪藏回执。
 tests/selection_keyboard_e2e.py: 用窄窗核验选文键盘焦点、批注草稿与滚动。
 tests/selection_practice_e2e.py: 在隔离 Chromium 核对原句与译文划线、重开与改译、草稿、旧版和返回原卡再练。
 tests/selection_recovery_e2e.py: 提供指定练习与翻译夹具。验证翻译断网和重连、补译、过期写入和窄窗草稿。
 tests/selectionEngine.node.ts: 验证对比来源、选用译文、异步偏好写入与恢复。
-tests/selection_engine_e2e.py: 验证换译不重查、不改默认，并覆盖设置恢复和写入失败。
+tests/selection_engine_e2e.py: 展开翻译设置。验证换译不重查、不改默认，并覆盖设置恢复和写入失败。
 tests/desktop_e2e.py: MV3 轻按 Shift 后对比、采用和手改译文。保存、改译和剪藏后练习同一句。Rust 复核同一划线、练习提示和阅读位置。
 tests/reading_e2e.py: 隔离 Chromium 运行真实 MV3。样文显式开启悬浮球。复核划线批注和译文摘录。
 

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: sipMark 图标、页面翻译状态、标注和内容脚本回调。
- * [OUTPUT]: FloatingPill 显示贴边图标、翻译状态和摘录数。支持拖动、键盘与按范围隐藏。
+ * [OUTPUT]: FloatingPill 显示贴边图标、翻译状态和摘录数。支持拖动与键盘。展开菜单后选择隐藏范围。
  * [POS]: 剪藏交给本页共享回执，避免菜单再计时或重复提示。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -158,6 +158,11 @@ export class FloatingPill {
         }
         .item:hover { background: rgba(233, 111, 26, 0.09); }
         .item:active { opacity: 0.78; }
+        summary.item { font-size: 11.5px; justify-content: space-between; }
+        summary::-webkit-details-marker { display: none; }
+        summary::after { content: "›"; font-size: 15px; }
+        details[open] summary::after { transform: rotate(90deg); }
+        details[open] { padding-bottom: 4px; }
         .hide-options { display: flex; justify-content: space-between; gap: 2px; }
         .hide-options .item { padding: 6px; font-size: 11.5px; }
         .hide-note { opacity: 0.75; font-size: 11px; padding: 0 6px; }
@@ -262,13 +267,15 @@ export class FloatingPill {
                 <span>剪藏到 Sip</span>
               </button>
               <div class="divider"></div>
-              <div class="hl-sec-title">隐藏悬浮球</div>
-              <div class="hide-options">
-                <button type="button" class="item" data-hide="page" aria-label="仅本页隐藏，刷新后恢复" title="刷新后恢复">仅本页</button>
-                <button type="button" class="item" data-hide="site" aria-label="在此站隐藏悬浮球">此网站</button>
-                <button type="button" class="item" data-hide="all" aria-label="在所有网站隐藏悬浮球">所有网站</button>
-              </div>
-              <div class="hide-note" role="status">可在工具栏的 Sip 插件中恢复</div>
+              <details>
+                <summary class="item">隐藏悬浮球</summary>
+                <div class="hide-options">
+                  <button type="button" class="item" data-hide="page" aria-label="仅本页隐藏，刷新后恢复" title="刷新后恢复">仅本页</button>
+                  <button type="button" class="item" data-hide="site" aria-label="在此站隐藏悬浮球">此网站</button>
+                  <button type="button" class="item" data-hide="all" aria-label="在所有网站隐藏悬浮球">所有网站</button>
+                </div>
+                <div class="hide-note" role="status">在 Sip 插件的「网页工具」中恢复</div>
+              </details>
             </div>`
           : ""
       }
@@ -394,6 +401,10 @@ export class FloatingPill {
       void this.callbacks.onClipPage();
     });
 
+    const hideMenu = wrap.querySelector("details");
+    hideMenu?.addEventListener("toggle", () => {
+      if (hideMenu.open) hideMenu.scrollIntoView({ block: "nearest" });
+    });
     for (const scope of ["page", "site", "all"] as const) {
       wrap.querySelector(`[data-hide="${scope}"]`)?.addEventListener("click", async (ev) => {
         if (!ev.isTrusted) return;
