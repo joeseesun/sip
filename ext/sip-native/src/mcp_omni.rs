@@ -1,6 +1,6 @@
 /**
  * [INPUT]: depends on state::SipState, ambient_brain, bilibili, discovery, hn, hn_discussion, media, mcp_handlers, readability, social, social_discover, ted, wechat_mp, youtube, subcast_core::{ai, ctx::NoopSink, db, llm, ops, settings}
- * [OUTPUT]: 调研保留本机条目编号。catalog 检索完整发现目录。exports smart_excerpt, query_platform_fanout, handle_fetch_content, handle_research, handle_translate, handle_generate_cards, handle_run_pipeline
+ * [OUTPUT]: 调研保留本机条目编号。catalog 检索完整发现目录。播客排除视频频道。exports smart_excerpt, query_platform_fanout, handle_fetch_content, handle_research, handle_translate, handle_generate_cards, handle_run_pipeline
  * [POS]: CLI-converged omnichannel acquisition, parallel fan-out, two-phase intelligence research, translation, card generation, and multi-stage pipeline engine shared by HTTP and stdio MCP
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -871,7 +871,8 @@ async fn query_one_platform_normalized(
                         notice = Some("Live podcast search unavailable".into());
                     }
                     if let Some(arr) = v["results"].as_array() {
-                        for it in arr.iter().take(limit) {
+                        // 混合检索会返回视频频道。先排除，再按播客条数截取。
+                        for it in arr.iter().filter(|it| it["isVideo"] != true).take(limit) {
                             hits.push(ResearchHit {
                                 id: None,
                                 platform: "podcast".into(),

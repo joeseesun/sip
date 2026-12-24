@@ -1,4 +1,4 @@
-//! [INPUT]: 用只读能力 sip_research 查询本机、发现目录和公开平台。links 提供原文与预览入口。
+//! [INPUT]: 用只读能力 sip_research 查询本机、发现目录和公开平台。ambient_brain 提供分词。links 提供原文与预览入口。
 //! [OUTPUT]: 按来源轮流选取完整条目。模型未给出正文时，保留本轮可打开的资料和受限来源。
 //! [POS]: 只为学习助理设置默认范围。显式来源优先。目录描述不作为文章正文。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -217,6 +217,20 @@ impl Evidence {
                 buckets.push((platform, vec![hit]));
             }
         }
+        // 同一来源优先展示标题和作者命中的资料。分数相同时保留原排序。
+        let terms = crate::ambient_brain::extract_terms(field(output, "topic"));
+        for (_, hits) in &mut buckets {
+            hits.sort_by_cached_key(|hit| {
+                let text =
+                    format!("{} {}", field(hit, "title"), field(hit, "author")).to_lowercase();
+                std::cmp::Reverse(
+                    terms
+                        .iter()
+                        .filter(|term| text.contains(term.as_str()))
+                        .count(),
+                )
+            });
+        }
         let mut seen = HashSet::new();
         let mut remaining = 3200usize.saturating_sub(context.chars().count());
         for rank in 0..buckets.iter().map(|(_, v)| v.len()).max().unwrap_or(0) {
@@ -313,6 +327,22 @@ mod tests {
         assert!(context.contains("sip://preview/rss?"));
         assert!(evidence.fallback().contains("发现目录"));
         Ok(())
+    }
+
+    #[test]
+    fn author_and_title_matches_come_first_within_each_source() {
+        let mut evidence = Evidence::default();
+        let result = json!({"topic":"有知有行孟岩","hits":[
+            {"platform":"podcast","title":"其他节目","author":"其他人"},
+            {"platform":"podcast","title":"无人知晓","author":"孟岩"},
+            {"platform":"local:qiaomu","title":"招聘","author":"孟岩","kind":"article","id":"a"},
+            {"platform":"local:qiaomu","title":"有知有行 Constitution","author":"孟岩","kind":"article","id":"b"}
+        ]});
+        evidence.record(&result, "简体中文");
+        let answer = evidence.fallback();
+        let mut lines = answer.lines();
+        assert!(lines.next().unwrap().contains("无人知晓"));
+        assert!(lines.next().unwrap().contains("sip://open/article/b"));
     }
 
     #[test]
