@@ -1,15 +1,14 @@
 /**
- * [INPUT]: sharedQuery and optional searchTick from DiscoverBooksPanel, sipApi, bookStore (bookServer, bookSources, bookSourceSummary, openSourceManager, sourceManagerOpen, reloadBooks, reloadBookSources, openBookReader), Popup, ShelfJacket, SipButton
- * [OUTPUT]: exports DiscoverNetSourcesTab — calm editorial single-column discovery & federated deduplicated search matching Hacker Books/Gutenberg aesthetics, with real proxied covers and source/category Popup pickers
- * [POS]: 4th source tab inside DiscoverBooksPanel
+ * [INPUT]: sipApi, bookStore (bookServer, bookSourceSummary, openBookReader, openSourceManager, reloadBooks, reloadBookSources, sourceManagerOpen), Popup, ShelfJacket, SipButton, SipSpinner, Icons
+ * [OUTPUT]: exports NetBookCover, NetSearchResultsPanel (reusable federated deduplicated search results + no-piracy empty-source onboarding), and DiscoverNetSourcesTab (calm editorial browse/rankings view with source/category Popup pickers)
+ * [POS]: Network book source search results and browse panel consumed by DiscoverBooksPanel
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { Clipboard, computed, effect, Image, signal, Text, View } from "nsh";
+import { computed, effect, Image, signal, Text, View } from "nsh";
 import { sipApi } from "../api/client";
 import { notify } from "../store/appStore";
 import {
   bookServer,
-  bookSources,
   bookSourceSummary,
   openBookReader,
   openSourceManager,
@@ -29,7 +28,6 @@ import {
   ChevronDown,
   Ico,
   Layers,
-  Link2,
   RefreshCw,
 } from "./Icons";
 import { Popup, popupAnchor } from "./Popup";
@@ -61,7 +59,7 @@ function resolveNetCoverSrc(coverUrl?: string, sourceUrl?: string): string {
   return `${srv.baseUrl}/img-proxy?url=${encodeURIComponent(raw)}&ref=${encodeURIComponent(sourceUrl || "")}&token=${encodeURIComponent(srv.token)}`;
 }
 
-function NetBookCover(p: {
+export function NetBookCover(p: {
   id: string;
   coverUrl?: string;
   sourceUrl?: string;
@@ -102,15 +100,242 @@ function NetBookCover(p: {
   );
 }
 
-export function DiscoverNetSourcesTab(p: {
+export function NetSearchResultsPanel(p: {
   query: () => string;
-  searchTick?: () => number;
+  phase: () => "idle" | "pending" | "done" | "failed";
+  searchedCount: () => number;
+  error: () => string;
+  groups: () => LegadoSearchGroup[];
+  addingKey: () => string | null;
+  addedMap: () => Record<string, string>;
+  onAdd: (key: string, cand: LegadoSearchCandidate) => void;
+  onRetry: () => void;
 }) {
-  const searching = signal(false);
-  const searched = signal(false);
-  const searchedCount = signal(0);
-  const groups = signal<LegadoSearchGroup[]>([]);
   const expandedKey = signal<string | null>(null);
+
+  return (
+    <View class="gap-2">
+      <If when={bookSourceSummary().total === 0}>
+        <View
+          testID="net-search-no-sources"
+          class="rounded-2xl border border-border bg-secondary/40 px-6 py-8 gap-3"
+        >
+          <View class="flex-row items-start gap-3">
+            <View
+              class="w-9 h-9 rounded-xl bg-card border border-border items-center justify-center"
+              style={{ flexShrink: 0 }}
+            >
+              <Ico icon={Layers} size={16} class="text-sip-accent" />
+            </View>
+            <View class="flex-1 min-w-0 gap-1">
+              <Text class="text-[13.5px] font-semibold text-foreground">
+                添加你的网络书源，搜更多书
+              </Text>
+              <Text class="text-[12px] leading-[19px] text-muted-foreground">
+                Sip 不内置盗版资源；导入你自己的网络书源（兼容 Legado / 阅读规则）后，搜书即可跨源检索、一键加入书架并支持离线缓存或导出 EPUB。
+              </Text>
+            </View>
+          </View>
+          <View class="flex-row items-center gap-2 pl-12">
+            <SipButton
+              label="添加网络书源"
+              size="sm"
+              variant="primary"
+              icon={Layers}
+              onPress={openSourceManager}
+            />
+          </View>
+        </View>
+      </If>
+
+      <If when={bookSourceSummary().total > 0}>
+        <If when={p.phase() === "pending"}>
+          <View class="flex-row items-center gap-2 py-8 justify-center rounded-2xl border border-border bg-card">
+            <SipSpinner size={15} />
+            <Text class="text-[12.5px] text-muted-foreground">
+              正在并发搜索书源并按书名去重…
+            </Text>
+          </View>
+        </If>
+
+        <If when={p.phase() === "failed"}>
+          <View class="py-8 px-5 items-center justify-center rounded-2xl border border-border bg-card gap-2.5">
+            <Ico icon={AlertCircle} size={18} class="text-muted-foreground" />
+            <Text class="text-[13px] font-medium text-foreground">
+              跨源搜索失败
+            </Text>
+            <Text class="text-[12px] text-muted-foreground text-center">
+              {p.error() || "请检查网络连接或打开「管理书源」测速后重试"}
+            </Text>
+            <View class="flex-row items-center gap-2 mt-0.5">
+              <SipButton
+                testID="net-search-retry"
+                label="重试"
+                size="sm"
+                variant="primary"
+                icon={RefreshCw}
+                onPress={p.onRetry}
+              />
+              <SipButton
+                label="管理书源"
+                size="sm"
+                variant="secondary"
+                onPress={openSourceManager}
+              />
+            </View>
+          </View>
+        </If>
+
+        <If when={p.phase() === "done" && p.groups().length === 0}>
+          <View class="py-8 px-5 items-center justify-center rounded-2xl border border-border bg-card gap-2">
+            <Text class="text-[13px] font-medium text-foreground">
+              未命中「{p.query().trim()}」相关书籍
+            </Text>
+            <Text class="text-[12px] text-muted-foreground text-center">
+              已检索 {p.searchedCount()} 个可用书源，可尝试缩短书名或打开「管理书源」测速验证。
+            </Text>
+            <SipButton
+              label="管理并测速书源"
+              size="sm"
+              variant="secondary"
+              onPress={openSourceManager}
+            />
+          </View>
+        </If>
+
+        <If when={p.phase() !== "pending" && p.phase() !== "failed" && p.groups().length > 0}>
+          <View class="rounded-2xl border border-border overflow-hidden bg-card">
+            <Each of={p.groups()}>
+              {(g) => {
+                const libId = () => p.addedMap()[g().key] || g().inLibraryBookId || "";
+                const isExp = () => expandedKey() === g().key;
+                const best = () => g().sources[0];
+                return (
+                  <View class="border-b border-border">
+                    <View class="flex-row items-center gap-3.5 px-4 py-3 hover:bg-accent">
+                      <NetBookCover
+                        id={g().key}
+                        coverUrl={g().coverUrl}
+                        sourceUrl={best()?.sourceUrl}
+                        title={g().title}
+                        author={g().author}
+                        width={48}
+                      />
+                      <View class="flex-1 min-w-0 gap-0.5">
+                        <View class="flex-row items-center gap-2 min-w-0">
+                          <Text class="text-[13.5px] font-semibold text-foreground line-clamp-1 flex-shrink">
+                            {g().title}
+                          </Text>
+                          <If when={Boolean(g().kind)}>
+                            <Text
+                              class="text-[10.5px] px-1.5 py-0.5 rounded bg-secondary text-muted-foreground"
+                              style={{ flexShrink: 0 }}
+                            >
+                              {g().kind}
+                            </Text>
+                          </If>
+                        </View>
+                        <Text class="text-[11.5px] text-muted-foreground line-clamp-1">
+                          {[
+                            g().author || "未知作者",
+                            g().wordCount,
+                            g().lastChapter,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </Text>
+                        <View class="flex-row items-center gap-2 mt-0.5 min-w-0">
+                          <If when={Boolean(g().intro)}>
+                            <Text class="text-[11.5px] text-muted-foreground line-clamp-1 flex-1 min-w-0">
+                              {g().intro}
+                            </Text>
+                          </If>
+                          <View
+                            role="button"
+                            onPress={() => expandedKey.set(isExp() ? null : g().key)}
+                            style={{ cursor: "pointer", flexShrink: 0 }}
+                            class="px-1.5 py-0.5 rounded bg-secondary hover:bg-muted active:opacity-75"
+                          >
+                            <Text class="text-[10.5px] text-muted-foreground">
+                              {best()?.sourceName} · {g().sources.length} 源 {isExp() ? "▴" : "▾"}
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+                      <View style={{ flexShrink: 0 }}>
+                        <If
+                          when={Boolean(libId())}
+                          else={
+                            <SipButton
+                              label="加入书架"
+                              loadingLabel="入架中…"
+                              loading={() => p.addingKey() === g().key}
+                              size="sm"
+                              variant="primary"
+                              onPress={() => {
+                                const b = best();
+                                if (b) p.onAdd(g().key, b);
+                              }}
+                            />
+                          }
+                        >
+                          <SipButton
+                            label="打开阅读"
+                            size="sm"
+                            variant="secondary"
+                            icon={BookOpen}
+                            onPress={() => void openBookReader(libId())}
+                          />
+                        </If>
+                      </View>
+                    </View>
+
+                    <If when={isExp()}>
+                      <View class="px-4 pb-3 pt-1 bg-muted/40 gap-1">
+                        <Each of={g().sources}>
+                          {(s) => (
+                            <View class="flex-row items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-card">
+                              <View class="flex-1 min-w-0 flex-row items-center gap-2">
+                                <Text class="text-[12px] font-medium text-foreground" style={{ flexShrink: 0 }}>
+                                  {s().sourceName}
+                                </Text>
+                                <Text
+                                  class="text-[11px] text-emerald-700 dark:text-emerald-400"
+                                  style={{ flexShrink: 0 }}
+                                >
+                                  {s().latencyMs}ms
+                                </Text>
+                                <Text class="text-[11px] text-muted-foreground line-clamp-1 flex-1 min-w-0">
+                                  {s().lastChapter}
+                                </Text>
+                              </View>
+                              <View style={{ flexShrink: 0 }}>
+                                <SipButton
+                                  label="以此源入架"
+                                  loadingLabel="入架中…"
+                                  loading={() => p.addingKey() === `${g().key}:${s().sourceUrl}`}
+                                  size="xs"
+                                  variant="secondary"
+                                  onPress={() => p.onAdd(`${g().key}:${s().sourceUrl}`, s())}
+                                />
+                              </View>
+                            </View>
+                          )}
+                        </Each>
+                      </View>
+                    </If>
+                  </View>
+                );
+              }}
+            </Each>
+          </View>
+        </If>
+      </If>
+    </View>
+  );
+}
+
+export function DiscoverNetSourcesTab() {
   const addingKey = signal<string | null>(null);
   const addedMap = signal<Record<string, string>>({});
 
@@ -128,10 +353,6 @@ export function DiscoverNetSourcesTab(p: {
   const sourceMenuAnchor = popupAnchor();
   const moreCatsOpen = signal(false);
   const moreCatsAnchor = popupAnchor();
-
-  const clipUrl = signal("");
-  const clipDismissed = signal(false);
-  const clipImporting = signal(false);
 
   async function refreshExplore(opts?: { autoSkipOnInitial?: boolean }) {
     await reloadBookSources();
@@ -165,32 +386,7 @@ export function DiscoverNetSourcesTab(p: {
     }
   }
 
-  async function initTab() {
-    await refreshExplore({ autoSkipOnInitial: true });
-    try {
-      const text = (await Clipboard.readText()).trim();
-      if (
-        /^https?:\/\/.+(shuyuan|\.json(\?.*)?)$/i.test(text) ||
-        text.includes("raw.githubusercontent.com")
-      ) {
-        clipUrl.set(text);
-      }
-    } catch {
-      // clipboard unavailable
-    }
-  }
-
-  void initTab();
-
-  // Trigger cross-source search when Enter or Search button pressed in DiscoverBooksPanel
-  let lastSearchTick = p.searchTick ? p.searchTick() : 0;
-  effect(() => {
-    if (!p.searchTick) return;
-    const tick = p.searchTick();
-    if (tick === lastSearchTick) return;
-    lastSearchTick = tick;
-    void runSearch();
-  });
+  void refreshExplore({ autoSkipOnInitial: true });
 
   // Refresh explore rankings after closing the BookSourceManagerModal
   let wasManagerOpen = sourceManagerOpen();
@@ -201,22 +397,6 @@ export function DiscoverNetSourcesTab(p: {
     }
     wasManagerOpen = isOpen;
   });
-
-  async function runSearch() {
-    const q = p.query().trim();
-    if (!q || searching()) return;
-    searching.set(true);
-    searched.set(true);
-    try {
-      const res = await sipApi.searchBookSources(q, 8);
-      groups.set(res.groups);
-      searchedCount.set(res.searchedSources);
-    } catch (e) {
-      notify(`跨源搜索失败：${String(e)}`, "error");
-    } finally {
-      searching.set(false);
-    }
-  }
 
   async function loadExploreBooks(
     sourceUrl: string,
@@ -339,24 +519,6 @@ export function DiscoverNetSourcesTab(p: {
     }
   }
 
-  async function importClipboardDirect() {
-    const u = clipUrl();
-    if (!u || clipImporting()) return;
-    clipImporting.set(true);
-    try {
-      const res = await sipApi.importBookSources({ url: u });
-      bookSources.set(res.sources);
-      bookSourceSummary.set(res.summary);
-      clipDismissed.set(true);
-      notify(`✓ 已导入 ${res.added + res.updated} 个书源`);
-      void refreshExplore({ autoSkipOnInitial: true });
-    } catch (e) {
-      notify(`导入剪贴板链接失败：${String(e)}`, "error");
-    } finally {
-      clipImporting.set(false);
-    }
-  }
-
   const activeExplore = computed(
     () =>
       exploreSources().find((s) => s.sourceUrl === activeExploreUrl()) ??
@@ -383,51 +545,52 @@ export function DiscoverNetSourcesTab(p: {
 
   return (
     <View class="gap-4">
-      {/* Clipboard Smart Detection Banner */}
-      <If when={Boolean(clipUrl()) && !clipDismissed()}>
-        <View class="flex-row items-center justify-between gap-2 rounded-xl border border-sip-dot/25 bg-sip-dot/[0.06] px-3.5 py-2">
-          <View class="flex-row items-center gap-2 flex-1 min-w-0">
-            <Ico icon={Link2} size={13.5} class="text-sip-accent" />
-            <Text class="text-[12px] text-foreground line-clamp-1">
-              检测到剪贴板中的书源链接：{clipUrl()}
-            </Text>
-          </View>
-          <View class="flex-row items-center gap-1.5">
-            <SipButton
-              label="直接导入"
-              loadingLabel="导入中…"
-              loading={clipImporting}
-              size="xs"
-              variant="primary"
-              onPress={() => void importClipboardDirect()}
-            />
-            <SipButton
-              label="忽略"
-              size="xs"
-              variant="ghost"
-              onPress={() => clipDismissed.set(true)}
-            />
-          </View>
-        </View>
-      </If>
-
       {/* Empty State when 0 sources imported */}
       <If when={bookSourceSummary().total === 0}>
-        <View class="rounded-2xl border border-border bg-secondary/40 px-6 py-10 items-center justify-center gap-3">
-          <Ico icon={Layers} size={24} class="text-muted-foreground/70" />
-          <Text class="text-[14.5px] font-semibold text-foreground">
-            还没有导入网络书源
-          </Text>
-          <Text class="text-[12.5px] text-muted-foreground text-center">
-            导入书源链接或 .json 文件后，就可以在这里搜全网书籍、逛书源榜单。
-          </Text>
-          <View class="mt-1">
+        <View
+          testID="net-sources-onboarding"
+          class="rounded-2xl border border-border bg-secondary/40 px-6 py-8 gap-5"
+        >
+          <View class="flex-row items-start gap-3.5">
+            <View
+              class="w-10 h-10 rounded-xl bg-card border border-border items-center justify-center"
+              style={{ flexShrink: 0 }}
+            >
+              <Ico icon={Layers} size={18} class="text-sip-accent" />
+            </View>
+            <View class="flex-1 min-w-0 gap-1">
+              <Text class="text-[15px] font-semibold text-foreground">
+                通过自定义网络书源搜书与浏览
+              </Text>
+              <Text class="text-[12.5px] leading-[20px] text-muted-foreground">
+                Sip 不提供盗版资源，支持导入自定义网络书源（兼容 Legado / 阅读链接或 .json 文件）。导入后即可在顶部直接搜书、逛书源榜单、一键加入书架并支持离线缓存与导出 EPUB。
+              </Text>
+            </View>
+          </View>
+
+          <View class="flex-row flex-wrap gap-2">
+            {[
+              "1. 粘贴链接或拖入 .json",
+              "2. 自动测速筛选可用源",
+              "3. 搜书入架 · 支持导出 EPUB",
+            ].map((step) => (
+              <View class="rounded-lg border border-border bg-card px-3 py-1.5">
+                <Text class="text-[11.5px] text-muted-foreground">{step}</Text>
+              </View>
+            ))}
+          </View>
+
+          <View class="flex-row items-center gap-3">
             <SipButton
               label="导入网络书源"
               size="sm"
               variant="primary"
+              icon={Layers}
               onPress={openSourceManager}
             />
+            <Text class="text-[11.5px] text-muted-foreground">
+              也可以直接把 .json 书源文件拖进书架窗口。
+            </Text>
           </View>
         </View>
       </If>
@@ -562,10 +725,10 @@ export function DiscoverNetSourcesTab(p: {
                           : "flex-row items-center justify-between gap-2 rounded-lg px-2.5 py-2 hover:bg-accent active:opacity-75"
                       }
                     >
-                      <Text class="text-[12.5px] font-medium text-foreground line-clamp-1">
+                      <Text class="text-[12.5px] font-medium text-foreground line-clamp-1 flex-1 min-w-0">
                         {es().name}
                       </Text>
-                      <Text class="text-[11px] text-muted-foreground">
+                      <Text class="text-[11px] text-muted-foreground" style={{ flexShrink: 0 }}>
                         {es().avgLatencyMs != null ? `${es().avgLatencyMs}ms` : "可用"}
                       </Text>
                     </View>
@@ -612,149 +775,6 @@ export function DiscoverNetSourcesTab(p: {
               </Each>
             </View>
           </Popup>
-        </If>
-
-        {/* Federated Deduplicated Search Results (Clean Editorial List) */}
-        <If when={searching() || groups().length > 0 || searched()}>
-          <View class="gap-2">
-            <If when={searching()}>
-              <View class="flex-row items-center gap-2 py-8 justify-center rounded-2xl border border-border bg-card">
-                <SipSpinner size={15} />
-                <Text class="text-[12.5px] text-muted-foreground">
-                  正在并发搜索书源并按书名去重…
-                </Text>
-              </View>
-            </If>
-            <If when={!searching() && searched() && groups().length === 0}>
-              <View class="py-8 items-center justify-center rounded-2xl border border-border bg-card gap-1.5">
-                <Text class="text-[13px] font-medium text-foreground">
-                  未命中相关书籍
-                </Text>
-                <Text class="text-[12px] text-muted-foreground">
-                  已检索 {searchedCount()} 个可用书源，可尝试缩短书名或打开「管理书源」测速验证
-                </Text>
-              </View>
-            </If>
-            <If when={!searching() && groups().length > 0}>
-              <View class="rounded-2xl border border-border overflow-hidden bg-card">
-                <Each of={groups()}>
-                  {(g) => {
-                    const libId = () => addedMap()[g().key] || g().inLibraryBookId || "";
-                    const isExp = () => expandedKey() === g().key;
-                    const best = () => g().sources[0];
-                    return (
-                      <View class="border-b border-border">
-                        <View class="flex-row items-center gap-3.5 px-4 py-3 hover:bg-accent">
-                          <NetBookCover
-                            id={g().key}
-                            coverUrl={g().coverUrl}
-                            sourceUrl={best()?.sourceUrl}
-                            title={g().title}
-                            author={g().author}
-                            width={48}
-                          />
-                          <View class="flex-1 min-w-0 gap-0.5">
-                            <View class="flex-row items-center gap-2">
-                              <Text class="text-[13.5px] font-semibold text-foreground line-clamp-1">
-                                {g().title}
-                              </Text>
-                              <If when={Boolean(g().kind)}>
-                                <Text class="text-[10.5px] px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
-                                  {g().kind}
-                                </Text>
-                              </If>
-                            </View>
-                            <Text class="text-[11.5px] text-muted-foreground line-clamp-1">
-                              {[
-                                g().author || "未知作者",
-                                g().wordCount,
-                                g().lastChapter,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
-                            </Text>
-                            <View class="flex-row items-center gap-2 mt-0.5">
-                              <If when={Boolean(g().intro)}>
-                                <Text class="text-[11.5px] text-muted-foreground line-clamp-1 flex-1 min-w-0">
-                                  {g().intro}
-                                </Text>
-                              </If>
-                              <View
-                                role="button"
-                                onPress={() => expandedKey.set(isExp() ? null : g().key)}
-                                style={{ cursor: "pointer", flexShrink: 0 }}
-                                class="px-1.5 py-0.5 rounded bg-secondary hover:bg-muted"
-                              >
-                                <Text class="text-[10.5px] text-muted-foreground">
-                                  {best()?.sourceName} · {g().sources.length} 源 {isExp() ? "▴" : "▾"}
-                                </Text>
-                              </View>
-                            </View>
-                          </View>
-                          <View style={{ flexShrink: 0 }}>
-                            <If
-                              when={Boolean(libId())}
-                              else={
-                                <SipButton
-                                  label="加入书架"
-                                  loadingLabel="入架中…"
-                                  loading={() => addingKey() === g().key}
-                                  size="sm"
-                                  variant="primary"
-                                  onPress={() => {
-                                    const b = best();
-                                    if (b) void addCandidate(g().key, b);
-                                  }}
-                                />
-                              }
-                            >
-                              <SipButton
-                                label="打开阅读"
-                                size="sm"
-                                variant="secondary"
-                                icon={BookOpen}
-                                onPress={() => void openBookReader(libId())}
-                              />
-                            </If>
-                          </View>
-                        </View>
-
-                        <If when={isExp()}>
-                          <View class="px-4 pb-3 pt-1 bg-muted/40 gap-1">
-                            <Each of={g().sources}>
-                              {(s) => (
-                                <View class="flex-row items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-card">
-                                  <View class="flex-1 min-w-0 flex-row items-center gap-2">
-                                    <Text class="text-[12px] font-medium text-foreground">
-                                      {s().sourceName}
-                                    </Text>
-                                    <Text class="text-[11px] text-emerald-700 dark:text-emerald-400">
-                                      {s().latencyMs}ms
-                                    </Text>
-                                    <Text class="text-[11px] text-muted-foreground line-clamp-1">
-                                      {s().lastChapter}
-                                    </Text>
-                                  </View>
-                                  <SipButton
-                                    label="以此源入架"
-                                    loadingLabel="入架中…"
-                                    loading={() => addingKey() === `${g().key}:${s().sourceUrl}`}
-                                    size="xs"
-                                    variant="secondary"
-                                    onPress={() => void addCandidate(`${g().key}:${s().sourceUrl}`, s())}
-                                  />
-                                </View>
-                              )}
-                            </Each>
-                          </View>
-                        </If>
-                      </View>
-                    );
-                  }}
-                </Each>
-              </View>
-            </If>
-          </View>
         </If>
 
         {/* No Healthy Explore Sources Available */}
@@ -848,12 +868,15 @@ export function DiscoverNetSourcesTab(p: {
                           width={48}
                         />
                         <View class="flex-1 min-w-0 gap-0.5">
-                          <View class="flex-row items-center gap-2">
-                            <Text class="text-[13.5px] font-semibold text-foreground line-clamp-1">
+                          <View class="flex-row items-center gap-2 min-w-0">
+                            <Text class="text-[13.5px] font-semibold text-foreground line-clamp-1 flex-shrink">
                               {bk().name}
                             </Text>
                             <If when={Boolean(bk().kind)}>
-                              <Text class="text-[10.5px] px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
+                              <Text
+                                class="text-[10.5px] px-1.5 py-0.5 rounded bg-secondary text-muted-foreground"
+                                style={{ flexShrink: 0 }}
+                              >
                                 {bk().kind}
                               </Text>
                             </If>

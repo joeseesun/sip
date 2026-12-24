@@ -396,7 +396,7 @@ export function BookSourceManagerModal() {
                     1. 粘贴公开书源链接或选择本地 .json 文件，点击「导入」
                   </Text>
                   <Text class="text-[12.5px] leading-[19px] text-muted-foreground">
-                    2. 前往「发现好书 › 网络书源」搜书名、逛榜单，一键加入书架
+                    2. 在「发现好书」顶部直接搜书名，或在「网络书源」逛榜单，一键加入书架
                   </Text>
                   <Text class="text-[12.5px] leading-[19px] text-muted-foreground">
                     3. 遇到提示「需验证」的书源，点一下在窗口里打开站点确认即可

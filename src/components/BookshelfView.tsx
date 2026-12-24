@@ -8,7 +8,7 @@ import { sipButtonTransition, sipPressStyle } from "../utils/motion";
 import { desktopFiles } from "../utils/desktopFiles";
 import { Popup, popupAnchor } from "./Popup";
 import { SIP_ACCENT } from "../utils/tokens";
-import { ShelfSync, ShelfSearch, ShelfSearchButton, ShelfTabs, createShelfFinder } from "./ShelfFields";
+import { ShelfSearch, ShelfSearchButton, ShelfTabs, createShelfFinder } from "./ShelfFields";
 import { localFormat as formatFilter, localView as viewMode, shelfSource, shelves, showImportedBook, updateQuery, type ShelfFinder } from "./shelfSession";
 import { cleanup, Clipboard, computed, effect, Scroll, signal, Text, View } from "nsh";
 import { WeReadSettings } from "./WeReadSettings";
@@ -69,7 +69,6 @@ import { SipTooltip } from "./SipTooltip";
 import { WebDavSettings } from "./WebDavSettings";
 import { WeReadShelfPanel } from "./WeReadShelfPanel";
 
-import { BookSourceManagerModal } from "./BookSourceManagerModal";
 import { DiscoverBooksPanel } from "./DiscoverBooksPanel";
 import { LocalShelfPanel } from "./LocalShelfPanel";
 
@@ -328,7 +327,6 @@ function ShelfContent(props: { onDiscover: () => void; register: (f: ShelfFinder
         </View>
 
         <View class="flex-row items-center gap-1.5">
-          <If when={hasWebDav()}><ShelfSync /></If>
           <If when={inline() && finder.visible()} else={<ShelfSearchButton finder={finder} />}>
             <View style={{ width: 248 }}>
               <ShelfSearch finder={finder} />
@@ -652,7 +650,6 @@ function ShelfContent(props: { onDiscover: () => void; register: (f: ShelfFinder
           </View>
         </View>
       </If>
-      <BookSourceManagerModal />
     </View>
   );
 }

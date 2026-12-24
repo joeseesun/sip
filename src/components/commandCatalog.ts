@@ -5,6 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { formatGlobalShortcutLabel } from "../utils/globalShortcuts";
+import { isQiaomuEbookEnabled } from "../utils/labs";
 import { Clipboard } from "nsh";
 import { sipApi } from "../api/client";
 import {
@@ -348,7 +349,9 @@ export function buildCommandCatalog(workspace: WorkspaceCommands): CommandAction
       id: "act-discover-books",
       label: t("bookshelf.discoverBooks"),
       group: t("command.groupActions"),
-      keywords: "books hacker books gutenberg 乔木书库",
+      keywords: isQiaomuEbookEnabled()
+        ? "books hacker books gutenberg 网络书源 乔木书库 公版书"
+        : "books hacker books gutenberg 网络书源 公版书",
       icon: Compass,
       run: () => openDiscoverPage("books"),
     },

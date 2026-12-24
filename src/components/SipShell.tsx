@@ -102,6 +102,7 @@ import { walk } from "../store/walk";
 import { isFromWalk, WalkView } from "./WalkView";
 import { ArticleReader } from "./ArticleReader";
 import { BookMetaScraperModal } from "./BookMetaScraperModal";
+import { BookSourceManagerModal } from "./BookSourceManagerModal";
 import { SystemFontModal } from "./FontPicker";
 import { BookReaderWorkspace } from "./BookReaderWorkspace";
 import type { ShelfFinder } from "./shelfSession";
@@ -1235,6 +1236,7 @@ export function SipShell(props: PosterOptions = {}) {
       <CalibreImportModal />
       <KindleSendModal />
       <WebDavBrowserModal />
+      <BookSourceManagerModal />
       <BookMetaScraperModal />
       <SystemFontModal />
       <ArticleDeleteDialog />

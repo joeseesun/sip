@@ -1,6 +1,6 @@
 /**
  * [INPUT]: signal and Storage from "nsh", sipApi from "../api/client"
- * [OUTPUT]: exports labsUnlocked, labsFlags, unlockLabs, isLabEnabled, setLabEnabled, LAB_ITEMS (incl. bypassBlueskyFilter synced to native SQLite KV)
+ * [OUTPUT]: exports labsUnlocked, labsFlags, unlockLabs, isLabEnabled, isQiaomuEbookEnabled, setLabEnabled, LAB_ITEMS (incl. bypassBlueskyFilter synced to native SQLite KV and qiaomuEbook gate)
  * [POS]: Experimental features gate unlocked via 5-tap gesture in SettingsAboutPanel (mirrors SubCast labs.ts)
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -9,7 +9,7 @@ import { sipApi } from "../api/client";
 
 const STORAGE_KEY = "sip.labs.v1";
 
-export type LabFlagId = "costPreview" | "shadowCloudScore" | "bypassBlueskyFilter";
+export type LabFlagId = "costPreview" | "shadowCloudScore" | "bypassBlueskyFilter" | "qiaomuEbook";
 
 export interface LabItemMeta {
   id: LabFlagId;
@@ -32,6 +32,11 @@ export const LAB_ITEMS: readonly LabItemMeta[] = [
     id: "bypassBlueskyFilter",
     title: "关闭 Bluesky 过滤（测试模式）",
     desc: "绕过 Bluesky 搜索与预览的 NSFW 及中文严格匹配过滤，并在搜索结果标注原本命中的过滤规则。",
+  },
+  {
+    id: "qiaomuEbook",
+    title: "乔木书库",
+    desc: "在「发现好书」中启用乔木书库检索入口（需独立激活码）。",
   },
 ] as const;
 
@@ -71,6 +76,10 @@ export function isLabEnabled(id: LabFlagId): boolean {
   const val = labsFlags()[id];
   if (val !== undefined) return Boolean(val);
   return id === "shadowCloudScore";
+}
+
+export function isQiaomuEbookEnabled(): boolean {
+  return labsUnlocked() && isLabEnabled("qiaomuEbook");
 }
 
 export function setLabEnabled(id: LabFlagId, enabled: boolean) {
