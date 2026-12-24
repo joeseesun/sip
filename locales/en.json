@@ -38,6 +38,11 @@
     "interrupted": "Recording interrupted. Try again.",
     "length": "Over 500 characters. Try a shorter answer."
   },
+  "release054": {
+    "substack": "Substack search previews now show Chinese text instead of numeric codes.",
+    "postText": "Quotation marks and emoji also display correctly when you open a post.",
+    "feedText": "RSS and Atom previews now count decoded characters, so more text fits in each summary."
+  },
   "release053": {
     "everyinfra": "With EveryInfra configured, Discover adds prefix-free quick scopes and the learning assistant searches the web, news, academic papers, Xiaohongshu, and more in natural language with clickable profile previews.",
     "youtube": "Unsubscribed YouTube channel previews now fall back to the channel page and InnerTube when RSS is unavailable, with support for newer video cards.",
