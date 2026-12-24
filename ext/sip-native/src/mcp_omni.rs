@@ -1,6 +1,6 @@
 /**
  * [INPUT]: depends on state::SipState, ambient_brain, bilibili, discovery, hn, hn_discussion, media, mcp_handlers, readability, social, social_discover, ted, wechat_mp, youtube, subcast_core::{ai, ctx::NoopSink, db, llm, ops, settings}
- * [OUTPUT]: exports smart_excerpt, query_platform_fanout, handle_fetch_content, handle_research, handle_translate, handle_generate_cards, handle_run_pipeline
+ * [OUTPUT]: 调研保留本机条目编号。catalog 检索完整发现目录。exports smart_excerpt, query_platform_fanout, handle_fetch_content, handle_research, handle_translate, handle_generate_cards, handle_run_pipeline
  * [POS]: CLI-converged omnichannel acquisition, parallel fan-out, two-phase intelligence research, translation, card generation, and multi-stage pipeline engine shared by HTTP and stdio MCP
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -661,8 +661,10 @@ fn attach_elapsed(val: &mut Value, t0: Instant) {
 
 // ── 2. Parallel Multi-Platform Fan-Out & Two-Phase Research Engine ──────────
 
-#[derive(Clone, Debug)]
+#[derive(serde::Serialize)]
 struct ResearchHit {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
     platform: String,
     kind: String,
     title: String,
@@ -702,6 +704,7 @@ async fn query_one_platform_normalized(
                     if let Some(arr) = val["hits"].as_array() {
                         for h in arr {
                             hits.push(ResearchHit {
+                                id: h["id"].as_str().map(str::to_owned),
                                 platform: format!("local:{}", h["sourceKind"].as_str().unwrap_or("local")),
                                 kind: h["kind"].as_str().unwrap_or("local").to_string(),
                                 title: h["title"].as_str().unwrap_or("").to_string(),
@@ -716,6 +719,8 @@ async fn query_one_platform_normalized(
                             });
                         }
                     }
+                } else {
+                    notice = Some("Search unavailable".into());
                 }
             }
             "reddit" => {
@@ -731,6 +736,7 @@ async fn query_one_platform_normalized(
                     notice = n;
                     for p in items {
                         hits.push(ResearchHit {
+                            id: None,
                             platform: "reddit".into(),
                             kind: "post".into(),
                             title: p.title,
@@ -746,6 +752,7 @@ async fn query_one_platform_normalized(
                     let subs = crate::social_discover::search_reddit_live(&state, &query, limit.min(6)).await;
                     for s in subs {
                         hits.push(ResearchHit {
+                            id: None,
                             platform: "reddit".into(),
                             kind: "subreddit".into(),
                             title: s.name,
@@ -765,6 +772,7 @@ async fn query_one_platform_normalized(
                     {
                         for a in arts.into_iter().take(limit) {
                             hits.push(ResearchHit {
+                                id: None,
                                 platform: "hn".into(),
                                 kind: "post".into(),
                                 title: a.title,
@@ -779,6 +787,7 @@ async fn query_one_platform_normalized(
                 } else {
                     for p in crate::social_discover::search_hn_posts(&query, &sort, limit).await {
                         hits.push(ResearchHit {
+                            id: None,
                             platform: "hn".into(),
                             kind: "post".into(),
                             title: p.title,
@@ -797,6 +806,7 @@ async fn query_one_platform_normalized(
                         if let Some(arr) = v["results"].as_array() {
                             for it in arr.iter().take(limit) {
                                 hits.push(ResearchHit {
+                                    id: None,
                                     platform: "youtube".into(),
                                     kind: "video".into(),
                                     title: it["title"].as_str().unwrap_or("").to_string(),
@@ -808,6 +818,8 @@ async fn query_one_platform_normalized(
                                 });
                             }
                         }
+                    } else {
+                        notice = Some("Search unavailable".into());
                     }
                 }
                 if want_creators {
@@ -815,6 +827,7 @@ async fn query_one_platform_normalized(
                         if let Some(arr) = v["results"].as_array() {
                             for it in arr.iter().take(limit.min(6)) {
                                 hits.push(ResearchHit {
+                                    id: None,
                                     platform: "youtube".into(),
                                     kind: "channel".into(),
                                     title: it["title"].as_str().unwrap_or("").to_string(),
@@ -835,6 +848,7 @@ async fn query_one_platform_normalized(
                         if let Some(arr) = v["results"].as_array() {
                             for it in arr.iter().take(limit) {
                                 hits.push(ResearchHit {
+                                    id: None,
                                     platform: "bilibili".into(),
                                     kind: "video".into(),
                                     title: it["title"].as_str().unwrap_or("").to_string(),
@@ -846,14 +860,20 @@ async fn query_one_platform_normalized(
                                 });
                             }
                         }
+                    } else {
+                        notice = Some("Search unavailable".into());
                     }
                 }
             }
             "podcast" => {
                 if let Ok(v) = crate::media::search_media(&state, &query, None).await {
+                    if v["warning"].as_str().is_some() {
+                        notice = Some("Live podcast search unavailable".into());
+                    }
                     if let Some(arr) = v["results"].as_array() {
                         for it in arr.iter().take(limit) {
                             hits.push(ResearchHit {
+                                id: None,
                                 platform: "podcast".into(),
                                 kind: "podcast".into(),
                                 title: it["title"].as_str().unwrap_or("").to_string(),
@@ -865,6 +885,8 @@ async fn query_one_platform_normalized(
                             });
                         }
                     }
+                } else {
+                    notice = Some("Search unavailable".into());
                 }
             }
             "ted" => {
@@ -877,6 +899,7 @@ async fn query_one_platform_normalized(
                     if let Some(arr) = v["results"].as_array() {
                         for it in arr.iter().take(limit) {
                             hits.push(ResearchHit {
+                                id: None,
                                 platform: "ted".into(),
                                 kind: "video".into(),
                                 title: it["title"].as_str().unwrap_or("").to_string(),
@@ -895,6 +918,7 @@ async fn query_one_platform_normalized(
                     if let Some(arr) = v["items"].as_array() {
                         for it in arr.iter().take(limit) {
                             hits.push(ResearchHit {
+                                id: None,
                                 platform: platform.clone(),
                                 kind: it["mediaKind"].as_str().unwrap_or("post").to_string(),
                                 title: it["title"].as_str().unwrap_or("").to_string(),
@@ -906,15 +930,22 @@ async fn query_one_platform_normalized(
                             });
                         }
                     }
+                } else {
+                    notice = Some("Search unavailable".into());
                 }
             }
-            "blogs" | "wechat_catalog" => {
-                let col = if platform == "blogs" { "blogs" } else { "wechat" };
+            "catalog" | "blogs" | "wechat_catalog" => {
+                let col = match platform.as_str() {
+                    "blogs" => "blogs",
+                    "wechat_catalog" => "wechat",
+                    _ => "all",
+                };
                 let (items, _total) = crate::discovery::query_discovery(col, &query, limit);
                 for it in items {
                     hits.push(ResearchHit {
+                        id: None,
                         platform: platform.clone(),
-                        kind: "feed".into(),
+                        kind: if it.kind == "media" { "media" } else { "feed" }.into(),
                         title: it.name,
                         author: it.subtitle,
                         snippet: it.description,
@@ -933,6 +964,7 @@ async fn query_one_platform_normalized(
                         let sub = pack["subtitle"].as_str().unwrap_or("");
                         if ql.is_empty() || title.to_lowercase().contains(&ql) || sub.to_lowercase().contains(&ql) {
                             hits.push(ResearchHit {
+                                id: None,
                                 platform: "packs".into(),
                                 kind: "pack".into(),
                                 title: title.to_string(),
@@ -951,6 +983,7 @@ async fn query_one_platform_normalized(
                     if let Ok((arts, _, _)) = crate::wechat_mp::search_wechat_articles(&state, &query).await {
                         for a in arts.into_iter().take(limit) {
                             hits.push(ResearchHit {
+                                id: None,
                                 platform: "wechat".into(),
                                 kind: "article".into(),
                                 title: a.title,
@@ -969,6 +1002,7 @@ async fn query_one_platform_normalized(
                     if let Some(arr) = v["people"].as_array().or_else(|| v["items"].as_array()) {
                         for p in arr.iter().take(limit) {
                             hits.push(ResearchHit {
+                                id: None,
                                 platform: other.to_string(),
                                 kind: "person".into(),
                                 title: p["name"].as_str().unwrap_or("").to_string(),
@@ -1021,21 +1055,7 @@ pub fn query_platform_fanout(
         let mut notes: HashMap<String, String> = HashMap::new();
         while let Some(res) = set.join_next().await {
             if let Ok((p, hits, note)) = res {
-                let vals: Vec<Value> = hits
-                    .into_iter()
-                    .map(|h| {
-                        json!({
-                            "platform": h.platform,
-                            "kind": h.kind,
-                            "title": h.title,
-                            "author": h.author,
-                            "snippet": h.snippet,
-                            "url": h.url,
-                            "published": h.published,
-                            "metrics": h.metrics,
-                        })
-                    })
-                    .collect();
+                let vals = hits.into_iter().map(|hit| json!(hit)).collect();
                 by_plat.insert(p.clone(), vals);
                 if let Some(n) = note {
                     notes.insert(p, n);
@@ -1067,6 +1087,7 @@ pub fn query_platform_fanout(
 pub fn handle_research(state: &Arc<SipState>, args: &Value) -> Result<Value> {
     let t0 = Instant::now();
     let topic = non_empty_arg(args, "topic")
+        .or_else(|| non_empty_arg(args, "query"))
         .ok_or_else(|| invalid_params("Missing 'topic' to research across platforms."))?;
     let mut raw_sources = parse_string_list(args, "sources", Some("on"));
     if raw_sources.is_empty() {

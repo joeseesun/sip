@@ -1,4 +1,4 @@
-//! [INPUT]: 解析对话里的工具请求，复用 capability 分派与设置白名单。
+//! [INPUT]: 解析对话里的工具请求，复用 capability 分派与设置白名单。research 约束调研范围。
 //! [OUTPUT]: 返回工具结果（附带 sipLink 内部预览/打开链接）、设置差异和订阅或书库刷新标识。
 //! [POS]: 对话与本机功能的边界。单独维护可修改的设置项。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -415,6 +415,7 @@ pub(super) fn execute_assistant_tool(
                 },
             }
         }
+        "sip_research" => super::research::execute(state, args),
         other => match crate::capabilities::execute_capability(state, other, args, true) {
             Ok(val) => {
                 let refresh_subscriptions = matches!(

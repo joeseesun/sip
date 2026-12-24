@@ -1,4 +1,4 @@
-//! [INPUT]: prediction 隔离末行预测。dialogue 区分主动索取、多条意图与主题过滤。guided 通过书库核对原句、练习和前后文。普通问答读取已有自述、近期日志、知识库命中与离线推荐卡。
+//! [INPUT]: research 保留调研出处。prediction 隔离末行预测。dialogue 区分主动索取、多条意图与主题过滤。guided 通过书库核对原句、练习和前后文。普通问答读取已有自述、近期日志、知识库命中与离线推荐卡。
 //! [OUTPUT]: 预测只随本次回执返回。普通对话按读者意图和篇幅偏好作答，推荐默认最多 1 条并按引用顺序裁剪。原句和练习走单轮短答，按轮次读取原回执。五分钟选读和观点对照直接从本机选材。与流式问答共用写入和取消。
 //! [POS]: 只提交仍然有效的回答。工具执行和模型请求期间不持有会话锁。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -13,6 +13,7 @@ use super::{
     guided,
     heartbeat::read_recent_daily_logs,
     profile::{append_markdown_section, extract_memory_update, merge_user_md, split_user_md},
+    research,
     tools::{
         annotate_tool_output_sip_links, execute_assistant_tool, extract_tool_calls,
         tool_display_label,
@@ -102,7 +103,7 @@ const SIP_PRODUCT_AND_TOOLS_GUIDE: &str = r#"【Sip（细品）产品能力手�
 - sip_get_daily_briefing {} —— 读取今日简报
 - sip_get_recommendations {"limit":8} —— 获取个性化推荐
 - sip_get_learning_stats {} —— 读取跨模态学习统计
-- sip_research {"query":"..."} —— 跨平台深度调研
+- sip_research {"topic":"..."} —— 查找人物、机构、主题资料时优先调用。只传公开关键词，机构和人名用空格分开。默认并查本机全库（含订阅）、发现目录（含未订阅来源）和公开平台，不要自行缩窄。读者限本机或涉及私人材料时只用 sip_search_knowledge，明确限定平台时才指定 sources。区分目录简介和实际内容，给出相关标题、出处及可打开的链接。未命中与来源不可用须区分。
 - sip_fetch_content {"target":"..."} —— 抓取任意链接/单集/文章详情
 - sip_lookup_word {"word":"..."} —— 离线词典查词
 - sip_add_vocab {"word":"...","meaning":"..."} —— 加入生词本
@@ -524,6 +525,7 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
     let mut refresh_books = false;
     let mut refresh_highlights = false;
     let mut raw_final = String::new();
+    let mut evidence = research::Evidence::default();
 
     for round in 0..3 {
         request.require_active()?;
@@ -546,6 +548,10 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         request.require_active()?;
         if let Some(k) = stream_key {
             state.clear_stream(k);
+        }
+        // 已经拿到资料时，末轮模型失败也保留入口。取消仍由上方检查拦截。
+        if answer_res.is_err() && evidence.has_results() {
+            break;
         }
         let (round_text, candidate) = prediction::separate(&answer_res?);
         if predict && round_text.trim().is_empty() && executed_tools.is_empty() {
@@ -599,6 +605,10 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
                 ok: outcome.ok,
                 summary: outcome.summary,
             });
+            if tool_name == "sip_research" && outcome.ok {
+                tool_results_text.push(evidence.record(&outcome.output, guided::language(payload)));
+                continue;
+            }
             let mut output_for_llm = outcome.output;
             annotate_tool_output_sip_links(&mut output_for_llm);
             let serialized = serde_json::to_string(&output_for_llm).unwrap_or_default();
@@ -612,6 +622,9 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
             role: "assistant".to_string(),
             content: round_text,
         });
+        if round == 1 {
+            tool_results_text.push("最后一轮，请直接给出有出处的答复，不再调用工具。".to_owned());
+        }
         llm_msgs.push(llm::Message {
             role: "user".to_string(),
             content: format!(
@@ -636,12 +649,15 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
     if studying && clean_answer.is_empty() {
         return Err(anyhow!("本次导读没有返回内容"));
     }
+    if clean_answer.is_empty() {
+        clean_answer = evidence.fallback();
+    }
     if clean_answer.is_empty() && !executed_tools.is_empty() {
         let summaries: Vec<String> = executed_tools
             .iter()
             .map(|t| format!("{}（{}）", t.label, t.summary))
             .collect();
-        clean_answer = format!("已为你完成：{}", summaries.join("、"));
+        clean_answer = summaries.join("、");
     }
 
     clean_answer = normalize_assistant_markdown_links(&clean_answer);

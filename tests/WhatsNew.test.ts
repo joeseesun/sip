@@ -1,6 +1,6 @@
 /**
  * [INPUT]: ReleaseNotice 窗口、nsh/test、四语词典、i18n 和 whatsNew 版本决策。
- * [OUTPUT]: 核对说明顺序、历史版本范围和卡片操作。覆盖静默首装、更新去重、同版增量与离线安装。
+ * [OUTPUT]: 核对含跨平台调研的说明顺序、历史版本范围和卡片操作。覆盖静默首装、更新去重、同版增量与离线安装。
  * [POS]: 验证关于页和更新卡片各自的说明范围。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -192,7 +192,7 @@ test("关于页保留历史版本，隐藏比运行包更新的正式版", () =>
   expect(changelogThrough("0.5.2")[0].ver).toBe("v0.5.2");
 });
 
-test("0.5.2 的四语更新卡片、手动查看和关于页按词典顺序展示四项改动", () => {
+test("0.5.2 的四语更新卡片、手动查看和关于页按词典顺序展示五项改动", () => {
   const previous = currentUiLanguage();
   const current = { version: "0.5.2", kind: "app" as const, releaseKey: "0.5.2" };
   const entry = changelogThrough(current.version)[0];
@@ -200,7 +200,7 @@ test("0.5.2 的四语更新卡片、手动查看和关于页按词典顺序展�
     for (const [lang, dict] of [["zh-CN", zhCN], ["en", en], ["zh-TW", zhTW], ["ja", ja]] as const) {
       applySipUiLanguage(lang);
       const release = dict.release052;
-      const notes = [release.study, release.unread, release.switch, release.video];
+      const notes = [release.study, release.research, release.unread, release.switch, release.video];
       const update = evaluatePostUpdateNotice({ current, lastSeenKey: "0.5.1#32", pending: null });
       const notice = buildCurrentVersionNotice(current);
       expect(update.payload?.source).toBe("bundled");
