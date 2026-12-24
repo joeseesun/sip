@@ -1,5 +1,5 @@
 /**
- * [INPUT]: SipState 提供本地资料、模型和流式取消。feedback_topics 索引反馈原句。passages 从 HTML 或 Markdown 提取原句。links 生成站内入口。research 汇合调研出处。
+ * [INPUT]: SipState 提供本地资料、模型和流式取消。feedback_topics 索引反馈原句。passages 从 HTML 或 Markdown 提取原句。links 生成站内入口。research 汇合调研出处。web_search 按本轮授权检索。
  * [OUTPUT]: 汇合问答、同主题续读、对读、划线练习与主动提醒。出处保留原句和核对后的邻句。角色支持性格、篇幅、表达倾向和称呼。
  * [POS]: dialogue 为九位助理提供共用交流原则。统一会话取消与本地文件写入。对话与主动提醒复用消息协议。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -36,6 +36,7 @@ mod research;
 #[cfg(test)]
 mod tests;
 mod tools;
+mod web_search;
 
 pub use chat::ask_assistant;
 pub use heartbeat::run_heartbeat;

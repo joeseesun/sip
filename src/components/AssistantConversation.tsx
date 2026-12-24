@@ -1,6 +1,6 @@
 /**
  * [INPUT]: assistantLinks 生成站内预览地址。assistantThinking 提供等待文案。aiErrorAction 识别登录与配置问题。AssistantChatRow 为问题带回原句。assistantNextStep 选择原句追问。assistantPickReason 为展示、复制和朗读提供推荐理由。助理聊天记录、流式回复、推荐反馈和会话滚动控制器。
- * [OUTPUT]: 练习只插在指定消息之后。推荐反馈使用卡片右上角图标。问题上方保留完整引文。收起引文后回到问题。出处可展开答题时使用的前后文。回到对话时保留各段的展开状态。展示回复、选读、观点对照和生成状态。原卡展示续读原句和对读问题。双出处按原段顺序编号。中断时保留可读片段、原文入口和恢复动作。朗读和复制带上出处。
+ * [OUTPUT]: 失败工具显示叉号和错误说明。练习只插在指定消息之后。推荐反馈使用卡片右上角图标。问题上方保留完整引文。收起引文后回到问题。出处可展开答题时使用的前后文。回到对话时保留各段的展开状态。展示回复、选读、观点对照和生成状态。原卡展示续读原句和对读问题。双出处按原段顺序编号。中断时保留可读片段、原文入口和恢复动作。朗读和复制带上出处。
  * [POS]: 学习助理的聊天内容，独立于导航、首访及学习卡。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -27,7 +27,7 @@ import { AiArtifactMessage } from "./AiArtifactCard";
 import { AiStreamCaret } from "./AiChatEmptyIntro";
 import { AiAnswerActionBar, AiThinkingPill, type ChatAutoScrollController } from "./AiChatPrimitives";
 import { AiUserMessageBubble } from "./AiUserMessageBubble";
-import { BookOpen, Check, EyeOff, Heart, Ico, RotateCcw, Rss, Tv } from "./Icons";
+import { BookOpen, Check, X, EyeOff, Heart, Ico, RotateCcw, Rss, Tv } from "./Icons";
 
 // 记住本轮的证据对象。相同文章在不同回答中可独立展开，清空历史后自动释放。
 const openContexts = new WeakSet<NonNullable<AssistantPickCard["sourceContext"]>>();
@@ -435,9 +435,10 @@ export function AssistantConversation(props: {
           <If when={Boolean(msg.toolCalls && msg.toolCalls.length > 0)}>
             <View class="flex-row flex-wrap gap-1.5">
               {(msg.toolCalls ?? []).map((tc) => (
-                <View class="flex-row items-center gap-1 rounded-md border border-border bg-secondary/60 px-2 py-0.5">
+                <View class="flex-row items-center min-w-0 gap-1 rounded-md border border-border bg-secondary/60 px-2 py-0.5"
+                  tooltip={<SipTooltip label={tc.summary} />}>
                   <Ico
-                    icon={Check}
+                    icon={tc.ok ? Check : X}
                     size={10.5}
                     class={tc.ok ? "text-emerald-600 dark:text-emerald-400" : "text-red-500"}
                   />

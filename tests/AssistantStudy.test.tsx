@@ -1,12 +1,35 @@
 /**
  * [INPUT]: 通过固定编号访问助理输入框。学习助理独立窗口与夹具状态。AssistantStudyChecks 提供可见性检查。
- * [OUTPUT]: 验证普通问题中断回填与模型配置入口、空书库无伪造内容且旧置顶卡/快捷入口均已移除、窄窗顶栏布局稳健、搜索对话循环定位，以及书籍建议失败后可重试。
+ * [OUTPUT]: 验证网页搜索单次授权、普通问题中断回填与模型配置入口、空书库无伪造内容且旧置顶卡/快捷入口均已移除、窄窗顶栏布局稳健、搜索对话循环定位，以及书籍建议失败后可重试。
  * [POS]: 学习助理纯净对话视图与书籍跳转回归测试。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { expect, open, test } from "nsh/test";
 
 import { fits, visible } from "./AssistantStudyChecks";
+
+test("地球按钮只授权下一次普通提问，取消和发送均复位", async () => {
+  using app = await open("./AssistantStudy.tsx", { platform: "macos", locale: "zh-CN", width: 440, height: 760, reducedMotion: true });
+  await app.waitFor("id:assistant-web-search");
+  fits(app, "web-search", 440);
+  expect(app.shows("id:assistant-web-notice")).toBe(false);
+  await app.press("id:assistant-web-search");
+  await app.waitFor("id:assistant-web-notice");
+  fits(app, "web-notice", 440);
+  await app.press("id:assistant-web-search");
+  expect(app.shows("id:assistant-web-notice")).toBe(false);
+  await app.type("id:ai-composer-input", "查找有知有行孟岩的资料");
+  await app.press("id:assistant-web-search");
+  await app.press("id:ai-composer-send");
+  await app.waitUntil(() => app.storage()["assistant.questionCount"] === "1");
+  expect(app.storage()["assistant.webSearch"]).toBe("true");
+  expect(app.shows("id:assistant-web-notice")).toBe(false);
+  await app.waitFor("id:ai-composer-send");
+  await app.type("id:ai-composer-input", "继续聊聊");
+  await app.press("id:ai-composer-send");
+  await app.waitUntil(() => app.storage()["assistant.questionCount"] === "2");
+  expect(app.storage()["assistant.webSearch"]).toBe("false");
+});
 
 test("学习中断时普通问题先放回输入框，配置错误能打开设置", async () => {
   using app = await open("./AssistantStudy.tsx", { platform: "macos", locale: "zh-CN", width: 470, height: 800,

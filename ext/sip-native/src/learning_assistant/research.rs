@@ -1,5 +1,5 @@
 //! [INPUT]: 用只读能力 sip_research 查询本机、发现目录和公开平台。ambient_brain 提供分词。links 提供原文与预览入口。
-//! [OUTPUT]: 按来源轮流选取完整条目。模型未给出正文时，保留本轮可打开的资料和受限来源。
+//! [OUTPUT]: 按来源轮流选取完整条目。模型未给出正文时，保留本轮可打开的资料和受限来源。为网页搜索提供出处。
 //! [POS]: 只为学习助理设置默认范围。显式来源优先。目录描述不作为文章正文。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{SipState, best_markdown_link, tools::ToolExecOutcome, truncate_chars};
@@ -201,7 +201,20 @@ impl Evidence {
         if let Some(notes) = output["notices"].as_object().filter(|v| !v.is_empty()) {
             let warning = format!(
                 "{limited}（{}）",
-                notes.keys().cloned().collect::<Vec<_>>().join(", ")
+                notes
+                    .iter()
+                    .map(|(source, note)| {
+                        let reason = note.as_str().unwrap_or("");
+                        if source == "reddit" && reason.contains("HTTP 403") {
+                            "Reddit HTTP 403"
+                        } else if source == "reddit" && reason.contains("HTTP 429") {
+                            "Reddit HTTP 429"
+                        } else {
+                            source.as_str()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
             context.push_str(&format!("{warning}\n"));
             if !self.warnings.contains(&warning) {
@@ -257,6 +270,15 @@ impl Evidence {
             context.push_str(empty);
         }
         context
+    }
+
+    pub(super) fn links(&self) -> String {
+        self.lines
+            .iter()
+            .take(3)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     pub(super) fn fallback(self) -> String {

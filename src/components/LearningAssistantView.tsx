@@ -1,6 +1,6 @@
 /**
  * [INPUT]: assistantStudySession 提供指定题和草稿。对话与选读共用原文导航和滚动控制器。
- * [OUTPUT]: 仅在读者发起后插入练习。原文往返保留作答和聊天位置。Tab 填入建议，发送前可编辑。
+ * [OUTPUT]: 仅在读者发起后插入练习。原文往返保留作答和聊天位置。Tab 填入建议。地球按钮仅授权下一次手写提问。
  * [POS]: SipShell 的学习助理页面。角色、偏好和输入框独立于对话滚动区。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -22,7 +22,7 @@ import {
   stopLearningAssistant,
 } from "../store/assistant";
 import {
-  escapeDismissTick,
+  escapeDismissTick, openAiProviderSettings, unifiedSettings,
   focusArticlePassage,
   highlights,
   openHighlightFromCommand,
@@ -107,6 +107,7 @@ export function LearningAssistantView() {
   const compact = () => available() < 630;
   const tiny = () => available() < 395;
   const { practice } = studySession;
+  const webSearch = signal(false);
   const composerMode = signal<AiComposerMode>("ask");
   const imgRatio = signal<ImageAspectRatio>("1:1");
   const findOpen = signal(false);
@@ -290,9 +291,11 @@ export function LearningAssistantView() {
   async function submitPrompt(override?: string, intent?: "five" | "compare" | AssistantStudy) {
     const q = (override ?? draft()).trim();
     if (!q || assistantBusy()) return;
+    const search = !override && webSearch() && composerMode() === "ask";
     if (!override) {
       const request = localStudyRequest(q);
       if (request && (openingStep() || practiceLoading())) return;
+      webSearch.set(false);
       draft.set("");
       practiceNotice.set("");
       if (request === "practice") return practiceHighlight();
@@ -308,7 +311,7 @@ export function LearningAssistantView() {
     }
     revealStudy = false;
     chatScroll.anchorNewTurn();
-    await askLearningAssistant(q, intent);
+    await askLearningAssistant(q, intent, search && !intent);
   }
 
   async function recoverReply(row: AssistantChatRow) {
@@ -754,6 +757,13 @@ export function LearningAssistantView() {
               chatScroll.clearUnread();
             }}
             onSubmit={() => void submitPrompt()}
+            webSearch={{ enabled: webSearch, toggle: () => {
+              if (!webSearch() && unifiedSettings()?.providers?.find(p => p.id === "deepseek")?.hasKey === false) {
+                openAiProviderSettings("deepseek");
+                return;
+              }
+              webSearch.update(v => !v);
+            } }}
             onStop={stopLearningAssistant}
             placeholder={() => t("assistant.compose")}
             prediction={{
@@ -763,12 +773,13 @@ export function LearningAssistantView() {
             }}
             busy={() => assistantBusy()}
             mode={() => composerMode()}
-            onModeChange={(m) => composerMode.set(m)}
+            onModeChange={(m) => { webSearch.set(false); composerMode.set(m); }}
             ratio={() => imgRatio()}
             onRatioChange={(r) => imgRatio.set(r)}
             hasTurns={() => assistantMessages().length > 0}
             onOpenFind={() => findOpen.set(true)}
             onClear={async () => {
+              webSearch.set(false);
               await clearLearningAssistant();
               if (!assistantMessages().length) {
                 studySession.reset();

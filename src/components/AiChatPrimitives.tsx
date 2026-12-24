@@ -1,6 +1,6 @@
 /**
  * [INPUT]: AnswerSpeechButton 负责回答朗读。i18n 提供滚动操作名称。SIP_ACCENT 提供品牌橙。depends on nsh primitives (Canvas, cleanup, computed, signal, Text, View), Clipboard from "nsh", Icons, SipSpinner, streamingReveal, appStore.notify
- * [OUTPUT]: 建议按原生占位文字换行。空框聚焦时 Tab 采纳建议，Esc 放弃。支持将回底和问题跳转嵌入工具栏。系统减少动态效果时直接定位新问题。回底动画期间保留流式跟随。手动上翻立即暂停。以正文末端测量清除已可见的新回复。公开问答工具菜单的无障碍名称和展开状态。视频模式从伴读输入框打开语言、联网和制作选项。全面吸收 Orca + Cindy 极致对话体验：createChatAutoScroll 隔离纯 JS 镜像 + 阅读位置记忆 + 未读新回复标记（unreadStartIndex/unreadCount）+ 上方提问回跳检测（prevQuestionAbove）；新增 AiPrevQuestionChip、AiNewRowsMarker、AiInterruptedContinueBanner、AiContextUsageRing（Canvas 进度环 + 悬停详情卡）；升级 AiScrollToBottomPill（未读数提示）、AiMessageNavRail（滚轮切轮 + 提问关键词筛选浮层）、AiComposerQueueTray（立即发送打断插话）、AiAnswerActionBar（回答操作栏保留固定朗读位）、AiSelectableMessageRow（回溯到此轮 + 自定义确认浮层）、AiMultiSelectActionBar（生成问答长图）、AiUnifiedComposer（长粘贴自动折叠胶囊 + ⌘Enter 插话纠偏 + 空框 ↑/↓ 历史提问回溯 + 上下文容量环 + 聚焦态通知 + 输入节流打点）。
+ * [OUTPUT]: 助理可在发送前选择单次网页搜索。建议按原生占位文字换行。空框聚焦时 Tab 采纳建议，Esc 放弃。支持将回底和问题跳转嵌入工具栏。系统减少动态效果时直接定位新问题。回底动画期间保留流式跟随。手动上翻立即暂停。以正文末端测量清除已可见的新回复。公开问答工具菜单的无障碍名称和展开状态。视频模式从伴读输入框打开语言、联网和制作选项。全面吸收 Orca + Cindy 极致对话体验：createChatAutoScroll 隔离纯 JS 镜像 + 阅读位置记忆 + 未读新回复标记（unreadStartIndex/unreadCount）+ 上方提问回跳检测（prevQuestionAbove）；新增 AiPrevQuestionChip、AiNewRowsMarker、AiInterruptedContinueBanner、AiContextUsageRing（Canvas 进度环 + 悬停详情卡）；升级 AiScrollToBottomPill（未读数提示）、AiMessageNavRail（滚轮切轮 + 提问关键词筛选浮层）、AiComposerQueueTray（立即发送打断插话）、AiAnswerActionBar（回答操作栏保留固定朗读位）、AiSelectableMessageRow（回溯到此轮 + 自定义确认浮层）、AiMultiSelectActionBar（生成问答长图）、AiUnifiedComposer（长粘贴自动折叠胶囊 + ⌘Enter 插话纠偏 + 空框 ↑/↓ 历史提问回溯 + 上下文容量环 + 聚焦态通知 + 输入节流打点）。
  * [POS]: Shared Designme.dev-inspired conversational AI primitives reused across ArticleReader, MediaCompanionPanel, and BookReaderInspector
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -43,6 +43,7 @@ import {
   Feather,
   FileText,
   History,
+  Globe,
   ImageIcon,
   Layers,
   MessageSquare,
@@ -2884,6 +2885,7 @@ export function AiUnifiedComposer(props: {
   contextUsage?: () => ChatContextUsage | null;
   onFocusedChange?: (focused: boolean) => void;
   onUserTyping?: () => void;
+  webSearch?: { enabled: () => boolean; toggle: () => void };
   prediction?: { text: () => string; dismiss: () => void };
   inputRef?: (r: InputRef | null) => void;
 }) {
@@ -3577,6 +3579,11 @@ export function AiUnifiedComposer(props: {
           </If>
         </View>
 
+        <If when={props.mode() === "ask" && !!props.webSearch?.enabled()}>
+          <Text testID="assistant-web-notice" class="text-[11.5px] text-muted-foreground">
+            {t("assistant.webNotice")}
+          </Text>
+        </If>
         {/* Integrated Bottom Toolbar Inside the Same Card */}
         <View class="flex-row items-center justify-between gap-2 pt-0.5">
           <View class="flex-row items-center gap-1 flex-1 min-w-0">
@@ -3751,7 +3758,9 @@ export function AiUnifiedComposer(props: {
             <QuickPromptsPopover
               disabled={props.busy}
               onRunPrompt={(body) => {
-                if (props.onPickPrompt) {
+                if (props.webSearch?.enabled()) {
+                  props.onChange(body);
+                } else if (props.onPickPrompt) {
                   props.onPickPrompt(body);
                 } else {
                   props.onChange(body);
@@ -3761,6 +3770,19 @@ export function AiUnifiedComposer(props: {
               onFillPrompt={(body) => props.onChange(body)}
             />
 
+            <If when={!!props.webSearch && props.mode() === "ask"}>
+              <View role="button" focusable={false} testID="assistant-web-search"
+                accessibilityLabel={t("assistant.webSearch")}
+                accessibilityState={{ selected: !!props.webSearch?.enabled(), disabled: props.busy() }}
+                tooltip={<SipTooltip label={() => t(props.webSearch?.enabled() ? "assistant.webOff" : "assistant.webSearch")} />}
+                onPress={() => { if (!props.busy()) props.webSearch?.toggle(); }}
+                style={{ cursor: props.busy() ? "default" : "pointer", flexShrink: 0, opacity: props.busy() ? 0.45 : 1 }}
+                class={props.webSearch?.enabled()
+                  ? "w-7 h-7 rounded-full items-center justify-center bg-primary"
+                  : "w-7 h-7 rounded-full items-center justify-center hover:bg-accent active:opacity-75"}>
+                <Ico icon={Globe} size={15} class={props.webSearch?.enabled() ? "text-primary-foreground" : "text-muted-foreground"} />
+              </View>
+            </If>
             {/* Magpie-Style Model & Reasoning Effort Switcher */}
             <ChatModelPicker />
 
