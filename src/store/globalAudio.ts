@@ -279,8 +279,12 @@ function startAudioSession(
     void owner
       .play()
       .then(() => {
-        if (req !== playSeq || owner !== player || !globalAudioPlaying()) {
-          if (owner === player) owner.pause();
+        if (req !== playSeq || owner !== player) {
+          if (owner === player && !globalAudioPlaying()) owner.pause();
+          return;
+        }
+        if (!globalAudioPlaying()) {
+          owner.pause();
           return;
         }
         if (owner.state === "playing" && globalAudioTime() > playAnchorSec + 0.02) {
@@ -480,8 +484,12 @@ export function toggleGlobalEpisodePlay() {
   void owner
     .play()
     .then(() => {
-      if (req !== playSeq || owner !== player || !globalAudioPlaying()) {
-        if (owner === player) owner.pause();
+      if (req !== playSeq || owner !== player) {
+        if (owner === player && !globalAudioPlaying()) owner.pause();
+        return;
+      }
+      if (!globalAudioPlaying()) {
+        owner.pause();
         return;
       }
       if (owner.state === "playing" && globalAudioTime() > playAnchorSec + 0.02) {

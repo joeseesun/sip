@@ -398,7 +398,15 @@ export function MediaWorkspace(props: { sidebarInline?: boolean; onToggleNavigat
       embedBufferTimer=undefined;
     }
   }
+  let handoffAutoPlayTimer: ReturnType<typeof setTimeout> | undefined;
+  function clearHandoffAutoPlayTimer() {
+    if (handoffAutoPlayTimer !== undefined) {
+      clearTimeout(handoffAutoPlayTimer);
+      handoffAutoPlayTimer = undefined;
+    }
+  }
   function clearAllMediaTimers(){
+    clearHandoffAutoPlayTimer();
     clearNativeStallTimer();
     clearNativeWatchTimer();
     clearNativeExpiryTimer();
@@ -693,8 +701,10 @@ export function MediaWorkspace(props: { sidebarInline?: boolean; onToggleNavigat
         const isPlayableAudio = !det.episode.videoId && Boolean(det.episode.audioUrl || det.study?.audioPath);
         const isPlayableVideo = Boolean(det.episode.videoId);
         if (isPlayableAudio || isPlayableVideo) {
-          setTimeout(() => {
-            if (lastLoadedId === targetId && untracked(() => paused())) {
+          clearHandoffAutoPlayTimer();
+          handoffAutoPlayTimer = setTimeout(() => {
+            handoffAutoPlayTimer = undefined;
+            if (lastLoadedId === targetId && untracked(() => paused()) && !audioPlayer) {
               if (isPlayableVideo && targetSec > 0) seekTo(targetSec);
               else togglePlay();
             }
@@ -1088,6 +1098,7 @@ export function MediaWorkspace(props: { sidebarInline?: boolean; onToggleNavigat
   function togglePlay() {
     const ep = activeEpisodeDetail()?.episode;
     if (!ep) return;
+    clearHandoffAutoPlayTimer();
     listening.cancelResume();
     if (paused() && isGlobalEpisodeActive()) {
       stopGlobalEpisode();
@@ -1174,7 +1185,11 @@ export function MediaWorkspace(props: { sidebarInline?: boolean; onToggleNavigat
         void p
           .play()
           .then(() => {
-            if (req !== playRequestId || paused()) {
+            if (req !== playRequestId) {
+              if (paused() && p === audioPlayer) p.pause();
+              return;
+            }
+            if (paused()) {
               if (p === audioPlayer) p.pause();
               return;
             }
@@ -1204,6 +1219,7 @@ export function MediaWorkspace(props: { sidebarInline?: boolean; onToggleNavigat
   }
 
   function seekTo(seconds: number) {
+    clearHandoffAutoPlayTimer();
     const dur = duration();
     const sec = Math.max(0, dur > 0 ? Math.min(dur, seconds) : seconds);
     currentTime.set(sec);playhead.set(sec);
@@ -1243,7 +1259,11 @@ export function MediaWorkspace(props: { sidebarInline?: boolean; onToggleNavigat
       void p
         .play()
         .then(() => {
-          if (req !== playRequestId || paused()) {
+          if (req !== playRequestId) {
+            if (paused() && p === audioPlayer) p.pause();
+            return;
+          }
+          if (paused()) {
             if (p === audioPlayer) p.pause();
             return;
           }
