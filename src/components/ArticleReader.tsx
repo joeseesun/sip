@@ -2106,7 +2106,11 @@ export function ArticleReader(props: {
       return;
     }
     const intent = detectImageIntent(q);
-    if (aiChatMode() === "draw" || intent.mode === "direct") {
+    const explicitImageRequest =
+      aiChatMode() === "draw" ||
+      Boolean(parseImageCommand(q)) ||
+      /(?:调用|使用|用)\s*(?:图片|生图|画图|图像|视觉).{0,8}(?:模型|工具|引擎)/i.test(q);
+    if (explicitImageRequest) {
       const promptText = intent.mode === "direct" ? intent.prompt : (parseImageCommand(q) || q);
       await runArticleImageGen(promptText, q, undefined, undefined, q, undefined, {
         isDrawMode: aiChatMode() === "draw",

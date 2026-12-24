@@ -2917,6 +2917,9 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
         "/assistant/ask" => state
             .rt
             .block_on(crate::learning_assistant::ask_assistant(&state, &payload))?,
+        "/assistant/enrich-refs" => state
+            .rt
+            .block_on(crate::learning_assistant::enrich_external_refs(&state, &payload))?,
         "/assistant/clear" => crate::learning_assistant::clear_chat(&state)?,
         "/assistant/rewind" => {
             let keep = payload

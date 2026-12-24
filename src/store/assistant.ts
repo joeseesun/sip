@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Sip API 提供助理对话、配置与下一步。appStore 提供导航与流式读取。
- * [OUTPUT]: 普通提问按本轮选择传递网页搜索。主动消息沿用界面语言。输入、放弃与历史修改废弃本轮预测。指定划线按编号出题，核对后才进入助理。提问保留可见引文和作答。对读在等待、重试和回看时保持两段顺序。出处区分文章、划线和词条。历史消息从相邻短答恢复原句。问答携带界面语言。导读和练习使用当前模型与流式显示。限时选读与观点对照直接走本地选编。文章反馈携带展示的原句。写入阅读偏好后直接采用重排结果。隔离对话、配置、记忆和建议的回执。停止或断线保留已读片段。原句和作答重试沿用学习轮次。清空和回退废弃旧结果。
+ * [OUTPUT]: 主动消息沿用界面语言。输入、放弃与历史修改废弃本轮预测。指定划线按编号出题，核对后才进入助理。提问保留可见引文和作答。对读在等待、重试和回看时保持两段顺序。出处区分文章、划线和词条。历史消息从相邻短答恢复原句。问答携带界面语言。导读和练习使用当前模型与流式显示。限时选读与观点对照直接走本地选编。文章反馈携带展示的原句。写入阅读偏好后直接采用重排结果。隔离对话、配置、记忆和建议的回执。停止或断线保留已读片段。原句和作答重试沿用学习轮次。清空和回退废弃旧结果。
  * [POS]: 供助理页面、侧栏和设置弹窗共享。定时心跳独立于主动问答。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -470,15 +470,15 @@ export async function retryAssistantStudy(id: string): Promise<void> {
   await sendAssistantTurn(request.question, request.intent, row);
 }
 
-export async function askLearningAssistant(question: string, intent?: AssistantIntent, webSearch = false): Promise<void> {
+export async function askLearningAssistant(question: string, intent?: AssistantIntent): Promise<void> {
   const q = question.trim();
   if (!q || activeTurn) return;
   const last = assistantMessages().at(-1);
   const sameChat = !intent && !last?.interruption?.intent && last?.interruption?.question === q;
-  await sendAssistantTurn(q, intent, sameChat ? last : undefined, webSearch);
+  await sendAssistantTurn(q, intent, sameChat ? last : undefined);
 }
 
-async function sendAssistantTurn(q: string, intent?: AssistantIntent, previous?: AssistantChatRow, webSearch = false) {
+async function sendAssistantTurn(q: string, intent?: AssistantIntent, previous?: AssistantChatRow) {
   cancelHeartbeatReceipt();
   const now = Date.now();
   const id = `${now}-${++turnSequence}`;
@@ -525,7 +525,6 @@ async function sendAssistantTurn(q: string, intent?: AssistantIntent, previous?:
       clientMessageId: turn.assistantMessageId,
       ...(offline ? (intent === "five" ? { quickRead: true } : { compareRead: true }) : {
         study: intent, studyTurnId,
-        ...(!intent && webSearch ? { deepseekWebSearch: true } : {}),
         composerPrediction: turn.predict && predictionEnabled(),
         providerId: activeChatProviderId() || undefined,
         model: activeChatModel() || undefined,

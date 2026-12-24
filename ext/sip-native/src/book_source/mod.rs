@@ -72,12 +72,41 @@ fn norm_book_key(title: &str, author: &str) -> String {
     format!("{}::{}", clean(title), clean(author))
 }
 
-fn build_search_url(src: &LegadoBookSource, key: &str, page: i64) -> Option<(String, schema::UrlOption)> {
+fn resolve_search_url_template(
+    state: &SipState,
+    src: &LegadoBookSource,
+    key: &str,
+    page: i64,
+) -> Option<(String, schema::UrlOption)> {
     let raw = src.search_url.as_deref()?.trim();
     if raw.is_empty() {
         return None;
     }
-    let (url_tpl, mut opt) = parse_url_option(raw);
+    let resolved_raw = if raw.starts_with("@js:") || raw.starts_with("<js>") {
+        let code = if let Some(rest) = raw.strip_prefix("@js:") {
+            rest.trim()
+        } else {
+            let after = raw.strip_prefix("<js>").unwrap_or(raw);
+            after.split("</js>").next().unwrap_or(after).trim()
+        };
+        let js_env = js_env_for(state, src, ExecutionIntent::InteractiveUser);
+        let mut ctx = EvalContext {
+            base_url: src.book_source_url.clone(),
+            key: key.to_string(),
+            page,
+            book_origin: src.origin(),
+            ..Default::default()
+        };
+        let js_out = js_sandbox::eval_js(&js_env, code, "", "", &mut ctx).ok()?;
+        let trimmed = js_out.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        trimmed.to_string()
+    } else {
+        raw.to_string()
+    };
+    let (url_tpl, mut opt) = parse_url_option(&resolved_raw);
     let encoded_key = encode_query_with_charset(key, opt.charset.as_deref());
     let replaced_url = resolve_url(
         &src.book_source_url,
@@ -351,40 +380,56 @@ pub async fn rpc_health_check(state: &SipState, payload: &Value) -> Result<Value
         })
         .collect();
 
-    let sem = Arc::new(Semaphore::new(4));
-    let mut results = Vec::new();
+    let sem = Arc::new(Semaphore::new(6));
+    let mut join_set = tokio::task::JoinSet::new();
+    let global_state = SipState::global()?;
     for row in targets {
         let Some(src) = row.parsed() else {
             continue;
         };
-        let _permit = sem.acquire().await.ok();
-        let opt = schema::UrlOption {
-            method: "GET".to_string(),
-            ..Default::default()
-        };
-        match fetch_legado_url(
-            state,
-            &src.origin(),
-            src.concurrent_rate.as_deref().unwrap_or(""),
-            src.header.as_deref(),
-            &src.book_source_url,
-            &opt,
-            ExecutionIntent::InteractiveUser,
-        )
-        .await
-        {
-            Ok((_, _, ms)) => {
-                let _ = db::update_source_health(&state.book_db.lock(), &row.source_url, true, Some(ms), false, "");
-                results.push(json!({ "sourceUrl": row.source_url, "ok": true, "latencyMs": ms }));
+        let sem_c = Arc::clone(&sem);
+        let st_c = Arc::clone(&global_state);
+        let source_url = row.source_url.clone();
+        join_set.spawn(async move {
+            let _permit = sem_c.acquire().await.ok();
+            let opt = schema::UrlOption {
+                method: "GET".to_string(),
+                ..Default::default()
+            };
+            let origin = src.origin();
+            let fut = fetch_legado_url(
+                &st_c,
+                &origin,
+                src.concurrent_rate.as_deref().unwrap_or(""),
+                src.header.as_deref(),
+                &src.book_source_url,
+                &opt,
+                ExecutionIntent::InteractiveUser,
+            );
+            match tokio::time::timeout(std::time::Duration::from_secs(6), fut).await {
+                Ok(Ok((_, _, ms))) => {
+                    let _ = db::update_source_health(&st_c.book_db.lock(), &source_url, true, Some(ms), false, "");
+                    json!({ "sourceUrl": source_url, "ok": true, "latencyMs": ms })
+                }
+                Ok(Err(SourceError::NeedsVerification(msg))) => {
+                    let _ = db::update_source_health(&st_c.book_db.lock(), &source_url, false, None, true, &msg);
+                    json!({ "sourceUrl": source_url, "ok": false, "needsVerify": true, "error": msg })
+                }
+                Ok(Err(err)) => {
+                    let _ = db::update_source_health(&st_c.book_db.lock(), &source_url, false, None, false, &err.to_string());
+                    json!({ "sourceUrl": source_url, "ok": false, "error": err.to_string() })
+                }
+                Err(_) => {
+                    let _ = db::update_source_health(&st_c.book_db.lock(), &source_url, false, None, false, "连接超时");
+                    json!({ "sourceUrl": source_url, "ok": false, "error": "连接超时" })
+                }
             }
-            Err(SourceError::NeedsVerification(msg)) => {
-                let _ = db::update_source_health(&state.book_db.lock(), &row.source_url, false, None, true, &msg);
-                results.push(json!({ "sourceUrl": row.source_url, "ok": false, "needsVerify": true, "error": msg }));
-            }
-            Err(err) => {
-                let _ = db::update_source_health(&state.book_db.lock(), &row.source_url, false, None, false, &err.to_string());
-                results.push(json!({ "sourceUrl": row.source_url, "ok": false, "error": err.to_string() }));
-            }
+        });
+    }
+    let mut results = Vec::new();
+    while let Some(joined) = join_set.join_next().await {
+        if let Ok(v) = joined {
+            results.push(v);
         }
     }
     let list = rpc_list_sources(state)?;
@@ -491,7 +536,7 @@ pub async fn rpc_search(state: &SipState, payload: &Value) -> Result<Value> {
     let mut handles = Vec::new();
 
     for src in sources {
-        let Some((url, opt)) = build_search_url(&src, query, 1) else {
+        let Some((url, opt)) = resolve_search_url_template(state, &src, query, 1) else {
             continue;
         };
         let Some(rule) = src.rule_search.clone() else {
@@ -588,14 +633,67 @@ pub async fn rpc_search(state: &SipState, payload: &Value) -> Result<Value> {
     }))
 }
 
+fn has_nonempty_opt(v: &Option<String>) -> bool {
+    v.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false)
+}
+
+fn effective_explore_rule(src: &LegadoBookSource) -> Option<schema::RuleBookList> {
+    let explore = src.rule_explore.as_ref();
+    let search = src.rule_search.as_ref();
+    let explore_has_list = explore.map(|r| has_nonempty_opt(&r.book_list)).unwrap_or(false);
+    if !explore_has_list {
+        return search.cloned().filter(|r| has_nonempty_opt(&r.book_list));
+    }
+    let mut merged = explore.cloned().unwrap_or_default();
+    if let Some(s) = search {
+        macro_rules! fill {
+            ($field:ident) => {
+                if !has_nonempty_opt(&merged.$field) && has_nonempty_opt(&s.$field) {
+                    merged.$field = s.$field.clone();
+                }
+            };
+        }
+        fill!(name);
+        fill!(author);
+        fill!(intro);
+        fill!(kind);
+        fill!(last_chapter);
+        fill!(word_count);
+        fill!(cover_url);
+        fill!(book_url);
+    }
+    Some(merged)
+}
+
 pub fn rpc_explore_list(state: &SipState) -> Result<Value> {
     let sources = db::list_sources(&state.book_db.lock())?;
-    let mut out = Vec::new();
+    let mut ranked: Vec<((u8, bool, i64, std::cmp::Reverse<i64>), Value)> = Vec::new();
+    let mut hidden_verify_count = 0usize;
+    let mut hidden_broken_count = 0usize;
     for r in sources {
         if !r.has_explore || !r.enabled {
             continue;
         }
-        let Some(src) = r.parsed() else { continue };
+        if r.health_tier == "verify" {
+            hidden_verify_count += 1;
+            continue;
+        }
+        if r.health_tier == "muted" || r.consecutive_failures > 0 {
+            hidden_broken_count += 1;
+            continue;
+        }
+        if r.health_tier != "fast" && r.health_tier != "stable" {
+            hidden_broken_count += 1;
+            continue;
+        }
+        let Some(src) = r.parsed() else {
+            hidden_broken_count += 1;
+            continue;
+        };
+        if effective_explore_rule(&src).is_none() {
+            hidden_broken_count += 1;
+            continue;
+        }
         let cats = src
             .explore_url
             .as_deref()
@@ -607,14 +705,37 @@ pub fn rpc_explore_list(state: &SipState) -> Result<Value> {
         if cats.is_empty() {
             continue;
         }
-        out.push(json!({
-            "sourceUrl": r.source_url,
-            "name": r.name,
-            "needsVerify": r.health_tier == "verify",
-            "categories": cats,
-        }));
+        let tier_rank = match r.health_tier.as_str() {
+            "fast" => 0u8,
+            _ => 1u8,
+        };
+        let has_latency = r.avg_latency_ms.is_some();
+        let latency_sort = r.avg_latency_ms.unwrap_or(i64::MAX);
+        let sort_key = (
+            tier_rank,
+            !has_latency,
+            latency_sort,
+            std::cmp::Reverse((r.health_score * 100.0) as i64),
+        );
+        ranked.push((
+            sort_key,
+            json!({
+                "sourceUrl": r.source_url,
+                "name": r.name,
+                "needsVerify": false,
+                "healthTier": r.health_tier,
+                "avgLatencyMs": r.avg_latency_ms,
+                "categories": cats,
+            }),
+        ));
     }
-    Ok(json!({ "sources": out }))
+    ranked.sort_by_key(|(k, _)| *k);
+    let out: Vec<Value> = ranked.into_iter().map(|(_, v)| v).collect();
+    Ok(json!({
+        "sources": out,
+        "hiddenVerifyCount": hidden_verify_count,
+        "hiddenBrokenCount": hidden_broken_count,
+    }))
 }
 
 pub async fn rpc_explore_books(state: &SipState, payload: &Value) -> Result<Value> {
@@ -623,14 +744,14 @@ pub async fn rpc_explore_books(state: &SipState, payload: &Value) -> Result<Valu
     let page = payload.get("page").and_then(Value::as_i64).unwrap_or(1).max(1);
     let row = db::get_source(&state.book_db.lock(), source_url)?.ok_or_else(|| anyhow!("书源不存在"))?;
     let src = row.parsed().ok_or_else(|| anyhow!("书源规则无效"))?;
-    let rule = src.rule_explore.clone().or_else(|| src.rule_search.clone()).ok_or_else(|| anyhow!("该书源未配置发现规则"))?;
+    let rule = effective_explore_rule(&src).ok_or_else(|| anyhow!("该书源未配置发现规则"))?;
 
     let (u_tpl, opt) = parse_url_option(cat_url);
     let final_req_url = resolve_url(
         &src.book_source_url,
         &u_tpl.replace("{{page}}", &page.to_string()),
     );
-    let (html, final_url, ms) = fetch_legado_url(
+    let (html, final_url, ms) = match fetch_legado_url(
         state,
         &src.origin(),
         src.concurrent_rate.as_deref().unwrap_or(""),
@@ -640,7 +761,21 @@ pub async fn rpc_explore_books(state: &SipState, payload: &Value) -> Result<Valu
         ExecutionIntent::InteractiveUser,
     )
     .await
-    .map_err(|e| anyhow!("{e}"))?;
+    {
+        Ok(res) => res,
+        Err(e) => {
+            let needs_verify = matches!(e, SourceError::NeedsVerification(_));
+            let _ = db::update_source_health(
+                &state.book_db.lock(),
+                &src.book_source_url,
+                false,
+                None,
+                needs_verify,
+                &e.to_string(),
+            );
+            return Err(anyhow!("{e}"));
+        }
+    };
     let _ = db::update_source_health(&state.book_db.lock(), &src.book_source_url, true, Some(ms), false, "");
     let js_env = js_env_for(state, &src, ExecutionIntent::InteractiveUser);
     let src_clone = src.clone();
@@ -690,11 +825,15 @@ async fn fetch_book_toc(
             ..Default::default()
         };
         let info = src_c.rule_book_info.clone().unwrap_or_default();
-        let t = info.name.as_deref().map(|r| eval_rule_string(&p, r, &mut ctx, Some(&js_env), false)).unwrap_or_default();
-        let a = info.author.as_deref().map(|r| eval_rule_string(&p, r, &mut ctx, Some(&js_env), false)).unwrap_or_default();
-        let d = info.intro.as_deref().map(|r| eval_rule_string(&p, r, &mut ctx, Some(&js_env), false)).unwrap_or_default();
-        let cv = info.cover_url.as_deref().map(|r| eval_rule_string(&p, r, &mut ctx, Some(&js_env), true)).unwrap_or_default();
-        let tu = info.toc_url.as_deref().map(|r| eval_rule_string(&p, r, &mut ctx, Some(&js_env), true)).unwrap_or_default();
+        let info_payload = match info.init.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(init_r) => rule_engine::eval_rule_payload(&p, init_r, &mut ctx, Some(&js_env)),
+            None => p.clone(),
+        };
+        let t = info.name.as_deref().map(|r| eval_rule_string(&info_payload, r, &mut ctx, Some(&js_env), false)).unwrap_or_default();
+        let a = info.author.as_deref().map(|r| eval_rule_string(&info_payload, r, &mut ctx, Some(&js_env), false)).unwrap_or_default();
+        let d = info.intro.as_deref().map(|r| eval_rule_string(&info_payload, r, &mut ctx, Some(&js_env), false)).unwrap_or_default();
+        let cv = info.cover_url.as_deref().map(|r| eval_rule_string(&info_payload, r, &mut ctx, Some(&js_env), true)).unwrap_or_default();
+        let tu = info.toc_url.as_deref().map(|r| eval_rule_string(&info_payload, r, &mut ctx, Some(&js_env), true)).unwrap_or_default();
         (t.trim().to_string(), a.trim().to_string(), d.trim().to_string(), cv.trim().to_string(), tu.trim().to_string())
     })
     .await?;
@@ -718,7 +857,8 @@ async fn fetch_book_toc(
         if cur_u.is_empty() || !visited.insert(cur_u.clone()) {
             break;
         }
-        let (toc_html, toc_final) = if cur_u == final_info_url {
+        let (clean_toc_u, toc_opt) = parse_url_option(&cur_u);
+        let (toc_html, toc_final) = if clean_toc_u == final_info_url {
             (info_html.clone(), final_info_url.clone())
         } else {
             let (h, f, _) = fetch_legado_url(
@@ -726,8 +866,8 @@ async fn fetch_book_toc(
                 &src.origin(),
                 src.concurrent_rate.as_deref().unwrap_or(""),
                 src.header.as_deref(),
-                &cur_u,
-                &opt,
+                &clean_toc_u,
+                &toc_opt,
                 intent,
             )
             .await
@@ -770,7 +910,88 @@ async fn fetch_book_toc(
         next_url = next_opt;
     }
 
+    // Fallback: if following toc_url produced no chapters, check chapters embedded in the book info page itself
+    if chapters.is_empty() && initial_toc_url != final_info_url {
+        let src_c = src.clone();
+        let rule_c = toc_rule.clone();
+        let js_env_fb = js_env_for(state, src, intent);
+        let info_html_fb = info_html.clone();
+        let final_info_fb = final_info_url.clone();
+        if let Ok(fb_chaps) = tokio::task::spawn_blocking(move || {
+            let p = EvalPayload::from_source(&info_html_fb);
+            let mut ctx = EvalContext {
+                base_url: final_info_fb.clone(),
+                book_origin: src_c.origin(),
+                book_url: final_info_fb,
+                ..Default::default()
+            };
+            let list_r = rule_c.chapter_list.as_deref().unwrap_or("");
+            let name_r = rule_c.chapter_name.as_deref().unwrap_or("text");
+            let url_r = rule_c.chapter_url.as_deref().unwrap_or("href");
+            let mut chs = Vec::new();
+            for it in eval_rule_list(&p, list_r, &mut ctx, Some(&js_env_fb)) {
+                let cname = eval_rule_string(&it, name_r, &mut ctx, Some(&js_env_fb), false).trim().to_string();
+                let curl = eval_rule_string(&it, url_r, &mut ctx, Some(&js_env_fb), true).trim().to_string();
+                if !cname.is_empty() && !curl.is_empty() {
+                    chs.push((cname, curl));
+                }
+            }
+            chs
+        })
+        .await
+        {
+            chapters = fb_chaps;
+        }
+    }
+
     Ok((title, author, intro, if !cover.is_empty() { cover } else { String::new() }, chapters))
+}
+
+async fn download_and_save_book_cover(
+    covers_dir: &std::path::Path,
+    book_id: &str,
+    cover_url: &str,
+    source_origin: &str,
+) -> Option<String> {
+    let trimmed = cover_url.trim();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return None;
+    }
+    if net::validate_safe_url(trimmed).is_err() {
+        return None;
+    }
+    let http = crate::http_client::client();
+    let resp = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        http.get(trimmed)
+            .header("Referer", format!("{}/", source_origin.trim_end_matches('/')))
+            .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+            .send(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let mime = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("image/jpeg")
+        .to_ascii_lowercase();
+    let ext = if mime.contains("png") {
+        "png"
+    } else if mime.contains("webp") {
+        "webp"
+    } else {
+        "jpg"
+    };
+    let bytes = resp.bytes().await.ok()?;
+    if bytes.len() > 5 * 1024 * 1024 {
+        return None;
+    }
+    crate::book_extract::save_extracted_cover(covers_dir, book_id, &bytes, ext)
 }
 
 pub async fn rpc_add_book(state: &SipState, payload: &Value) -> Result<Value> {
@@ -779,11 +1000,12 @@ pub async fn rpc_add_book(state: &SipState, payload: &Value) -> Result<Value> {
     let fallback_title = payload.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
     let fallback_author = payload.get("author").and_then(Value::as_str).unwrap_or("").trim().to_string();
     let fallback_intro = payload.get("intro").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let fallback_cover = payload.get("coverUrl").and_then(Value::as_str).unwrap_or("").trim().to_string();
 
     let row = db::get_source(&state.book_db.lock(), source_url)?.ok_or_else(|| anyhow!("书源不存在"))?;
     let src = row.parsed().ok_or_else(|| anyhow!("书源规则无效"))?;
 
-    let (t, a, d, _cover, chapters) = fetch_book_toc(state, &src, book_url, ExecutionIntent::InteractiveUser).await?;
+    let (t, a, d, cover, chapters) = fetch_book_toc(state, &src, book_url, ExecutionIntent::InteractiveUser).await?;
     if chapters.is_empty() {
         return Err(anyhow!("未解析到目录章节，请尝试其他书源"));
     }
@@ -791,9 +1013,12 @@ pub async fn rpc_add_book(state: &SipState, payload: &Value) -> Result<Value> {
     let final_title = if !t.is_empty() { t } else { fallback_title };
     let final_author = if !a.is_empty() { a } else { fallback_author };
     let final_intro = if !d.is_empty() { d } else { fallback_intro };
+    let final_cover_url = if !cover.is_empty() { cover } else { fallback_cover };
     let book_id = format!("net:{}", &sha256_bytes(format!("{final_title}::{final_author}").as_bytes())[..16]);
     let now = chrono::Utc::now().timestamp_millis();
     let latest_title = chapters.last().map(|(ct, _)| ct.clone()).unwrap_or_default();
+    let covers_dir = state.book_db.lock().covers_dir();
+    let saved_cover_path = download_and_save_book_cover(&covers_dir, &book_id, &final_cover_url, &src.origin()).await;
 
     let item = BookItem {
         id: book_id.clone(),
@@ -805,7 +1030,7 @@ pub async fn rpc_add_book(state: &SipState, payload: &Value) -> Result<Value> {
         title: final_title,
         author: final_author,
         language: "zh-CN".to_string(),
-        cover_path: None,
+        cover_path: saved_cover_path,
         status: "unread".to_string(),
         progress_fraction: 0.0,
         last_cfi: String::new(),
@@ -834,39 +1059,52 @@ pub async fn rpc_add_book(state: &SipState, payload: &Value) -> Result<Value> {
 
     {
         let db_g = state.book_db.lock();
-        db_g.upsert_book(&item)?;
-        db_g.conn().execute(
-            "INSERT INTO legado_books
-             (book_id, active_source_url, source_name, book_url, toc_url,
-              latest_chapter_title, total_chapters, cached_chapters, unread_new_chapters,
-              current_chapter_idx, purify_enabled, variable_json, alt_sources_json, last_checked_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,0,0,0,1,'{}','[]',?8)
-             ON CONFLICT(book_id) DO UPDATE SET
-               active_source_url=excluded.active_source_url,
-               source_name=excluded.source_name,
-               book_url=excluded.book_url,
-               latest_chapter_title=excluded.latest_chapter_title,
-               total_chapters=excluded.total_chapters,
-               last_checked_at=excluded.last_checked_at",
-            params![
-                book_id,
-                src.book_source_url,
-                src.book_source_name,
-                book_url,
-                book_url,
-                latest_title,
-                chapters.len() as i64,
-                now
-            ],
-        )?;
-        db_g.conn().execute("DELETE FROM legado_chapters WHERE book_id = ?1", params![book_id])?;
-        let mut stmt = db_g.conn().prepare(
-            "INSERT INTO legado_chapters (book_id, chapter_idx, title, norm_num, norm_title, chapter_url, body_html, body_text, word_count, cached_at)
-             VALUES (?1,?2,?3,?4,?5,?6,'','',0,0)",
-        )?;
-        for (idx, (cname, curl)) in chapters.iter().enumerate() {
-            let (nnum, ntitle) = solidify::normalize_chapter_title(cname);
-            stmt.execute(params![book_id, idx as i64, cname, nnum, ntitle, curl])?;
+        db_g.conn().execute_batch("BEGIN IMMEDIATE")?;
+        let write_res: Result<()> = (|| {
+            db_g.upsert_book(&item)?;
+            db_g.conn().execute(
+                "INSERT INTO legado_books
+                 (book_id, active_source_url, source_name, book_url, toc_url,
+                  latest_chapter_title, total_chapters, cached_chapters, unread_new_chapters,
+                  current_chapter_idx, purify_enabled, variable_json, alt_sources_json, last_checked_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,0,0,0,1,'{}','[]',?8)
+                 ON CONFLICT(book_id) DO UPDATE SET
+                   active_source_url=excluded.active_source_url,
+                   source_name=excluded.source_name,
+                   book_url=excluded.book_url,
+                   latest_chapter_title=excluded.latest_chapter_title,
+                   total_chapters=excluded.total_chapters,
+                   last_checked_at=excluded.last_checked_at",
+                params![
+                    book_id,
+                    src.book_source_url,
+                    src.book_source_name,
+                    book_url,
+                    book_url,
+                    latest_title,
+                    chapters.len() as i64,
+                    now
+                ],
+            )?;
+            db_g.conn().execute("DELETE FROM legado_chapters WHERE book_id = ?1", params![book_id])?;
+            let mut stmt = db_g.conn().prepare(
+                "INSERT INTO legado_chapters (book_id, chapter_idx, title, norm_num, norm_title, chapter_url, body_html, body_text, word_count, cached_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,'','',0,0)",
+            )?;
+            for (idx, (cname, curl)) in chapters.iter().enumerate() {
+                let (nnum, ntitle) = solidify::normalize_chapter_title(cname);
+                stmt.execute(params![book_id, idx as i64, cname, nnum, ntitle, curl])?;
+            }
+            Ok(())
+        })();
+        match write_res {
+            Ok(()) => {
+                db_g.conn().execute_batch("COMMIT")?;
+            }
+            Err(e) => {
+                let _ = db_g.conn().execute_batch("ROLLBACK");
+                return Err(e);
+            }
         }
     }
 
@@ -904,10 +1142,6 @@ pub async fn fetch_and_render_chapter(
         return Err(anyhow!("书源未配置正文规则 ruleContent"));
     };
 
-    let opt = schema::UrlOption {
-        method: "GET".to_string(),
-        ..Default::default()
-    };
     let mut visited = HashSet::new();
     let mut next_url = Some(ch_url.clone());
     let mut html_parts = Vec::new();
@@ -927,13 +1161,14 @@ pub async fn fetch_and_render_chapter(
         if next_ch_url.as_deref() == Some(cur_u.as_str()) {
             break;
         }
+        let (clean_ch_url, ch_opt) = parse_url_option(&cur_u);
         let (page_html, final_u, ms) = fetch_legado_url(
             state,
             &src.origin(),
             src.concurrent_rate.as_deref().unwrap_or(""),
             src.header.as_deref(),
-            &cur_u,
-            &opt,
+            &clean_ch_url,
+            &ch_opt,
             intent,
         )
         .await
@@ -1499,5 +1734,166 @@ mod tests {
         }];
         let (ps, _) = solidify::purify_chapter_html(raw, None, &rules, true);
         assert_eq!(ps, vec!["正经内容第一段。".to_string()]);
+    }
+
+    #[test]
+    fn explore_rule_falls_back_when_empty_object() {
+        let raw = r#"{
+          "bookSourceUrl": "https://example.com",
+          "bookSourceName": "得奇示例",
+          "ruleExplore": {},
+          "ruleSearch": {
+            "bookList": "class.item",
+            "name": "tag.a.0@text",
+            "bookUrl": "tag.a.0@href"
+          }
+        }"#;
+        let (parsed, _) = parse_sources_json(raw).unwrap();
+        let eff = effective_explore_rule(&parsed[0]).expect("should fall back to ruleSearch");
+        assert_eq!(eff.book_list.as_deref(), Some("class.item"));
+        assert_eq!(eff.name.as_deref(), Some("tag.a.0@text"));
+    }
+
+    #[test]
+    fn rule_engine_supports_shorthand_slices_own_text_and_attrs() {
+        let html = r#"<html><body>
+          <div class="box">
+            <a href="/book/1.html" onclick="go('/book/99.html')">书名一</a>
+            <img data-lazy="/covers/1.jpg" alt="封面"/>
+            <p>直属文字<span>子标签文字</span></p>
+            <p>第二段作者</p>
+            <div class="tags"><span>玄幻</span><span>连载</span><span>爽文</span></div>
+          </div>
+          <table id="tbl"><tbody>
+            <tr><td>表头</td></tr>
+            <tr><td>第一本</td></tr>
+            <tr><td>第二本</td></tr>
+          </tbody></table>
+        </body></html>"#;
+        let p = EvalPayload::from_source(html);
+        let mut ctx = EvalContext {
+            base_url: "https://www.sudugu.cc/".to_string(),
+            ..Default::default()
+        };
+        let box_items = eval_rule_list(&p, "class.box", &mut ctx, None);
+        assert_eq!(box_items.len(), 1);
+        let item = &box_items[0];
+        assert_eq!(eval_rule_string(item, "a.0@href", &mut ctx, None, true), "https://www.sudugu.cc/book/1.html");
+        assert_eq!(eval_rule_string(item, "p.1@text", &mut ctx, None, false), "第二段作者");
+        assert_eq!(eval_rule_string(item, "p.0@ownText", &mut ctx, None, false), "直属文字");
+        assert_eq!(eval_rule_string(item, "class.tags@tag.span[0:1]@text", &mut ctx, None, false), "玄幻\n连载");
+        assert_eq!(eval_rule_string(item, "img@data-lazy", &mut ctx, None, true), "https://www.sudugu.cc/covers/1.jpg");
+        assert_eq!(eval_rule_string(item, "a.0@onclick", &mut ctx, None, false), "go('/book/99.html')");
+        let a_el = eval_rule_list(item, "a.0", &mut ctx, None);
+        assert_eq!(eval_rule_string(&a_el[0], "@onclick", &mut ctx, None, false), "go('/book/99.html')");
+        let rows = eval_rule_list(&p, "#tbl@tbody@tr!0", &mut ctx, None);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(eval_rule_string(&rows[0], "td.0@text", &mut ctx, None, false), "第一本");
+    }
+
+    #[test]
+    fn parses_sudugu_explore_html_snippet() {
+        let html = r#"<html><body>
+          <div class="item">
+            <div class="image"><a href="/123/"><img src="/c.jpg" alt="道诡异仙"/></a></div>
+            <div class="itemtxt">
+              <h3><a href="/123/">道诡异仙</a></h3>
+              <p>作者：狐尾的笔</p>
+              <p>诡异的世界里，李火旺分不清哪边才是真实。</p>
+            </div>
+          </div>
+        </body></html>"#;
+        let src: LegadoBookSource = serde_json::from_str(r#"{
+          "bookSourceUrl": "https://www.sudugu.cc",
+          "bookSourceName": "速读谷",
+          "ruleExplore": {
+            "bookList": "class.item",
+            "name": "tag.img@alt",
+            "author": "class.itemtxt@p.0@text##作者：",
+            "coverUrl": "tag.img@src",
+            "intro": "class.itemtxt@p.1@text",
+            "bookUrl": "tag.a.0@href"
+          }
+        }"#).unwrap();
+        let rule = effective_explore_rule(&src).unwrap();
+        let books = parse_book_list_items(&src, &rule, html, "https://www.sudugu.cc/", "", 1, 120, None);
+        assert_eq!(books.len(), 1);
+        assert_eq!(books[0].name, "道诡异仙");
+        assert_eq!(books[0].author, "狐尾的笔");
+        assert_eq!(books[0].book_url, "https://www.sudugu.cc/123/");
+        assert_eq!(books[0].cover_url, "https://www.sudugu.cc/c.jpg");
+        assert!(books[0].intro.contains("李火旺"));
+    }
+
+    #[test]
+    fn evaluates_kuwo_json_template_and_init_rules() {
+        let search_json = r#"{"data":[{"book_id":"4791144003250203","title":"纵天神帝","author_name":"仙禽","cover_url":"https://openbookcover.yuewen.com/c.jpg"}]}"#;
+        let src: LegadoBookSource = serde_json::from_str(r#"{
+          "bookSourceUrl": "http://appi.kuwo.cn",
+          "bookSourceName": "酷我小说",
+          "ruleSearch": {
+            "bookList": "$.data",
+            "name": "$.title",
+            "author": "$.author_name",
+            "coverUrl": "$.cover_url",
+            "bookUrl": "/novels/api/book/{{$.book_id}}"
+          },
+          "ruleBookInfo": {
+            "init": "$.data",
+            "name": "$.title",
+            "tocUrl": "/novels/api/book/{{$.book_id}}/chapters?paging=0"
+          }
+        }"#).unwrap();
+        let books = parse_book_list_items(&src, src.rule_search.as_ref().unwrap(), search_json, "http://appi.kuwo.cn/novels/api/book/search", "神", 1, 100, None);
+        assert_eq!(books.len(), 1);
+        assert_eq!(books[0].name, "纵天神帝");
+        assert_eq!(books[0].book_url, "http://appi.kuwo.cn/novels/api/book/4791144003250203");
+
+        let info_json = r#"{"data":{"book_id":"4791144003250203","title":"纵天神帝"}}"#;
+        let p = EvalPayload::from_source(info_json);
+        let mut ctx = EvalContext {
+            base_url: "http://appi.kuwo.cn/novels/api/book/4791144003250203".to_string(),
+            ..Default::default()
+        };
+        let init_p = rule_engine::eval_rule_payload(&p, "$.data", &mut ctx, None);
+        assert_eq!(eval_rule_string(&init_p, "$.title", &mut ctx, None, false), "纵天神帝");
+        assert_eq!(
+            eval_rule_string(&init_p, "/novels/api/book/{{$.book_id}}/chapters?paging=0", &mut ctx, None, true),
+            "http://appi.kuwo.cn/novels/api/book/4791144003250203/chapters?paging=0"
+        );
+    }
+
+    #[test]
+    fn evaluates_yueyou_onclick_js_without_encoding_intermediate_spaces() {
+        let html = r#"<html><body>
+          <div class="v-list-item flex" onclick="newWebView('/b/226013.html', '', '')">
+            <div class="v-title">乡村神医</div>
+            <img src="https://cdn.p.yueyouxs.com/wap/226013/a.jpg"/>
+          </div>
+        </body></html>"#;
+        let src: LegadoBookSource = serde_json::from_str(r#"{
+          "bookSourceUrl": "http://m.suixkan.com",
+          "bookSourceName": "阅友小说",
+          "ruleSearch": {
+            "bookList": ".v-list-item",
+            "name": ".v-title@text",
+            "coverUrl": "img@src",
+            "bookUrl": "@onclick@js:result.match(/\\('(.*?)', '', ''\\)/)[1]"
+          }
+        }"#).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let js_env = JsExecEnv {
+            rt_handle: rt.handle().clone(),
+            state_ref: None,
+            source_origin: "http://m.suixkan.com".to_string(),
+            source_url: "http://m.suixkan.com".to_string(),
+            concurrent_rate: String::new(),
+            header_json: None,
+            intent: ExecutionIntent::InteractiveUser,
+        };
+        let books = parse_book_list_items(&src, src.rule_search.as_ref().unwrap(), html, "http://m.suixkan.com/s/1.html", "神医", 1, 180, Some(&js_env));
+        assert_eq!(books.len(), 1);
+        assert_eq!(books[0].book_url, "http://m.suixkan.com/b/226013.html");
+        assert_eq!(books[0].cover_url, "https://cdn.p.yueyouxs.com/wap/226013/a.jpg");
     }
 }

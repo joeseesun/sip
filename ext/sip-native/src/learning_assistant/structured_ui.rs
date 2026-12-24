@@ -28,6 +28,18 @@ pub fn detect_structured_ui_intent(question: &str, tool_names: &[&str]) -> Vec<&
         }
     };
 
+    if [
+        "思维导图", "脑图", "心智图", "流程图", "架构图", "时序图", "序列图", "状态图",
+        "类图", "er图", "甘特图", "桑基图", "四象限", "象限图", "看板图", "鱼骨图",
+        "韦恩图", "雷达图", "树状图", "关系图", "拓扑图", "饼图", "折线图", "柱状图",
+        "mermaid", "mindmap", "flowchart", "sequence diagram", "gantt", "diagram",
+    ]
+    .iter()
+    .any(|kw| q.contains(kw))
+    {
+        push_unique("mermaid");
+    }
+
     // 1. Recall: quizzes, flashcards, active testing
     if [
         "考考我", "出题", "自测", "测验", "闪卡", "抽认卡", "复习题", "练习题", "检验理解",
@@ -103,6 +115,9 @@ pub fn detect_structured_ui_intent(question: &str, tool_names: &[&str]) -> Vec<&
 
 fn template_for(kind: &str) -> &'static str {
     match kind {
+        "mermaid" => {
+            "```mermaid\nmindmap\n  root((中心主题))\n    分支一\n      要点 A\n      要点 B\n    分支二\n      要点 C\n```\n（Sip 内置 obsidianmd/pele 矢量渲染引擎：思维导图用 `mindmap` 缩进语法、流程图用 `flowchart TD/LR`、时序图用 `sequenceDiagram`、时间线用 `timeline`、四象限用 `quadrantChart`、饼图用 `pie`、甘特图用 `gantt` 等。严禁用 `├──` / `└──` 等 ASCII 字符画替代 ```mermaid 代码块。）"
+        }
         "digest" => {
             "```sip-ui digest\ntitle: 简短标题\n---\nclaim: 核心论断\nevidence: 支撑依据或数据（含分母/样本）\ncaveat: 适用边界或反例（可选）\nanchor: 真实来源链接或 [S1]/[12:34]（可选）\n```"
         }
@@ -277,6 +292,8 @@ mod tests {
             ("请结构化总结这篇报告的主要结论", &[], "digest"),
             ("Summarize the key takeaways with evidence", &[], "digest"),
             ("整理一下搜索到的这些资料", &["sip_research"], "digest"),
+            ("画一个思维导图介绍恐龙", &[], "mermaid"),
+            ("画一个 Transformer 架构流程图", &[], "mermaid"),
         ];
         for (q, tools, expected) in cases {
             let got = detect_structured_ui_intent(q, tools);

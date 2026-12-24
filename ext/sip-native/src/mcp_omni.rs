@@ -1,6 +1,6 @@
 /**
  * [INPUT]: depends on state::SipState, ambient_brain, bilibili, discovery, hn, hn_discussion, media, mcp_handlers, readability, social, social_discover, ted, wechat_mp, youtube, subcast_core::{ai, ctx::NoopSink, db, llm, ops, settings}
- * [OUTPUT]: 调研只查询已保存的 Reddit 文章。调研保留本机条目编号。catalog 检索完整发现目录。播客排除视频频道。exports smart_excerpt, query_platform_fanout, handle_fetch_content, handle_research, handle_translate, handle_generate_cards, handle_run_pipeline
+ * [OUTPUT]: exports smart_excerpt, query_platform_fanout, handle_fetch_content, handle_research, handle_translate, handle_generate_cards, handle_run_pipeline
  * [POS]: CLI-converged omnichannel acquisition, parallel fan-out, two-phase intelligence research, translation, card generation, and multi-stage pipeline engine shared by HTTP and stdio MCP
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -15,9 +15,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use subcast_core::{ai, ctx::NoopSink, db as subcast_db, llm, ops, settings};
 use tokio::task::JoinSet;
-
-#[path = "reddit_library.rs"]
-pub(crate) mod reddit_library;
 
 const PLATFORM_TIMEOUT: Duration = Duration::from_secs(10);
 const ENRICH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -666,10 +663,8 @@ fn attach_elapsed(val: &mut Value, t0: Instant) {
 
 // ── 2. Parallel Multi-Platform Fan-Out & Two-Phase Research Engine ──────────
 
-#[derive(serde::Serialize)]
+#[derive(Clone, Debug)]
 struct ResearchHit {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    id: Option<String>,
     platform: String,
     kind: String,
     title: String,
@@ -709,7 +704,6 @@ async fn query_one_platform_normalized(
                     if let Some(arr) = val["hits"].as_array() {
                         for h in arr {
                             hits.push(ResearchHit {
-                                id: h["id"].as_str().map(str::to_owned),
                                 platform: format!("local:{}", h["sourceKind"].as_str().unwrap_or("local")),
                                 kind: h["kind"].as_str().unwrap_or("local").to_string(),
                                 title: h["title"].as_str().unwrap_or("").to_string(),
@@ -724,14 +718,6 @@ async fn query_one_platform_normalized(
                             });
                         }
                     }
-                } else {
-                    notice = Some("Search unavailable".into());
-                }
-            }
-            "local-reddit" => {
-                match reddit_library::search(&state, &query, subreddit.as_deref(), limit) {
-                    Ok(saved) => hits = saved,
-                    Err(_) => notice = Some("Reddit library unavailable".into()),
                 }
             }
             "reddit" => {
@@ -747,7 +733,6 @@ async fn query_one_platform_normalized(
                     notice = n;
                     for p in items {
                         hits.push(ResearchHit {
-                            id: None,
                             platform: "reddit".into(),
                             kind: "post".into(),
                             title: p.title,
@@ -763,7 +748,6 @@ async fn query_one_platform_normalized(
                     let subs = crate::social_discover::search_reddit_live(&state, &query, limit.min(6)).await;
                     for s in subs {
                         hits.push(ResearchHit {
-                            id: None,
                             platform: "reddit".into(),
                             kind: "subreddit".into(),
                             title: s.name,
@@ -783,7 +767,6 @@ async fn query_one_platform_normalized(
                     {
                         for a in arts.into_iter().take(limit) {
                             hits.push(ResearchHit {
-                                id: None,
                                 platform: "hn".into(),
                                 kind: "post".into(),
                                 title: a.title,
@@ -798,7 +781,6 @@ async fn query_one_platform_normalized(
                 } else {
                     for p in crate::social_discover::search_hn_posts(&query, &sort, limit).await {
                         hits.push(ResearchHit {
-                            id: None,
                             platform: "hn".into(),
                             kind: "post".into(),
                             title: p.title,
@@ -817,7 +799,6 @@ async fn query_one_platform_normalized(
                         if let Some(arr) = v["results"].as_array() {
                             for it in arr.iter().take(limit) {
                                 hits.push(ResearchHit {
-                                    id: None,
                                     platform: "youtube".into(),
                                     kind: "video".into(),
                                     title: it["title"].as_str().unwrap_or("").to_string(),
@@ -829,8 +810,6 @@ async fn query_one_platform_normalized(
                                 });
                             }
                         }
-                    } else {
-                        notice = Some("Search unavailable".into());
                     }
                 }
                 if want_creators {
@@ -838,7 +817,6 @@ async fn query_one_platform_normalized(
                         if let Some(arr) = v["results"].as_array() {
                             for it in arr.iter().take(limit.min(6)) {
                                 hits.push(ResearchHit {
-                                    id: None,
                                     platform: "youtube".into(),
                                     kind: "channel".into(),
                                     title: it["title"].as_str().unwrap_or("").to_string(),
@@ -859,7 +837,6 @@ async fn query_one_platform_normalized(
                         if let Some(arr) = v["results"].as_array() {
                             for it in arr.iter().take(limit) {
                                 hits.push(ResearchHit {
-                                    id: None,
                                     platform: "bilibili".into(),
                                     kind: "video".into(),
                                     title: it["title"].as_str().unwrap_or("").to_string(),
@@ -871,21 +848,14 @@ async fn query_one_platform_normalized(
                                 });
                             }
                         }
-                    } else {
-                        notice = Some("Search unavailable".into());
                     }
                 }
             }
             "podcast" => {
                 if let Ok(v) = crate::media::search_media(&state, &query, None).await {
-                    if v["warning"].as_str().is_some() {
-                        notice = Some("Live podcast search unavailable".into());
-                    }
                     if let Some(arr) = v["results"].as_array() {
-                        // 混合检索会返回视频频道。先排除，再按播客条数截取。
-                        for it in arr.iter().filter(|it| it["isVideo"] != true).take(limit) {
+                        for it in arr.iter().take(limit) {
                             hits.push(ResearchHit {
-                                id: None,
                                 platform: "podcast".into(),
                                 kind: "podcast".into(),
                                 title: it["title"].as_str().unwrap_or("").to_string(),
@@ -897,8 +867,6 @@ async fn query_one_platform_normalized(
                             });
                         }
                     }
-                } else {
-                    notice = Some("Search unavailable".into());
                 }
             }
             "ted" => {
@@ -911,7 +879,6 @@ async fn query_one_platform_normalized(
                     if let Some(arr) = v["results"].as_array() {
                         for it in arr.iter().take(limit) {
                             hits.push(ResearchHit {
-                                id: None,
                                 platform: "ted".into(),
                                 kind: "video".into(),
                                 title: it["title"].as_str().unwrap_or("").to_string(),
@@ -930,7 +897,6 @@ async fn query_one_platform_normalized(
                     if let Some(arr) = v["items"].as_array() {
                         for it in arr.iter().take(limit) {
                             hits.push(ResearchHit {
-                                id: None,
                                 platform: platform.clone(),
                                 kind: it["mediaKind"].as_str().unwrap_or("post").to_string(),
                                 title: it["title"].as_str().unwrap_or("").to_string(),
@@ -942,8 +908,6 @@ async fn query_one_platform_normalized(
                             });
                         }
                     }
-                } else {
-                    notice = Some("Search unavailable".into());
                 }
             }
             "web" | "news" | "scholar" | "forum" | "semantic" | "threads" | "medium"
@@ -955,7 +919,6 @@ async fn query_one_platform_normalized(
                     if let Some(arr) = v["items"].as_array() {
                         for it in arr.iter().take(limit) {
                             hits.push(ResearchHit {
-                                id: None,
                                 platform: platform.clone(),
                                 kind: it["mediaKind"].as_str().unwrap_or("article").to_string(),
                                 title: it["title"].as_str().unwrap_or("").to_string(),
@@ -978,7 +941,6 @@ async fn query_one_platform_normalized(
                         if let Some(arr) = v["items"].as_array() {
                             for it in arr.iter().take(limit) {
                                 hits.push(ResearchHit {
-                                    id: None,
                                     platform: platform.clone(),
                                     kind: it["mediaKind"].as_str().unwrap_or("post").to_string(),
                                     title: it["title"].as_str().unwrap_or("").to_string(),
@@ -997,7 +959,6 @@ async fn query_one_platform_normalized(
                         if let Some(arr) = v["results"].as_array().or_else(|| v["people"].as_array()) {
                             for p in arr.iter().take(limit.min(8)) {
                                 hits.push(ResearchHit {
-                                    id: None,
                                     platform: platform.clone(),
                                     kind: "channel".into(),
                                     title: p["name"].as_str().unwrap_or("").to_string(),
@@ -1012,18 +973,13 @@ async fn query_one_platform_normalized(
                     }
                 }
             }
-            "catalog" | "blogs" | "wechat_catalog" => {
-                let col = match platform.as_str() {
-                    "blogs" => "blogs",
-                    "wechat_catalog" => "wechat",
-                    _ => "all",
-                };
+            "blogs" | "wechat_catalog" => {
+                let col = if platform == "blogs" { "blogs" } else { "wechat" };
                 let (items, _total) = crate::discovery::query_discovery(col, &query, limit);
                 for it in items {
                     hits.push(ResearchHit {
-                        id: None,
                         platform: platform.clone(),
-                        kind: if it.kind == "media" { "media" } else { "feed" }.into(),
+                        kind: "feed".into(),
                         title: it.name,
                         author: it.subtitle,
                         snippet: it.description,
@@ -1042,7 +998,6 @@ async fn query_one_platform_normalized(
                         let sub = pack["subtitle"].as_str().unwrap_or("");
                         if ql.is_empty() || title.to_lowercase().contains(&ql) || sub.to_lowercase().contains(&ql) {
                             hits.push(ResearchHit {
-                                id: None,
                                 platform: "packs".into(),
                                 kind: "pack".into(),
                                 title: title.to_string(),
@@ -1061,7 +1016,6 @@ async fn query_one_platform_normalized(
                     if let Ok((arts, _, _)) = crate::wechat_mp::search_wechat_articles(&state, &query).await {
                         for a in arts.into_iter().take(limit) {
                             hits.push(ResearchHit {
-                                id: None,
                                 platform: "wechat".into(),
                                 kind: "article".into(),
                                 title: a.title,
@@ -1085,7 +1039,6 @@ async fn query_one_platform_normalized(
                         if let Some(arr) = v["items"].as_array() {
                             for it in arr.iter().take(limit) {
                                 hits.push(ResearchHit {
-                                    id: None,
                                     platform: norm_p.to_string(),
                                     kind: it["mediaKind"].as_str().unwrap_or("post").to_string(),
                                     title: it["title"].as_str().unwrap_or("").to_string(),
@@ -1104,7 +1057,6 @@ async fn query_one_platform_normalized(
                         if let Some(arr) = v["people"].as_array().or_else(|| v["results"].as_array()).or_else(|| v["items"].as_array()) {
                             for p in arr.iter().take(limit) {
                                 hits.push(ResearchHit {
-                                    id: None,
                                     platform: other.to_string(),
                                     kind: "person".into(),
                                     title: p["name"].as_str().unwrap_or("").to_string(),
@@ -1158,7 +1110,21 @@ pub fn query_platform_fanout(
         let mut notes: HashMap<String, String> = HashMap::new();
         while let Some(res) = set.join_next().await {
             if let Ok((p, hits, note)) = res {
-                let vals = hits.into_iter().map(|hit| json!(hit)).collect();
+                let vals: Vec<Value> = hits
+                    .into_iter()
+                    .map(|h| {
+                        json!({
+                            "platform": h.platform,
+                            "kind": h.kind,
+                            "title": h.title,
+                            "author": h.author,
+                            "snippet": h.snippet,
+                            "url": h.url,
+                            "published": h.published,
+                            "metrics": h.metrics,
+                        })
+                    })
+                    .collect();
                 by_plat.insert(p.clone(), vals);
                 if let Some(n) = note {
                     notes.insert(p, n);
@@ -1190,7 +1156,6 @@ pub fn query_platform_fanout(
 pub fn handle_research(state: &Arc<SipState>, args: &Value) -> Result<Value> {
     let t0 = Instant::now();
     let topic = non_empty_arg(args, "topic")
-        .or_else(|| non_empty_arg(args, "query"))
         .ok_or_else(|| invalid_params("Missing 'topic' to research across platforms."))?;
     let mut raw_sources = parse_string_list(args, "sources", Some("on"));
     if raw_sources.is_empty() {
@@ -1202,12 +1167,7 @@ pub fn handle_research(state: &Arc<SipState>, args: &Value) -> Result<Value> {
             "github".into(),
         ];
     }
-    let mut sources = expand_platforms(&raw_sources);
-    for source in &mut sources {
-        if source == "reddit" {
-            *source = "local-reddit".into();
-        }
-    }
+    let sources = expand_platforms(&raw_sources);
     let sort = args.get("sort").and_then(Value::as_str).unwrap_or("latest");
     let subreddit = non_empty_arg(args, "subreddit");
     let per_source = args
@@ -1237,7 +1197,7 @@ pub fn handle_research(state: &Arc<SipState>, args: &Value) -> Result<Value> {
     let hits: Vec<Value> = fanout["items"].as_array().cloned().unwrap_or_default();
     let notices = fanout["notices"].clone();
 
-    // 仅补充 HN 评论。已保存的 Reddit 原文不触发网络请求。
+    // Phase 2: Parallel 5s-capped enrichment on top Reddit & HN discussion threads
     let enriched_map: HashMap<usize, String> = if enrich_threads && !hits.is_empty() {
         state.rt.block_on(async {
             let mut set = JoinSet::new();
@@ -1245,7 +1205,28 @@ pub fn handle_research(state: &Arc<SipState>, args: &Value) -> Result<Value> {
                 let plat = h["platform"].as_str().unwrap_or("");
                 let url = h["url"].as_str().unwrap_or("").to_string();
                 let snippet = h["snippet"].as_str().unwrap_or("").to_string();
-                if plat == "hn" {
+                if plat == "reddit" && url.contains("/comments/") {
+                    let st = Arc::clone(state);
+                    set.spawn(async move {
+                        let res = tokio::time::timeout(
+                            ENRICH_TIMEOUT,
+                            crate::social_discover::fetch_reddit_thread(&st, &url, 6),
+                        )
+                        .await
+                        .ok()
+                        .and_then(Result::ok)?;
+                        let mut extra = res["selftext"].as_str().unwrap_or("").trim().to_string();
+                        if let Some(cs) = res["comments"].as_array() {
+                            let top_cs: Vec<&str> =
+                                cs.iter().take(4).filter_map(Value::as_str).collect();
+                            if !top_cs.is_empty() {
+                                extra.push_str("\nTop comments:\n");
+                                extra.push_str(&top_cs.join("\n"));
+                            }
+                        }
+                        Some((idx, extra))
+                    });
+                } else if plat == "hn" {
                     let maybe_id = crate::hn::extract_hn_id_from_url(&snippet)
                         .or_else(|| crate::hn::extract_hn_id_from_url(&url));
                     if let Some(hn_id) = maybe_id {

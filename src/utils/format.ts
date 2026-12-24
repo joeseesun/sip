@@ -51,10 +51,20 @@ export function formatClock(seconds?: number | null): string {
 }
 
 export function parseTimestampToSeconds(label: string): number | null {
-  const parts = label.trim().split(":").map((n) => Number(n));
-  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  const clean = label.trim();
+  if (!/^\d{1,3}:\d{2}(?::\d{2})?$/.test(clean)) return null;
+  const parts = clean.split(":").map((n) => Number(n));
+  if (parts.some((n) => !Number.isInteger(n) || n < 0)) return null;
+  if (parts.length === 2) {
+    const [m, s] = parts;
+    if (s >= 60) return null;
+    return m * 60 + s;
+  }
+  if (parts.length === 3) {
+    const [h, m, s] = parts;
+    if (m >= 60 || s >= 60) return null;
+    return h * 3600 + m * 60 + s;
+  }
   return null;
 }
 

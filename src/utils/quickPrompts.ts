@@ -113,6 +113,14 @@ export const DEFAULT_QUICK_PROMPTS: readonly QuickPromptItem[] = [
     body: "请提炼当前内容最关键的 3~5 个概念或专业术语，严格使用 ```sip-ui lexicon 代码块（记录间用 --- 分隔），每项包含 term、pron（可选音标或领域）、meaning、quote（原文例句）和 nuance（易混辨析）。",
   },
   {
+    id: "builtin-pele-diagram",
+    title: "Pele 思维导图 / 流程图",
+    slash: "diagram",
+    scope: "all",
+    builtin: true,
+    body: "请使用标准 ```mermaid 代码块（Sip 内置 obsidianmd/pele 渲染引擎）把当前内容画成清晰的思维导图（mindmap + root((中心主题)) 缩进语法）或流程图（flowchart TD），严禁用 ASCII 字符树替代。",
+  },
+  {
     id: "builtin-diagram",
     title: "画成核心逻辑信息图",
     slash: "diagram",
@@ -437,13 +445,17 @@ export function filterSlashMenuItems(
   opts: {
     scope?: QuickPromptScope;
     hasVideoMode?: boolean;
+    hideDrawModes?: boolean;
+    hideVideoModes?: boolean;
     hasTurns?: boolean;
     itemsOverride?: readonly QuickPromptItem[];
   } = {}
 ): SlashMenuItem[] {
   const q = query.trim().toLowerCase();
   const modeCandidates = BUILTIN_MODE_SLASH_ITEMS.filter(
-    (m) => m.mode !== "video" || opts.hasVideoMode !== false
+    (m) =>
+      (m.mode !== "video" || (opts.hasVideoMode !== false && !opts.hideVideoModes)) &&
+      (m.mode !== "draw" || !opts.hideDrawModes)
   );
   const actionCandidates = opts.hasTurns ? BUILTIN_ACTION_SLASH_ITEMS : [];
 

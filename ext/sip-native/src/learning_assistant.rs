@@ -1,6 +1,6 @@
 /**
- * [INPUT]: SipState 提供本地资料、模型和流式取消。feedback_topics 索引反馈原句。passages 从 HTML 或 Markdown 提取原句。links 生成站内入口。research 汇合调研出处。web_search 按本轮授权检索。
- * [OUTPUT]: 工具回执可带 Reddit 关键词。汇合问答、同主题续读、对读、划线练习与主动提醒。出处保留原句和核对后的邻句。角色支持性格、篇幅、表达倾向和称呼。
+ * [INPUT]: SipState 提供本地资料、模型和流式取消。feedback_topics 索引反馈原句。passages 从 HTML 或 Markdown 提取原句。links 生成站内入口。
+ * [OUTPUT]: 汇合问答、同主题续读、对读、划线练习与主动提醒。出处保留原句和核对后的邻句。角色支持性格、篇幅、表达倾向和称呼。
  * [POS]: dialogue 为九位助理提供共用交流原则。统一会话取消与本地文件写入。对话与主动提醒复用消息协议。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -32,16 +32,15 @@ mod perspectives;
 mod picks;
 mod preferences;
 mod profile;
-mod reddit;
-mod research;
+mod refs;
 mod structured_ui;
 #[cfg(test)]
 mod tests;
 mod tools;
-mod web_search;
 
 pub use chat::ask_assistant;
 pub use heartbeat::run_heartbeat;
+pub use refs::{AssistantResourceRef, enrich_external_refs};
 use links::{
     best_markdown_link, encode_query_value, is_media_url, is_raw_feed_url, is_social_profile_url,
     normalize_assistant_markdown_links, sip_open_link, sip_preview_link,
@@ -446,8 +445,6 @@ pub struct AssistantPickCard {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistantToolCall {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reddit_query: Option<String>,
     pub tool: String,
     pub label: String,
     pub ok: bool,
@@ -473,6 +470,8 @@ pub struct AssistantMessage {
     pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub picks: Vec<AssistantPickCard>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refs: Vec<AssistantResourceRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_calls: Vec<AssistantToolCall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

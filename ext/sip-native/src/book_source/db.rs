@@ -326,8 +326,8 @@ pub fn update_source_health(
         )?;
     } else {
         let fails = old_fail + 1;
-        let new_score = (old_score * 0.72).max(5.0);
-        let tier = if fails >= 4 { "muted" } else { "stable" };
+        let new_score = (old_score * 0.65).max(5.0);
+        let tier = if fails >= 2 || old_lat.is_none() { "muted" } else { "stable" };
         db.conn().execute(
             "UPDATE legado_sources
              SET health_tier = ?2, health_score = ?3, consecutive_failures = ?4,

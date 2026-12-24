@@ -131,7 +131,7 @@ import { PosterModal, type PosterOptions } from "./PosterModal";
 import { ActivityCenterDialog } from "./ActivityCenterDialog";
 import { AiMemoryDialog } from "./AiMemoryDialog";
 import { AiArtifactModal } from "./AiArtifactModal";
-import { BriefingMiniPlayer } from "./BriefingMiniPlayer";
+import { GlobalMiniPlayer } from "./GlobalMiniPlayer";
 import { BriefingPictorialDialog } from "./BriefingPictorialDialog";
 import { openActivityCenter } from "../store/activity";
 import {
@@ -1343,7 +1343,7 @@ export function SipShell(props: PosterOptions = {}) {
       </If>
 
       {/* Persistent Daily Briefing Mini Player (continues playing across views) */}
-      <BriefingMiniPlayer walking={walking} />
+      <GlobalMiniPlayer walking={walking} />
       <BriefingPictorialDialog />
 
       <AgentCliUpdateFailedDialog />

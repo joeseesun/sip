@@ -9,7 +9,7 @@ import { Input } from "nsh/base";
 import { sipApi } from "../api/client";
 import { notify, pendingDiscoverBookQuery } from "../store/appStore";
 import { loadCatalog, visibleBooks, type Catalog, type Ranking } from "./hackerBooks";
-import { bookServer, openBookReader, reloadBooks } from "../store/bookStore";
+import { bookServer, bookSourceSummary, discoverBookTab, openBookReader, reloadBooks } from "../store/bookStore";
 import type { GutenbergResult, HackerBookEntry, QiaomuEbookCandidate } from "../types";
 import {
   BookOpen,
@@ -39,8 +39,9 @@ interface HbDetail {
 }
 
 export function DiscoverBooksPanel() {
-  const sourceTab = signal<"hackerbooks" | "gutenberg" | "qiaomu" | "net">("hackerbooks");
+  const sourceTab = discoverBookTab;
   const sharedQuery = signal("");
+  const netSearchTick = signal(0);
 
   // ── 1. Hacker Books State ──────────────────────────────────────────────────
   const catalog = signal<Catalog | null>(null);
@@ -353,10 +354,21 @@ export function DiscoverBooksPanel() {
             onSubmit={() => {
               if (sourceTab() === "gutenberg") void gut.run();
               if (sourceTab() === "qiaomu" && qmActivated()) void qm.run();
+              if (sourceTab() === "net") netSearchTick.update((n) => n + 1);
             }}
             placeholder="输入书名或作者…"
             width={260}
           />
+          <If when={sourceTab() === "net" && bookSourceSummary().total > 0}>
+            <SipButton
+              size="sm"
+              label="搜索书源"
+              disabled={() => !sharedQuery().trim()}
+              icon={Search}
+              variant="primary"
+              onPress={() => netSearchTick.update((n) => n + 1)}
+            />
+          </If>
           <If when={sourceTab() === "gutenberg"}>
             <SipButton
               size="sm"
@@ -794,7 +806,7 @@ export function DiscoverBooksPanel() {
         </View>
       </If>
       <If when={sourceTab() === "net"}>
-        <DiscoverNetSourcesTab query={sharedQuery} />
+        <DiscoverNetSourcesTab query={sharedQuery} searchTick={netSearchTick} />
       </If>
       <BookSourceManagerModal />
     </View>

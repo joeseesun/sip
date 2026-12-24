@@ -120,10 +120,19 @@ export const bookSourceSummary = signal<LegadoSourceSummary>({ total: 0, fast: 0
 export const bookSourcesLoaded = signal(false);
 export const sourceManagerOpen = signal(false);
 export const pendingSourceImport = signal<LegadoSourceImportPreview | null>(null);
+export const discoverBookTab = signal<"hackerbooks" | "gutenberg" | "qiaomu" | "net">("hackerbooks");
+export const shelfDiscoverOpen = signal(false);
 export const hasSerialBooks = computed(() => books().some((b) => b.format === "legado"));
 export const serialUnreadUpdatesCount = computed(() =>
   books().reduce((acc, b) => acc + (b.format === "legado" ? (b.serialMeta?.unreadNewChapters ?? 0) : 0), 0)
 );
+
+export function openDiscoverNetSources() {
+  sourceManagerOpen.set(false);
+  pendingSourceImport.set(null);
+  discoverBookTab.set("net");
+  shelfDiscoverOpen.set(true);
+}
 
 export async function reloadBookSources() {
   try {

@@ -49,6 +49,15 @@ import {
   type YoutubeStreamMode,
 } from "../utils/youtubePlayer";
 import { mediaSurface, playerAction, subtitleAt } from "../store/playback";
+import {
+  consumeEpisodeHandoff,
+  globalAudioPlaying,
+  globalAudioTime,
+  globalEpisode,
+  handoffEpisodeToMiniPlayer,
+  isGlobalEpisodeActive,
+  stopGlobalEpisode,
+} from "../store/globalAudio";
 import { MEDIA_RATES, RateMenu, SeekBar, VolumeMenu } from "./PlaybackControls";
 import { sipApi } from "../api/client";
 import {
@@ -597,9 +606,23 @@ export function MediaWorkspace(props: { sidebarInline?: boolean; onToggleNavigat
     if (lastLoadedVideoId && resolvingStream()) {
       void sipApi.cancelAiJob({ requestId: `yt-stream:${lastLoadedVideoId}` }).catch(() => {});
     }
+    const det = untracked(() => activeEpisodeDetail());
+    const shouldHandoff = Boolean(
+      !untracked(() => paused()) &&
+      audioPlayer &&
+      det &&
+      !det.episode.videoId &&
+      (det.episode.audioUrl || det.study?.audioPath)
+    );
+    const handoffSec = shouldHandoff ? untracked(() => currentTime()) : 0;
+    const handoffDur = shouldHandoff ? untracked(() => duration()) : 0;
+    const handoffRate = shouldHandoff ? untracked(() => rate()) : 1;
     persistPosition(true);
     disposeAudio();
     playRequestId++;
+    if (shouldHandoff && det) {
+      handoffEpisodeToMiniPlayer(det, handoffSec, handoffDur, handoffRate);
+    }
   });
 
   // Reset media state on episode change & silently check official/shared transcript like SubCast
@@ -647,10 +670,37 @@ export function MediaWorkspace(props: { sidebarInline?: boolean; onToggleNavigat
       audioError.set(null);
       nativeVideoError.set(null);
       embedWebViewRef = undefined;
-      savedPosition=det?.episode.progress ?? 0;
+      let handoffPos: number | null = null;
+      let handoffAutoPlay = false;
+      if (id) {
+        const consumed = untracked(() => consumeEpisodeHandoff(id));
+        if (consumed) {
+          handoffPos = consumed.seconds;
+          handoffAutoPlay = consumed.autoPlay;
+        } else if (untracked(() => globalEpisode()?.id) === id) {
+          handoffPos = untracked(() => globalAudioTime());
+          handoffAutoPlay = untracked(() => globalAudioPlaying());
+          untracked(() => stopGlobalEpisode({ silent: true }));
+        }
+      }
+      savedPosition = handoffPos !== null ? handoffPos : (det?.episode.progress ?? 0);
       currentTime.set(savedPosition);playhead.set(savedPosition);
       duration.set(det?.episode.duration ?? 0);
-      embedStartSec.set(Math.floor(det?.episode.progress ?? 0));
+      embedStartSec.set(Math.floor(savedPosition));
+      if (handoffAutoPlay && id && det) {
+        const targetId = id;
+        const targetSec = savedPosition;
+        const isPlayableAudio = !det.episode.videoId && Boolean(det.episode.audioUrl || det.study?.audioPath);
+        const isPlayableVideo = Boolean(det.episode.videoId);
+        if (isPlayableAudio || isPlayableVideo) {
+          setTimeout(() => {
+            if (lastLoadedId === targetId && untracked(() => paused())) {
+              if (isPlayableVideo && targetSec > 0) seekTo(targetSec);
+              else togglePlay();
+            }
+          }, 0);
+        }
+      }
       notesOpen.set(false);
       enginePickerOpen.set(false);
       moreMenuOpen.set(false);
@@ -1039,6 +1089,9 @@ export function MediaWorkspace(props: { sidebarInline?: boolean; onToggleNavigat
     const ep = activeEpisodeDetail()?.episode;
     if (!ep) return;
     listening.cancelResume();
+    if (paused() && isGlobalEpisodeActive()) {
+      stopGlobalEpisode();
+    }
     if (ep.videoId && videoMode() === "embed") {
       if (embedError()) {
         embedError.set(null);

@@ -13,7 +13,6 @@
     "unavailable": "View the full release notes for details about this version."
   },
   "release052": {
-    "research": "The assistant searches across sources, including saved Reddit posts. Select the globe to add DeepSeek web search for this question, or open the search on Reddit.",
     "unread": "All Subscriptions remembers whether you left the Unread filter on or off.",
     "switch": "It’s easier to tell whether a switch is on or off in dark themes. The stop button stays in place between sentences when you listen to an answer.",
     "video": "Feeds and clips can play directly embedded videos. The reader shows the full image when a thumbnail links to it. Titles in explainer videos now leave room for figure labels and fade out with the image.",
@@ -1072,12 +1071,27 @@
     "title": "Learning Assistant",
     "pickNow": "Pick for me",
     "memoryAndHeartbeat": "Preferences & reminders",
+    "typographyTooltip": "Conversation typography",
+    "typographyTitle": "Conversation Type",
+    "typographyIndependent": "Independent",
+    "typographyReset": "Reset",
+    "typographyFont": "Font",
+    "typographyFontModal": "Assistant Font",
+    "typographySize": "Size",
+    "typographyDensity": "Spacing",
+    "typographyDensityCompact": "Compact",
+    "typographyDensityComfortable": "Balanced",
+    "typographyDensityRelaxed": "Relaxed",
+    "typographyWidth": "Width",
+    "typographyWidthNarrow": "Narrow",
+    "typographyWidthStandard": "Standard",
+    "typographyWidthWide": "Wide",
+    "typographyPaper": "Surface",
+    "typographyPaperDefault": "Default",
+    "typographyPaperPaper": "Warm",
+    "typographyPaperMist": "Mist",
     "switchPersona": "Switch Assistant…",
     "compose": "Message your assistant…",
-    "openReddit": "Search on Reddit",
-    "webSearch": "DeepSeek web search",
-    "webOff": "Turn off web search for this question",
-    "webNotice": "Send only this message to DeepSeek Search. A per-search fee applies.",
     "acceptPrediction": "Press Tab to insert “%{text}” and edit before sending",
     "placeholder": "Which readings this week disagree with each other?",
     "onboardTitle": "Pick a reading partner",
@@ -1305,6 +1319,7 @@
     "linkHintOpenBook": "Open book in Sip · %{title}",
     "linkHintOpenHighlight": "Locate highlight in Sip · %{title}",
     "linkHintPreviewArticle": "Preview article in Sip · %{title}",
+    "linkHintPlayMedia": "Play from %{time} in mini player · %{title}",
     "partnerSaving": "Saving…",
     "partnerSaved": "Saved",
     "avatarImage": "Profile picture",
@@ -1328,7 +1343,14 @@
     "partnerTone": "Voice and tone",
     "partnerCustom": "Custom",
     "partnerStyleReset": "Reset style",
-    "partnerStyleHelp": "Style is set per partner. Reading history and tools stay the same."
+    "partnerStyleHelp": "Style is set per partner. Reading history and tools stay the same.",
+    "refsHeading": "Mentioned",
+    "refsExpandMore": "Show %{count} more",
+    "refsCollapse": "Show less",
+    "refPlayInMini": "Play in mini player",
+    "refPauseMini": "Pause playback",
+    "refOpenDetail": "Open details",
+    "refPreview": "Preview"
   },
   "assistantPreferences": {
     "title": "Preferences and reminders",
@@ -1424,5 +1446,14 @@
     "answerIncorrect": "Needs review",
     "referenceAnswer": "Reference answer",
     "retry": "Retry"
+  },
+  "player": {
+    "backToDetail": "Open episode details",
+    "skipBack15": "Back 15s",
+    "skipForward30": "Forward 30s",
+    "stopEpisode": "Stop playback",
+    "playbackSpeed": "Speed",
+    "playFromHere": "Play from here",
+    "loadingEpisode": "Loading episode…"
   }
 }

@@ -1,10 +1,10 @@
 /**
  * [INPUT]: depends on cleanup/Clipboard/signal/Text/View from "nsh", TextView from "nsh/base", aiArtifacts (AiArtifact, MindMapNode, splitAiArtifactSegments), streamingReveal (createStreamingReveal), appStore (notify, openAiArtifactModal, sipSettings), bookStore (bookAppearance, bookServer), fonts (resolveBookWebFont), tokens (SIP_ACCENT), Icons, SipTooltip, AiChatEmptyIntro (AiStreamCaret)
- * [OUTPUT]: 统一转发视频编辑、换画幅、单镜重做与重绘。exports AiArtifactCard (inline interactive preview card for mindmap/svg/html artifacts inside AI chat bubbles) and AiArtifactMessage (drop-in Markdown + Artifact renderer for Article, Media, and Book AI Q&A)
+ * [OUTPUT]: 统一转发视频编辑、换画幅、单镜重做与重绘，支持可选 fontFamily 透传至 SipUiCard。exports AiArtifactCard (inline interactive preview card for mindmap/svg/html artifacts inside AI chat bubbles) and AiArtifactMessage (drop-in Markdown + Artifact renderer for Article, Media, and Book AI Q&A)
  * [POS]: Shared AI Artifact presentation layer mounted inside all 3 AI chat panels; clicking expand opens global AiArtifactModal
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { cleanup, Clipboard, colorScheme, Image, signal, Text, View, WebView } from "nsh";
+import { cleanup, Clipboard, colorScheme, effect, Image, signal, Text, View, WebView } from "nsh";
 import { TextView, type TextViewContextMenuSelectEvent, type TextViewMenuItem, type TextViewSelectionEvent } from "nsh/base";
 import { notify, openAiArtifactModal, sipSettings } from "../store/appStore";
 import { bookAppearance, bookServer } from "../store/bookStore";
@@ -48,12 +48,39 @@ const BRANCH_DOT_COLORS = [
   "#237882",
 ] as const;
 
-const MAX_INLINE_WEBVIEWS = 2;
-const activeInlineWebViewIds = new Set<string>();
+export const MAX_INLINE_WEBVIEWS = 4;
+const activeInlineSlots = signal<string[]>([]);
+let inlineSlotNonce = 0;
+
+export function claimInlineWebViewSlot(slotId: string): void {
+  activeInlineSlots.update((prev) => {
+    if (prev[prev.length - 1] === slotId) return prev;
+    const next = prev.filter((id) => id !== slotId);
+    next.push(slotId);
+    return next.length > MAX_INLINE_WEBVIEWS
+      ? next.slice(-MAX_INLINE_WEBVIEWS)
+      : next;
+  });
+}
+
+export function releaseInlineWebViewSlot(slotId: string): void {
+  activeInlineSlots.update((prev) =>
+    prev.includes(slotId) ? prev.filter((id) => id !== slotId) : prev
+  );
+}
+
+export function isInlineWebViewSlotActive(slotId: string): boolean {
+  return activeInlineSlots().includes(slotId);
+}
+
+export function resetInlineWebViewSlotsForTest(): void {
+  activeInlineSlots.set([]);
+}
 
 export interface AiArtifactCardProps {
   artifact: () => AiArtifact;
   cardScope?: SipUiCardScope;
+  fontFamily?: string;
   onSeekSeconds?: (seconds: number) => void;
   onOpenSourceIndex?: (sourceIndex: number) => void;
   onLinkPress?: (event: { url: string }) => void;
@@ -71,7 +98,7 @@ export function AiArtifactCard(props: AiArtifactCardProps) {
         card={() => props.artifact().sipUi!}
         cardIndex={props.artifact().sipUiIndex ?? 0}
         scope={props.cardScope}
-        fontFamily={sipSettings().fontFamily}
+        fontFamily={props.fontFamily ?? sipSettings().fontFamily}
         onSeekSeconds={props.onSeekSeconds}
         onOpenSourceIndex={props.onOpenSourceIndex}
         onLinkPress={props.onLinkPress}
@@ -99,6 +126,18 @@ export function AiArtifactCard(props: AiArtifactCardProps) {
   }
   const copied = signal(false);
   const collapsedIds = signal<Record<string, boolean>>({});
+  const inlineSlotId = `inline-wv-${++inlineSlotNonce}`;
+
+  effect(() => {
+    const art = props.artifact();
+    if (!art.streaming && (art.kind === "mermaid" || art.kind === "infographic")) {
+      claimInlineWebViewSlot(inlineSlotId);
+    }
+  });
+
+  cleanup(() => {
+    releaseInlineWebViewSlot(inlineSlotId);
+  });
 
   function toggleBranch(id: string) {
     collapsedIds.set({
@@ -266,67 +305,96 @@ export function AiArtifactCard(props: AiArtifactCardProps) {
                 </View>
               }
             >
-              {/* Inline non-scrolling Mermaid / AntV Infographic preview (capped at 2 active WebViews) */}
-              {(() => {
-                const slotId = `${props.cardScope?.messageId ?? "inline"}:${props.artifact().id}`;
-                const canMountInline =
-                  activeInlineWebViewIds.has(slotId) ||
-                  activeInlineWebViewIds.size < MAX_INLINE_WEBVIEWS;
-                if (canMountInline) {
-                  activeInlineWebViewIds.add(slotId);
-                  cleanup(() => {
-                    activeInlineWebViewIds.delete(slotId);
-                  });
-                }
-                return (
-                  <If
-                    when={canMountInline}
-                    else={
+              {/* Inline non-scrolling Mermaid / AntV Infographic preview (reactive LRU capped at 4 active WebViews, newest always wins) */}
+              <If
+                when={isInlineWebViewSlotActive(inlineSlotId)}
+                else={
+                  <View class="px-3.5 py-3 gap-2">
+                    <Text class="text-[12px] text-foreground/85 leading-[19px]">
+                      {props.artifact().kind === "mermaid"
+                        ? "已生成 Mermaid 图表。为节省内存，较早的图表默认折叠为轻量占位。"
+                        : "已生成矢量信息图。为节省内存，较早的图表默认折叠为轻量占位。"}
+                    </Text>
+                    <View class="flex-row items-center gap-2">
+                      <View
+                        role="button"
+                        onPress={() => claimInlineWebViewSlot(inlineSlotId)}
+                        style={{ cursor: "pointer" }}
+                        class="h-7 px-2.5 rounded-lg border border-border bg-card flex-row items-center justify-center hover:bg-accent active:opacity-75"
+                      >
+                        <Text class="text-[11.5px] font-medium text-foreground">
+                          展开行内预览
+                        </Text>
+                      </View>
                       <View
                         role="button"
                         onPress={openFullscreen}
                         style={{ cursor: "pointer" }}
-                        class="px-3.5 py-3 gap-1.5 hover:bg-accent/40 active:opacity-80"
+                        class="h-7 px-2.5 rounded-lg flex-row items-center justify-center hover:bg-accent/50 active:opacity-75"
                       >
-                        <Text class="text-[12px] text-foreground/85 leading-[19px]">
-                          {props.artifact().kind === "mermaid"
-                            ? "已生成 Mermaid 图表，点击在全屏画布中查看与导出。"
-                            : "已生成矢量信息图，点击在全屏画布中查看与导出。"}
-                        </Text>
                         <Text class="text-[11.5px] font-medium" style={{ color: SIP_ACCENT.mark }}>
-                          点击打开全屏交互画布 →
+                          全屏画布 →
                         </Text>
                       </View>
-                    }
-                  >
-                    <View
-                      class="w-full"
-                      style={{ height: props.artifact().kind === "infographic" ? 248 : 220 }}
-                    >
-                      <WebView
-                        scrollable={false}
-                        zoomable={false}
-                        html={buildArtifactCanvasHtml(
-                          props.artifact(),
-                          activeThemePalette(),
-                          colorScheme() === "dark",
-                          bookServer()?.baseUrl,
-                          {
-                            fontFamily: sipSettings().fontFamily,
-                            ...resolveBookWebFont(
-                              sipSettings().fontFamily,
-                              bookAppearance(),
-                              bookServer()?.baseUrl
-                            ),
-                          },
-                          { mode: "inline" }
-                        )}
-                        class="w-full h-full"
-                      />
                     </View>
-                  </If>
-                );
-              })()}
+                  </View>
+                }
+              >
+                <View class="w-full">
+                  <View
+                    class="w-full"
+                    style={{
+                      height:
+                        props.artifact().kind === "infographic"
+                          ? 260
+                          : props.artifact().mermaid?.diagramType === "mindmap" ||
+                              props.artifact().mermaid?.diagramType === "flowchart" ||
+                              props.artifact().mermaid?.diagramType === "architecture"
+                            ? 280
+                            : 240,
+                    }}
+                  >
+                    <WebView
+                      scrollable={false}
+                      zoomable={false}
+                      html={buildArtifactCanvasHtml(
+                        props.artifact(),
+                        activeThemePalette(),
+                        colorScheme() === "dark",
+                        bookServer()?.baseUrl,
+                        {
+                          fontFamily: sipSettings().fontFamily,
+                          ...resolveBookWebFont(
+                            sipSettings().fontFamily,
+                            bookAppearance(),
+                            bookServer()?.baseUrl
+                          ),
+                        },
+                        { mode: "inline" }
+                      )}
+                      onMessage={(e) => {
+                        try {
+                          const msg = JSON.parse(e.data) as { type?: string };
+                          if (msg.type === "openFullscreen") openFullscreen();
+                        } catch {
+                          // ignore malformed WebView message
+                        }
+                      }}
+                      class="w-full h-full"
+                    />
+                  </View>
+                  <View
+                    role="button"
+                    onPress={openFullscreen}
+                    style={{ cursor: "pointer" }}
+                    class="px-3 py-1.5 border-t border-border/60 bg-card/60 flex-row items-center justify-center hover:bg-accent/50 active:opacity-75"
+                  >
+                    <Text class="text-[11px] text-muted-foreground">
+                      点击放大查看、缩放与导出高清 PNG →
+                    </Text>
+                  </View>
+                </View>
+              </If>
             </If>
           }
         >
@@ -455,6 +523,7 @@ export interface AiArtifactMessageProps {
   styles?: Record<string, any>;
   class?: string;
   cardScope?: SipUiCardScope;
+  fontFamily?: () => string;
   onImagePress?: (event: { image: { src: string } }) => void;
   onLinkPress?: (event: { url: string }) => void;
   contextMenu?: TextViewMenuItem[];
@@ -626,6 +695,7 @@ export function AiArtifactMessage(props: AiArtifactMessageProps) {
               <AiArtifactCard
                 artifact={() => (seg() as { kind: "artifact"; artifact: AiArtifact }).artifact}
                 cardScope={props.cardScope}
+                fontFamily={props.fontFamily?.()}
                 onSeekSeconds={props.onSeekSeconds}
                 onOpenSourceIndex={props.onOpenSourceIndex}
                 onLinkPress={props.onLinkPress}

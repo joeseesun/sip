@@ -371,6 +371,54 @@ function buildArtifact(
 }
 
 /**
+ * Upgrades plain-text ASCII directory/mindmap trees (`├──`, `└──`, `├─`, `└─`) into
+ * valid Mermaid `mindmap` syntax so obsidianmd/pele renders them as crisp vector diagrams.
+ */
+export function tryConvertAsciiTreeToMermaidMindmap(code: string): string | null {
+  const lines = code
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .filter((l) => l.trim().length > 0 && !/^[│|\s]+$/.test(l));
+  if (lines.length < 4) return null;
+  const treeLines = lines.filter((l) => /[├└]─/.test(l));
+  if (treeLines.length < 3) return null;
+
+  const sanitizeLabel = (raw: string) =>
+    raw
+      .replace(/[()[\]{}]/g, (ch) =>
+        ch === "(" ? "（" : ch === ")" ? "）" : ch === "[" ? "【" : ch === "]" ? "】" : " "
+      )
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const out: string[] = ["mindmap"];
+  let rootSet = false;
+  for (const line of lines) {
+    const branchMatch = line.match(/^([│|\s]*)[├└]─+ ?(.*)$/);
+    if (!branchMatch) {
+      if (!rootSet) {
+        const rootText = sanitizeLabel(line);
+        if (rootText) {
+          out.push(`  root((${rootText}))`);
+          rootSet = true;
+        }
+      }
+      continue;
+    }
+    if (!rootSet) {
+      out.push("  root((主题导图))");
+      rootSet = true;
+    }
+    const prefix = branchMatch[1] ?? "";
+    const depth = Math.max(1, Math.floor(prefix.length / 4) + 1);
+    const label = sanitizeLabel(branchMatch[2] ?? "");
+    if (!label) continue;
+    out.push(`${"  ".repeat(depth + 1)}${label}`);
+  }
+  return out.length >= 4 ? out.join("\n") : null;
+}
+
+/**
  * Splits an AI Markdown response into normal text segments and interactive Artifact blocks
  * (`sip-ui`, `mindmap`, `markmap`, `mermaid`, `infographic`, `svg`, `artifact`, `html-artifact`, and rich visual `html` blocks).
  * Handles unclosed fences and trailing partial fence headers during live streaming without flashing raw source code.
@@ -482,7 +530,26 @@ export function splitAiArtifactSegments(
     const closed = closeMatch !== null;
     const contentEnd = closed ? closeMatch.index : src.length;
     const blockEnd = closed ? closeMatch.index + closeMatch[0].length : src.length;
-    const code = src.slice(contentStart, contentEnd);
+    let code = src.slice(contentStart, contentEnd);
+
+    // Auto-upgrade plain/ASCII tree blocks (`├──`, `└──`) to Mermaid mindmap rendered via obsidianmd/pele
+    if (
+      !kind &&
+      (!rawLang ||
+        rawLang === "text" ||
+        rawLang === "plaintext" ||
+        rawLang === "txt" ||
+        rawLang === "tree" ||
+        rawLang === "ascii") &&
+      (!isStreaming || closed)
+    ) {
+      const converted = tryConvertAsciiTreeToMermaidMindmap(code);
+      if (converted) {
+        kind = "mermaid";
+        explicitArtifact = true;
+        code = converted;
+      }
+    }
 
     if (!kind) {
       fenceOpenRe.lastIndex = blockEnd;
@@ -1291,6 +1358,9 @@ export function buildMermaidArtifactHtml(
   const rendered = artifact.mermaid?.svg
     ? artifact.mermaid
     : renderMermaidSvg(artifact.code);
+  const peleSeries = isDark
+    ? ["#F08C4B", "#52B788", "#68A6E8", "#E6B450", "#C586D6", "#4EC0C6"]
+    : ["#D4631E", "#2D7A56", "#2E67A0", "#B07518", "#7E4B8E", "#237882"];
   const peleThemeCss = `
 .pele {
   --pele-bg: ${palette.paper};
@@ -1301,9 +1371,17 @@ export function buildMermaidArtifactHtml(
   --pele-surface-alt: ${palette.list};
   --pele-border: ${palette.border};
   --pele-accent: ${palette.accentDot};
+  --pele-series-1: ${peleSeries[0]};
+  --pele-series-2: ${peleSeries[1]};
+  --pele-series-3: ${peleSeries[2]};
+  --pele-series-4: ${peleSeries[3]};
+  --pele-series-5: ${peleSeries[4]};
+  --pele-series-6: ${peleSeries[5]};
   --pele-font: var(--sip-font-sans);
   --pele-radius: 8px;
   max-width: 100%;
+  max-height: 100%;
+  width: auto;
   height: auto;
 }`;
   const bodyContent = rendered.svg
@@ -1334,7 +1412,7 @@ html, body {
   cursor: grab; user-select: none; padding: 20px;
 }
 #stage.dragging { cursor: grabbing; }
-#wrap { transform-origin: center center; transition: transform 0.06s linear; max-width: 100%; max-height: 100%; display: flex; align-items: center; justify-content: center; }
+#wrap { transform-origin: center center; transition: transform 0.06s linear; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 ${peleThemeCss}
 </style>
 </head>
@@ -1346,11 +1424,14 @@ ${peleThemeCss}
   const wrap = document.getElementById("wrap");
   let scale = 1, tx = 0, ty = 0, dragging = false, sx = 0, sy = 0;
   function postHost(msg) {
+    const raw = JSON.stringify(msg);
     try {
-      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nsh) {
-        window.webkit.messageHandlers.nsh.postMessage(JSON.stringify(msg));
+      if (window.nsh && window.nsh.postMessage) {
+        window.nsh.postMessage(raw);
+      } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nsh) {
+        window.webkit.messageHandlers.nsh.postMessage(raw);
       } else if (window.parent !== window) {
-        window.parent.postMessage(JSON.stringify(msg), "*");
+        window.parent.postMessage(raw, "*");
       }
     } catch {}
   }
@@ -1371,6 +1452,7 @@ ${peleThemeCss}
     }, { passive: false });
   } else {
     stage.style.cursor = "pointer";
+    stage.addEventListener("click", () => postHost({ type: "openFullscreen" }));
   }
   function exportPng(ticket) {
     const svg = wrap.querySelector("svg");
@@ -1421,6 +1503,10 @@ ${peleThemeCss}
         svgEl.style.setProperty("--pele-surface-alt", p.list);
         svgEl.style.setProperty("--pele-border", p.border);
         svgEl.style.setProperty("--pele-accent", p.accentDot);
+        const series = cmd.isDark
+          ? ["#F08C4B", "#52B788", "#68A6E8", "#E6B450", "#C586D6", "#4EC0C6"]
+          : ["#D4631E", "#2D7A56", "#2E67A0", "#B07518", "#7E4B8E", "#237882"];
+        series.forEach((c, idx) => svgEl.style.setProperty("--pele-series-" + (idx + 1), c));
       }
     }
   });

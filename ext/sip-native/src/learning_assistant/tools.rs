@@ -1,4 +1,4 @@
-//! [INPUT]: 解析对话里的工具请求，复用 capability 分派与设置白名单。research 约束调研范围。
+//! [INPUT]: 解析对话里的工具请求，复用 capability 分派与设置白名单。
 //! [OUTPUT]: 返回工具结果（附带 sipLink 内部预览/打开链接）、设置差异和订阅或书库刷新标识。
 //! [POS]: 对话与本机功能的边界。单独维护可修改的设置项。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -266,7 +266,30 @@ fn annotate_sip_links_recursive(val: &mut Value, depth: usize) {
                 })
                 .map(str::to_string);
 
-            let sip_link = if let Some(u) = url.as_deref() {
+            let sip_link = if !is_external {
+                if matches!(
+                    kind.as_str(),
+                    "article" | "media" | "episode" | "book" | "highlight"
+                ) {
+                    map.get("id")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(|id| sip_open_link(&kind, id))
+                } else if map.contains_key("showId") && map.contains_key("id") {
+                    map.get("id")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(|id| sip_open_link("media", id))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+            .or_else(|| {
+                let u = url.as_deref()?;
                 if action_kind == "preview_rss"
                     || matches!(kind.as_str(), "feed" | "rss")
                     || is_raw_feed_url(u)
@@ -279,23 +302,10 @@ fn annotate_sip_links_recursive(val: &mut Value, depth: usize) {
                 } else {
                     None
                 }
-            } else {
-                None
-            }
+            })
             .or_else(|| {
                 if action_kind == "discover_book" && !title.is_empty() {
                     Some(format!("sip://preview/book?title={}", encode_query_value(&title)))
-                } else if !is_external
-                    && matches!(
-                        kind.as_str(),
-                        "article" | "media" | "episode" | "book" | "highlight"
-                    )
-                {
-                    map.get("id")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(|id| sip_open_link(&kind, id))
                 } else {
                     None
                 }
@@ -415,7 +425,6 @@ pub(super) fn execute_assistant_tool(
                 },
             }
         }
-        "sip_research" => super::research::execute(state, args),
         other => match crate::capabilities::execute_capability(state, other, args, true) {
             Ok(val) => {
                 let refresh_subscriptions = matches!(

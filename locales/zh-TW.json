@@ -13,7 +13,6 @@
     "unavailable": "這個版本沒有內建說明。請開啟完整更新紀錄查看。"
   },
   "release052": {
-    "research": "助理可跨平台查資料。Reddit 先查本機儲存的貼文，點地球可為本次提問加用 DeepSeek 搜尋公開網頁，也可直接前往 Reddit 搜尋。",
     "unread": "「全部訂閱」會記住你是否開啟了「僅未讀」。",
     "switch": "在深色主題下，開關的滑塊和底色更容易區分。朗讀回答換句時，停止按鈕保持原位。",
     "video": "訂閱和剪藏的原文可播放直接嵌入的影片。縮圖連到原圖時，閱讀器會顯示大圖。解說影片中的標題會避開圖名，並隨原圖一起淡出。",
@@ -1072,12 +1071,27 @@
     "title": "學習助理",
     "pickNow": "幫我挑一篇",
     "memoryAndHeartbeat": "偏好與提醒",
+    "typographyTooltip": "對話排版設定",
+    "typographyTitle": "對話排版",
+    "typographyIndependent": "獨立設定",
+    "typographyReset": "恢復預設",
+    "typographyFont": "字體風格",
+    "typographyFontModal": "學習助理字體",
+    "typographySize": "字號",
+    "typographyDensity": "排版鬆緊",
+    "typographyDensityCompact": "緊湊",
+    "typographyDensityComfortable": "舒適",
+    "typographyDensityRelaxed": "舒展",
+    "typographyWidth": "對話寬度",
+    "typographyWidthNarrow": "窄",
+    "typographyWidthStandard": "標準",
+    "typographyWidthWide": "寬",
+    "typographyPaper": "紙面",
+    "typographyPaperDefault": "預設",
+    "typographyPaperPaper": "暖紙",
+    "typographyPaperMist": "淺灰",
     "switchPersona": "切換學習助理…",
     "compose": "和助理聊聊…",
-    "openReddit": "前往 Reddit 搜尋",
-    "webSearch": "DeepSeek 網頁搜尋",
-    "webOff": "取消本次網頁搜尋",
-    "webNotice": "僅本次將輸入框文字傳給 DeepSeek 搜尋，按次計費。",
     "acceptPrediction": "按 Tab 填入「%{text}」，可編輯後再傳送",
     "placeholder": "這週我讀到了哪些相反的觀點？",
     "onboardTitle": "選一位陪你讀書的助理",
@@ -1305,6 +1319,7 @@
     "linkHintOpenBook": "在 Sip 內開啟電子書 · %{title}",
     "linkHintOpenHighlight": "在 Sip 內定位畫線 · %{title}",
     "linkHintPreviewArticle": "在 Sip 內預覽正文 · %{title}",
+    "linkHintPlayMedia": "在懸浮播放器中從 %{time} 播放 · %{title}",
     "partnerSaving": "儲存中…",
     "partnerSaved": "已儲存",
     "avatarImage": "頭像圖片",
@@ -1328,7 +1343,14 @@
     "partnerTone": "個性與語氣",
     "partnerCustom": "已自訂",
     "partnerStyleReset": "還原預設",
-    "partnerStyleHelp": "每位助理都能單獨設定，閱讀記憶和工具維持不變。"
+    "partnerStyleHelp": "每位助理都能單獨設定，閱讀記憶和工具維持不變。",
+    "refsHeading": "提及的內容",
+    "refsExpandMore": "展開其餘 %{count} 則",
+    "refsCollapse": "收起",
+    "refPlayInMini": "懸浮播放",
+    "refPauseMini": "暫停播放",
+    "refOpenDetail": "開啟詳情",
+    "refPreview": "預覽"
   },
   "assistantPreferences": {
     "title": "偏好與提醒",
@@ -1424,5 +1446,14 @@
     "answerIncorrect": "再核對一下",
     "referenceAnswer": "參考答案",
     "retry": "重答"
+  },
+  "player": {
+    "backToDetail": "回到播放詳情頁",
+    "skipBack15": "倒轉 15 秒",
+    "skipForward30": "快轉 30 秒",
+    "stopEpisode": "停止播放",
+    "playbackSpeed": "倍速",
+    "playFromHere": "從這裡播放",
+    "loadingEpisode": "正在載入節目…"
   }
 }

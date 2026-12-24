@@ -1,10 +1,11 @@
 /**
- * [INPUT]: depends on crate::social::{SocialSearchPerson, get_secret, KEY_REDDIT_COOKIE}, crate::http_client, crate::bilibili, crate::youtube, crate::wechat_mp, crate::state::SipState
+ * [INPUT]: depends on assets/bestblogs-social.json, crate::social::{SocialSearchPerson, get_secret, KEY_REDDIT_COOKIE}, crate::http_client, crate::bilibili, crate::youtube, crate::wechat_mp, crate::state::SipState
  * [OUTPUT]: provides curated_social_picks (full multi-platform popular accounts), list_starter_packs (cross-platform one-click bundles), live account searchers (GitHub/Reddit/Bilibili/YouTube), and unified platform content search (search_platform_content)
  * [POS]: Discovery & multi-platform search engine module called by social.rs and router.rs
  * [PROTOCOL]: Update this header on change, then check GEMINI.md
  */
 use anyhow::Result;
+use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -65,6 +66,38 @@ fn make_pick(
         subscribed: false,
     }
 }
+
+#[derive(Deserialize)]
+struct BestBlogsSocialRow {
+    platform: String,
+    name: String,
+    handle: String,
+    url: String,
+    #[serde(default)]
+    bio: String,
+    #[serde(default)]
+    category: String,
+    #[serde(default)]
+    followers: Option<String>,
+}
+
+static BESTBLOGS_SOCIAL_PICKS: Lazy<Vec<SocialSearchPerson>> = Lazy::new(|| {
+    let raw = include_str!("../assets/bestblogs-social.json");
+    let rows: Vec<BestBlogsSocialRow> = serde_json::from_str(raw).unwrap_or_default();
+    rows.into_iter()
+        .map(|r| {
+            make_pick(
+                &r.platform,
+                &r.name,
+                &r.handle,
+                &r.url,
+                &r.bio,
+                &r.category,
+                r.followers.as_deref(),
+            )
+        })
+        .collect()
+});
 
 /// 全平台高质量热门账号精选目录（保证每个平台都有开箱即用的丰富推荐）
 pub fn curated_social_picks() -> Vec<SocialSearchPerson> {
@@ -178,11 +211,23 @@ pub fn curated_social_picks() -> Vec<SocialSearchPerson> {
         ("xiaohongshu", "小红书探索提示", "xhs:search", "https://www.xiaohongshu.com/explore", "登录后可直接在顶部搜索框输入博主昵称实时检索并订阅。", "生活与灵感", None),
     ];
 
-    rows.iter()
+    let mut out: Vec<SocialSearchPerson> = rows
+        .iter()
         .map(|(platform, name, handle, url, bio, cat, followers)| {
             make_pick(platform, name, handle, url, bio, cat, *followers)
         })
-        .collect()
+        .collect();
+    let mut seen: HashSet<(String, String)> = out
+        .iter()
+        .map(|p| (p.platform.clone(), p.input_url.to_ascii_lowercase()))
+        .collect();
+    for extra in BESTBLOGS_SOCIAL_PICKS.iter() {
+        let key = (extra.platform.clone(), extra.input_url.to_ascii_lowercase());
+        if seen.insert(key) {
+            out.push(extra.clone());
+        }
+    }
+    out
 }
 
 /// 跨平台主题一键订阅包（Starter Packs）

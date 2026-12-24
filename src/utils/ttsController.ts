@@ -1,6 +1,6 @@
 /**
  * [INPUT]: desktopFiles 提供本机路径或文件操作文案。depends on AudioPlayer and signal from "nsh", sipApi from ../api/client, unifiedSettings and sipSettings from ../store/appStore, ttsCatalog, and ttsText
- * [OUTPUT]: exports singleton sipTts (SipTtsController) providing single-active-session coordination, LRU audio caching, concurrent deduplication, adaptive prefetching (1 cloud / 3 local), live rate adjustment, paused seeking, and lossless voice audition/preview
+ * [OUTPUT]: exports singleton sipTts (SipTtsController) and onBeforeTtsStart hook providing single-active-session coordination, LRU audio caching, concurrent deduplication, adaptive prefetching (1 cloud / 3 local), live rate adjustment, paused seeking, and lossless voice audition/preview
  * [POS]: Central TTS playback controller shared by BookReaderWorkspace, DeepReader, ArticleReader, and TtsVoicePopover
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -62,6 +62,29 @@ interface SavedPreviewSession {
 
 const MAX_AUDIO_CACHE = 120;
 const PREVIEW_OWNER_ID = "__tts_preview__";
+
+const beforeStartListeners = new Set<(ownerId: string) => void>();
+
+/**
+ * Registers a listener invoked immediately before TTS starts or resumes audio playback.
+ * Used by global media audio playback to enforce single-audio-source mutual exclusion without circular imports.
+ */
+export function onBeforeTtsStart(fn: (ownerId: string) => void): () => void {
+  beforeStartListeners.add(fn);
+  return () => {
+    beforeStartListeners.delete(fn);
+  };
+}
+
+function notifyBeforeTtsStart(ownerId: string): void {
+  for (const fn of beforeStartListeners) {
+    try {
+      fn(ownerId);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
 
 function initialRate(): number {
   const fromSip = Number(sipSettings().readRate);
@@ -248,6 +271,7 @@ export class SipTtsController {
       return;
     }
 
+    notifyBeforeTtsStart(opts.ownerId);
     void this.playCurrent(this.generation);
   }
 
@@ -276,6 +300,8 @@ export class SipTtsController {
     }
 
     this.state.set("loading");
+    const activeOwner = this.ownerId();
+    if (activeOwner) notifyBeforeTtsStart(activeOwner);
     this.recordProgress(idx, false, false);
     const prof = this.profile();
 
@@ -394,6 +420,8 @@ export class SipTtsController {
       return;
     }
     if (s === "paused") {
+      const activeOwner = this.ownerId();
+      if (activeOwner) notifyBeforeTtsStart(activeOwner);
       if (this.deferred || !this.player) {
         this.deferred = false;
         void this.playCurrent(this.generation);

@@ -134,7 +134,8 @@ test("书架内发现支持原路返回，保留列表、选书和分章", async
   await app.press("id:shelf-list-toggle");
   await app.press("id:bookshelf-import-more-btn");
   await app.waitFor("id:shelf-import-folder");
-  await app.press("id:shelf-discover-menu");
+  await app.press("id:popup-dismiss");
+  await app.press("id:shelf-discover");
   await app.waitFor("id:shelf-discovery-back");
   await app.waitFor("text:静态书目 1");
   expect(app.shows("text:✓ 想读")).toBe(false);
@@ -145,7 +146,7 @@ test("书架内发现支持原路返回，保留列表、选书和分章", async
   await app.press("id:bookshelf-tab-weread");
   await app.waitFor("id:shelf-notes-weread:wr1");
   expect(app.shows("text:同步书架与笔记")).toBe(true);
-  expect(app.shows("text:导入本地书架")).toBe(true);
+  expect(app.shows("text:导入书籍")).toBe(true);
   await app.press("id:shelf-notes-weread:wr1");
   await app.press("id:shelf-popular");
   await app.press("id:shelf-chapters");
@@ -235,9 +236,8 @@ test("WebDAV 未配置时不打扰顶栏，配置同步后显示状态图标与�
 test("发现好书换词后只接受当前请求，空结果、断网和清空各有反馈", async () => {
   using app = await open("./Shelf.tsx", { platform: "macos", locale: "zh-CN" });
   await app.setViewport(1080, 680);
-  await app.waitFor("id:bookshelf-import-more-btn");
-  await app.press("id:bookshelf-import-more-btn");
-  await app.press("id:shelf-discover-menu");
+  await app.waitFor("id:shelf-discover");
+  await app.press("id:shelf-discover");
   await app.waitFor("text:静态书目 1");
   await app.press("text:我的清单 (0)");
   await app.waitFor("id:book-search-empty");

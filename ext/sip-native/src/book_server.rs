@@ -235,6 +235,12 @@ pub(crate) fn allowed_proxy_referer(url: &str) -> Option<&'static str> {
     {
         return Some("https://www.zhihu.com/");
     }
+    if ["xyzcdn.net", "xiaoyuzhoufm.com"]
+        .iter()
+        .any(|d| host_matches(&host, d))
+    {
+        return Some("https://www.xiaoyuzhoufm.com/");
+    }
     if ["redd.it", "redditmedia.com", "redditstatic.com"]
         .iter()
         .any(|d| host_matches(&host, d))
@@ -1184,6 +1190,11 @@ async fn handle_conn(
             return write_bytes_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden", "").await;
         }
         let target_url = parse_query_param(query, "url").unwrap_or_default();
+        let ref_param = parse_query_param(query, "ref")
+            .unwrap_or_default()
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
         let dyn_referer: Option<String> = allowed_proxy_referer(&target_url)
             .map(String::from)
             .or_else(|| {
@@ -1194,6 +1205,14 @@ async fn handle_conn(
                 let host = parsed.host_str()?.to_ascii_lowercase();
                 let db = book_db.lock();
                 let sources = crate::book_source::db::list_sources(&db).ok()?;
+                if !ref_param.is_empty() {
+                    if let Some(matched) = sources
+                        .iter()
+                        .find(|s| s.enabled && s.source_url.trim_end_matches('/') == ref_param)
+                    {
+                        return Some(format!("{}/", matched.source_url.trim_end_matches('/')));
+                    }
+                }
                 sources.into_iter().find_map(|s| {
                     let su = reqwest::Url::parse(&s.source_url).ok()?;
                     let sh = su.host_str()?.to_ascii_lowercase();
@@ -1314,6 +1333,11 @@ async fn handle_conn(
             return write_bytes_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden", "").await;
         }
         let target_url = parse_query_param(query, "url").unwrap_or_default();
+        let ref_param = parse_query_param(query, "ref")
+            .unwrap_or_default()
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
         let dyn_referer: Option<String> = allowed_proxy_referer(&target_url)
             .map(String::from)
             .or_else(|| {
@@ -1324,6 +1348,14 @@ async fn handle_conn(
                 let host = parsed.host_str()?.to_ascii_lowercase();
                 let db = book_db.lock();
                 let sources = crate::book_source::db::list_sources(&db).ok()?;
+                if !ref_param.is_empty() {
+                    if let Some(matched) = sources
+                        .iter()
+                        .find(|s| s.enabled && s.source_url.trim_end_matches('/') == ref_param)
+                    {
+                        return Some(format!("{}/", matched.source_url.trim_end_matches('/')));
+                    }
+                }
                 sources.into_iter().find_map(|s| {
                     let su = reqwest::Url::parse(&s.source_url).ok()?;
                     let sh = su.host_str()?.to_ascii_lowercase();
@@ -1457,6 +1489,10 @@ mod tests {
         assert_eq!(
             allowed_proxy_referer("https://picx.zhimg.com/v2-abc_r.jpg"),
             Some("https://www.zhihu.com/")
+        );
+        assert_eq!(
+            allowed_proxy_referer("https://image.xyzcdn.net/test.jpg"),
+            Some("https://www.xiaoyuzhoufm.com/")
         );
         assert_eq!(
             allowed_proxy_referer("https://i.redd.it/demo.png"),

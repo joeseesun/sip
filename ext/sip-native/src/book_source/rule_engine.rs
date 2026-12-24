@@ -159,6 +159,19 @@ pub fn eval_rule_list(
     out
 }
 
+pub fn eval_rule_payload(
+    payload: &EvalPayload,
+    raw_rule: &str,
+    ctx: &mut EvalContext,
+    js_env: Option<&JsExecEnv>,
+) -> EvalPayload {
+    let rule = raw_rule.trim();
+    if rule.is_empty() {
+        return payload.clone();
+    }
+    eval_pipeline(payload, rule, ctx, js_env, false, false)
+}
+
 pub fn eval_rule_string(
     payload: &EvalPayload,
     raw_rule: &str,
@@ -263,8 +276,24 @@ fn eval_pipeline(
     for (idx, stage) in stages.iter().enumerate() {
         match stage {
             Stage::Selector(expr) => {
-                let interpolated = interpolate_templates(expr, &cur, ctx, js_env);
-                cur = eval_combinator(&cur, &interpolated, ctx, prefer_html || has_js_after(idx), is_url);
+                let stage_is_url = is_url && !has_js_after(idx);
+                let has_template = expr.contains("{{") && expr.contains("}}");
+                if has_template {
+                    let (tpl_body, regex_tail) = split_regex_tail(expr.trim());
+                    let mut out = interpolate_templates(tpl_body, &cur, ctx, js_env);
+                    if let Some(rt) = regex_tail {
+                        out = apply_replace_regex(&out, rt);
+                    }
+                    cur = EvalPayload::Text(out);
+                } else {
+                    cur = eval_combinator(
+                        &cur,
+                        expr,
+                        ctx,
+                        prefer_html || has_js_after(idx),
+                        stage_is_url,
+                    );
+                }
             }
             Stage::Js(code) => {
                 if let Some(env) = js_env {
@@ -611,13 +640,40 @@ fn eval_default_chain(
         }
     };
 
+    let leading_at = rule.trim_start().starts_with('@');
     let segments: Vec<&str> = rule.split('@').map(str::trim).filter(|s| !s.is_empty()).collect();
-    for seg in segments {
+    let seg_count = segments.len();
+    for (idx, seg) in segments.into_iter().enumerate() {
+        let is_last = idx + 1 == seg_count;
         match seg {
-            "text" | "ownText" => {
+            "text" => {
                 let txt = nodes
                     .iter()
                     .map(|id| dom_query::NodeRef::new(*id, &doc_arc.tree).text().to_string())
+                    .filter(|s| !s.trim().is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                return EvalPayload::Text(txt);
+            }
+            "ownText" => {
+                let txt = nodes
+                    .iter()
+                    .map(|id| {
+                        let nr = dom_query::NodeRef::new(*id, &doc_arc.tree);
+                        let direct: Vec<String> = nr
+                            .children()
+                            .into_iter()
+                            .filter(|c| c.is_text())
+                            .map(|c| c.text().to_string())
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect();
+                        if !direct.is_empty() {
+                            direct.join(" ")
+                        } else {
+                            nr.text().to_string()
+                        }
+                    })
                     .filter(|s| !s.trim().is_empty())
                     .collect::<Vec<_>>()
                     .join("\n");
@@ -654,22 +710,9 @@ fn eval_default_chain(
                     .join("\n");
                 return EvalPayload::Text(html);
             }
-            "href" | "src" | "alt" | "title" | "content" | "value" | "data-src" | "data-original" => {
-                let mut vals = Vec::new();
-                for id in &nodes {
-                    let nr = dom_query::NodeRef::new(*id, &doc_arc.tree);
-                    if let Some(v) = nr.attr(seg) {
-                        let s = v.to_string();
-                        if !s.trim().is_empty() {
-                            vals.push(if is_url || seg == "href" || seg == "src" {
-                                resolve_url(base_url, s.trim())
-                            } else {
-                                s
-                            });
-                        }
-                    }
-                }
-                return EvalPayload::Text(vals.join("\n"));
+            "href" | "src" | "alt" | "title" | "content" | "value" | "data-src"
+            | "data-original" | "data-lazy" | "onclick" => {
+                return EvalPayload::Text(extract_attr_values(&doc_arc, &nodes, seg, is_url, base_url));
             }
             "children" => {
                 let mut next = Vec::new();
@@ -684,7 +727,30 @@ fn eval_default_chain(
                 nodes = next;
             }
             _ => {
+                let valid_attr_ident = is_valid_attr_name(seg);
+                if is_last
+                    && valid_attr_ident
+                    && (leading_at
+                        || seg.starts_with("data-")
+                        || seg.starts_with("aria-")
+                        || seg.starts_with("on"))
+                {
+                    return EvalPayload::Text(extract_attr_values(&doc_arc, &nodes, seg, is_url, base_url));
+                }
+                let prev_nodes = if is_last && valid_attr_ident && seg_count >= 2 {
+                    Some(nodes.clone())
+                } else {
+                    None
+                };
                 nodes = select_default_segment(&doc_arc, &nodes, seg);
+                if nodes.is_empty() {
+                    if let Some(prev) = prev_nodes {
+                        let attr_val = extract_attr_values(&doc_arc, &prev, seg, is_url, base_url);
+                        if !attr_val.trim().is_empty() {
+                            return EvalPayload::Text(attr_val);
+                        }
+                    }
+                }
             }
         }
     }
@@ -696,9 +762,52 @@ fn eval_default_chain(
     }
 }
 
+fn is_valid_attr_name(seg: &str) -> bool {
+    let mut chars = seg.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphabetic() {
+        return false;
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-'))
+}
+
+fn extract_attr_values(
+    doc: &Document,
+    nodes: &[NodeId],
+    attr_name: &str,
+    is_url: bool,
+    base_url: &str,
+) -> String {
+    let mut vals = Vec::new();
+    for id in nodes {
+        let nr = dom_query::NodeRef::new(*id, &doc.tree);
+        if let Some(v) = nr.attr(attr_name) {
+            let s = v.to_string();
+            if !s.trim().is_empty() {
+                vals.push(if is_url || attr_name == "href" || attr_name == "src" {
+                    resolve_url(base_url, s.trim())
+                } else {
+                    s
+                });
+            }
+        }
+    }
+    vals.join("\n")
+}
+
+struct SegmentSlice<'a> {
+    core: &'a str,
+    excludes: Vec<isize>,
+    range: Option<(Option<isize>, Option<isize>)>,
+    pick: Option<isize>,
+}
+
 fn select_default_segment(doc: &Document, parents: &[NodeId], seg: &str) -> Vec<NodeId> {
-    // Handle trailing index or exclusion bracket: e.g. `class.item.0`, `tag.li.-1`, `tag.p[!0,-1]`
-    let (core, exclude_idx, pick_idx) = parse_segment_slice(seg);
+    // Handle trailing index, range, or exclusion: e.g. `a.0`, `class.item.0`, `tag.span[0:1]`, `tr!0`
+    let slice = parse_segment_slice(seg);
+    let core = slice.core;
 
     let mut matched = Vec::new();
     let css_sel = if let Some(rest) = core.strip_prefix("class.") {
@@ -718,7 +827,7 @@ fn select_default_segment(doc: &Document, parents: &[NodeId], seg: &str) -> Vec<
                 }
             }
         }
-        return apply_slice(matched, exclude_idx, pick_idx);
+        return apply_slice_spec(matched, &slice);
     } else {
         core.to_string()
     };
@@ -731,43 +840,130 @@ fn select_default_segment(doc: &Document, parents: &[NodeId], seg: &str) -> Vec<
             matched.extend(sel);
         }
     }
-    apply_slice(matched, exclude_idx, pick_idx)
+    apply_slice_spec(matched, &slice)
 }
 
-fn parse_segment_slice(seg: &str) -> (&str, Vec<isize>, Option<isize>) {
-    // Bracket exclusion `[!0,-1]`
-    if let Some(b_start) = seg.find("[!") {
-        if let Some(b_end) = seg[b_start..].find(']') {
-            let inner = &seg[b_start + 2..b_start + b_end];
-            let excludes: Vec<isize> = inner
-                .split(',')
-                .filter_map(|s| s.trim().parse::<isize>().ok())
-                .collect();
-            return (&seg[..b_start], excludes, None);
+fn parse_exclude_tokens(inner: &str) -> Vec<isize> {
+    let mut out = Vec::new();
+    for tok in inner.split(',') {
+        let t = tok.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if let Some((a_s, b_s)) = t.split_once(':') {
+            if let (Ok(a), Ok(b)) = (a_s.trim().parse::<isize>(), b_s.trim().parse::<isize>()) {
+                if a <= b && (b - a) <= 500 {
+                    for i in a..=b {
+                        out.push(i);
+                    }
+                } else if a > b && (a - b) <= 500 {
+                    for i in b..=a {
+                        out.push(i);
+                    }
+                }
+            }
+        } else if let Ok(i) = t.parse::<isize>() {
+            out.push(i);
         }
     }
-    // Dot numeric suffix e.g. `class.item.0` or `tag.span.-1`
-    if let Some(dot) = seg.rfind('.') {
-        let suffix = &seg[dot + 1..];
-        if let Ok(idx) = suffix.parse::<isize>() {
-            let prefix = &seg[..dot];
-            if prefix.contains('.') || prefix == "children" {
-                return (prefix, Vec::new(), Some(idx));
+    out
+}
+
+fn parse_segment_slice(seg: &str) -> SegmentSlice<'_> {
+    // Trailing bracket forms: `[!0,-1]`, `[!0:2]`, `[0:1]`, `[1:]`, `[:-1]`, `[0]`
+    if let Some(trimmed) = seg.strip_suffix(']') {
+        if let Some(b_start) = trimmed.rfind('[') {
+            let core = trimmed[..b_start].trim();
+            let inner = trimmed[b_start + 1..].trim();
+            if !core.is_empty() {
+                if let Some(ex) = inner.strip_prefix('!') {
+                    return SegmentSlice {
+                        core,
+                        excludes: parse_exclude_tokens(ex),
+                        range: None,
+                        pick: None,
+                    };
+                }
+                if let Some((start_s, end_s)) = inner.split_once(':') {
+                    let s_opt = if start_s.trim().is_empty() {
+                        None
+                    } else {
+                        start_s.trim().parse::<isize>().ok()
+                    };
+                    let e_opt = if end_s.trim().is_empty() {
+                        None
+                    } else {
+                        end_s.trim().parse::<isize>().ok()
+                    };
+                    if s_opt.is_some() || e_opt.is_some() {
+                        return SegmentSlice {
+                            core,
+                            excludes: Vec::new(),
+                            range: Some((s_opt, e_opt)),
+                            pick: None,
+                        };
+                    }
+                }
+                if let Ok(idx) = inner.parse::<isize>() {
+                    return SegmentSlice {
+                        core,
+                        excludes: Vec::new(),
+                        range: None,
+                        pick: Some(idx),
+                    };
+                }
             }
         }
     }
-    (seg, Vec::new(), None)
+    // Shorthand exclusion without brackets: e.g. `tr!0`, `tr!0,1`, `li!0:2`
+    if let Some(bang) = seg.find('!') {
+        let before = seg[..bang].trim();
+        let after = seg[bang + 1..].trim();
+        if !before.is_empty() && !before.contains('[') && !after.is_empty() {
+            let excludes = parse_exclude_tokens(after);
+            if !excludes.is_empty() {
+                return SegmentSlice {
+                    core: before,
+                    excludes,
+                    range: None,
+                    pick: None,
+                };
+            }
+        }
+    }
+    // Dot numeric suffix e.g. `a.0`, `p.1`, `class.item.0`, `tag.span.-1`
+    if let Some(dot) = seg.rfind('.') {
+        let suffix = &seg[dot + 1..];
+        let prefix = &seg[..dot];
+        if !prefix.is_empty() {
+            if let Ok(idx) = suffix.parse::<isize>() {
+                return SegmentSlice {
+                    core: prefix,
+                    excludes: Vec::new(),
+                    range: None,
+                    pick: Some(idx),
+                };
+            }
+        }
+    }
+    SegmentSlice {
+        core: seg,
+        excludes: Vec::new(),
+        range: None,
+        pick: None,
+    }
 }
 
-fn apply_slice(mut nodes: Vec<NodeId>, excludes: Vec<isize>, pick: Option<isize>) -> Vec<NodeId> {
+fn apply_slice_spec(mut nodes: Vec<NodeId>, slice: &SegmentSlice<'_>) -> Vec<NodeId> {
     let len = nodes.len() as isize;
     if len == 0 {
         return nodes;
     }
-    if !excludes.is_empty() {
-        let drop_pos: Vec<usize> = excludes
-            .into_iter()
-            .filter_map(|i| {
+    if !slice.excludes.is_empty() {
+        let drop_pos: Vec<usize> = slice
+            .excludes
+            .iter()
+            .filter_map(|&i| {
                 let p = if i < 0 { len + i } else { i };
                 if p >= 0 && p < len { Some(p as usize) } else { None }
             })
@@ -779,7 +975,23 @@ fn apply_slice(mut nodes: Vec<NodeId>, excludes: Vec<isize>, pick: Option<isize>
             .map(|(_, id)| id)
             .collect();
     }
-    if let Some(i) = pick {
+    if let Some((start_opt, end_opt)) = slice.range {
+        let l2 = nodes.len() as isize;
+        if l2 == 0 {
+            return nodes;
+        }
+        let norm_bound = |v: isize| -> isize {
+            let p = if v < 0 { l2 + v } else { v };
+            p.clamp(0, l2 - 1)
+        };
+        let start = start_opt.map(norm_bound).unwrap_or(0) as usize;
+        let end = end_opt.map(norm_bound).unwrap_or(l2 - 1) as usize;
+        if start <= end {
+            return nodes.into_iter().skip(start).take(end - start + 1).collect();
+        }
+        return Vec::new();
+    }
+    if let Some(i) = slice.pick {
         let l2 = nodes.len() as isize;
         let pos = if i < 0 { l2 + i } else { i };
         if pos >= 0 && pos < l2 {
@@ -788,6 +1000,16 @@ fn apply_slice(mut nodes: Vec<NodeId>, excludes: Vec<isize>, pick: Option<isize>
         return Vec::new();
     }
     nodes
+}
+
+fn apply_slice(nodes: Vec<NodeId>, excludes: Vec<isize>, pick: Option<isize>) -> Vec<NodeId> {
+    let spec = SegmentSlice {
+        core: "",
+        excludes,
+        range: None,
+        pick,
+    };
+    apply_slice_spec(nodes, &spec)
 }
 
 fn eval_css_with_attr(
@@ -830,21 +1052,35 @@ fn eval_xpath(payload: &EvalPayload, expr: &str, is_url: bool, base_url: &str) -
     let mut css = String::new();
     let mut text_contains: Option<String> = None;
     let mut index_pick: Option<isize> = None;
+    let raw_steps: Vec<&str> = path_part
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect();
+    let last_step_idx = raw_steps.len().saturating_sub(1);
 
-    for raw_step in path_part.split('/').filter(|s| !s.is_empty() && *s != ".") {
-        let (tag, pred) = match raw_step.split_once('[') {
+    for (step_idx, raw_step) in raw_steps.iter().enumerate() {
+        let (raw_tag, pred) = match raw_step.split_once('[') {
             Some((t, p)) => (t.trim(), Some(p.trim_end_matches(']').trim())),
             None => (raw_step.trim(), None),
         };
+        let (sep, tag) = if let Some(sib) = raw_tag.strip_prefix("following-sibling::") {
+            (" ~ ", sib.trim())
+        } else {
+            (" ", raw_tag)
+        };
         if !css.is_empty() {
-            css.push(' ');
+            css.push_str(sep);
         }
         css.push_str(if tag == "*" || tag.is_empty() { "*" } else { tag });
         if let Some(p) = pred {
             if let Ok(idx) = p.parse::<isize>() {
-                index_pick = Some(idx - 1);
+                if step_idx == last_step_idx {
+                    index_pick = Some(idx - 1);
+                }
             } else if p == "last()" {
-                index_pick = Some(-1);
+                if step_idx == last_step_idx {
+                    index_pick = Some(-1);
+                }
             } else if let Some(cap) = Regex::new(r#"^@([a-zA-Z0-9_:\-]+)\s*=\s*['"]([^'"]*)['"]$"#)
                 .ok()
                 .and_then(|re| re.captures(p))

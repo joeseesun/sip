@@ -12,7 +12,12 @@ import {
   sipUiToMarkdown,
   sipUiToSpeechText,
 } from "../src/utils/sipUi";
-import { buildArtifactCanvasHtml, splitAiArtifactSegments } from "../src/utils/aiArtifacts";
+import {
+  buildArtifactCanvasHtml,
+  splitAiArtifactSegments,
+  tryConvertAsciiTreeToMermaidMindmap,
+} from "../src/utils/aiArtifacts";
+import { detectImageIntent } from "../src/components/AiChatPrimitives";
 import { assistantAnswerText } from "../src/utils/assistantNextStep";
 import { SIP_THEMES } from "../src/utils/tokens";
 
@@ -170,4 +175,63 @@ test("离线画布 HTML 不包含外网 zeoseven CDN，且 inline 模式不绑�
     expect(inlineHtml).toContain("INLINE_MODE = true");
     expect(inlineHtml).toContain('cmd.type === "theme"');
   }
+});
+
+test("obsidianmd/pele 渲染中文思维导图并注入 Sip 主题系列色", () => {
+  const md = [
+    "```mermaid",
+    "mindmap",
+    "  root((恐龙 Dinosauria))",
+    "    生存时代",
+    "      三叠纪",
+    "      侏罗纪",
+    "```",
+  ].join("\n");
+  const segs = splitAiArtifactSegments(md, false);
+  const art = segs.find((s) => s.kind === "artifact");
+  expect(Boolean(art)).toBe(true);
+  if (art && art.kind === "artifact") {
+    expect(art.artifact.kind).toBe("mermaid");
+    expect(art.artifact.mermaid?.diagramType).toBe("mindmap");
+    expect(Boolean(art.artifact.mermaid?.svg?.includes("<svg"))).toBe(true);
+    const html = buildArtifactCanvasHtml(art.artifact, SIP_THEMES[0].light, false, undefined, undefined, {
+      mode: "inline",
+    });
+    expect(html).toContain("--pele-series-1");
+  }
+});
+
+test("ASCII 树状图自动升级为 obsidianmd/pele Mermaid 思维导图渲染", () => {
+  const asciiMd = [
+    "```",
+    "恐龙 (Dinosauria)",
+    "├── 1. 生存时代",
+    "│   ├── 三叠纪：起源与崛起",
+    "│   └── 侏罗纪：繁盛期",
+    "└── 2. 传统两大分支",
+    "    ├── 蜥臀目",
+    "    └── 鸟臀目",
+    "```",
+  ].join("\n");
+
+  const converted = tryConvertAsciiTreeToMermaidMindmap(asciiMd.replace(/^```\n|\n```$/g, ""));
+  expect(Boolean(converted?.startsWith("mindmap"))).toBe(true);
+
+  const segs = splitAiArtifactSegments(asciiMd, false);
+  const art = segs.find((s) => s.kind === "artifact");
+  expect(Boolean(art)).toBe(true);
+  if (art && art.kind === "artifact") {
+    expect(art.artifact.kind).toBe("mermaid");
+    expect(art.artifact.mermaid?.diagramType).toBe("mindmap");
+    expect(Boolean(art.artifact.mermaid?.svg?.includes("<svg"))).toBe(true);
+  }
+});
+
+test("detectImageIntent 拒绝半截裸量词和矢量图请求，防止误弹自动生图", () => {
+  expect(detectImageIntent("画一个")).toEqual({ mode: "none" });
+  expect(detectImageIntent("画一张")).toEqual({ mode: "none" });
+  expect(detectImageIntent("帮我画个")).toEqual({ mode: "none" });
+  expect(detectImageIntent("画一个思维导图介绍恐龙")).toEqual({ mode: "none" });
+  expect(detectImageIntent("画一个 Transformer 流程图")).toEqual({ mode: "none" });
+  expect(detectImageIntent("解释这个概念并配一张思维导图")).toEqual({ mode: "none" });
 });
