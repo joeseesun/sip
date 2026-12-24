@@ -1,6 +1,6 @@
 /**
  * [INPUT]: BookReaderWorkspace 提供页脚排版。ReaderScale 模拟书架与侧栏的多文件拖入。ReaderScale 的书架窗口和空画布。Shelf.tsx 的本地样本、原生书架和 NSH 无界面测试引擎。
- * [OUTPUT]: 分书源验证大书架滚动挂载范围。换视图与换列时保留同一本书。验证固定页码去重、窄栏章名收起和已存阅读位置。隐藏文字时保留翻页和返回。验证查找、切换书源、首行与读书返回。验证无评分书检索、找书换词、空清单和失败重试。验证详情中的个人与全书划线数。覆盖单书暂停、隐藏和恢复。检查浮层拦截与关闭、书目复用、发现返回、导入方向、虚拟滚动和书摘交互，避免访问真实账户。
+ * [OUTPUT]: 按导入菜单核验云同步配置。分书源验证大书架滚动挂载范围。换视图与换列时保留同一本书。验证固定页码去重、窄栏章名收起和已存阅读位置。隐藏文字时保留翻页和返回。验证查找、切换书源、首行与读书返回。验证无评分书检索、找书换词、空清单和失败重试。验证详情中的个人与全书划线数。覆盖单书暂停、隐藏和恢复。检查浮层拦截与关闭、书目复用、发现返回、导入方向、虚拟滚动和书摘交互，避免访问真实账户。
  * [POS]: nsh test 自动执行的书架回归用例。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -184,7 +184,7 @@ test("微信读书在书架内暂停、隐藏和恢复，不丢失当前书摘",
   await app.waitFor("id:shelf-open-weread:wr0");
 });
 
-test("WebDAV 未配置时不打扰顶栏，配置同步后显示状态图标与云端书角标", async () => {
+test("WebDAV 从导入菜单配置同步，保存后可浏览云端目录", async () => {
   using app = await open("./Shelf.tsx", { platform: "macos" });
   await app.setViewport(1150, 800);
   await app.waitFor("id:shelf-open-local0");
@@ -193,6 +193,7 @@ test("WebDAV 未配置时不打扰顶栏，配置同步后显示状态图标与�
 
   await app.press("id:bookshelf-import-more-btn");
   await app.waitFor("id:shelf-webdav-menu");
+  expect(app.shows("text:开启云同步…")).toBe(true);
   await app.press("id:shelf-webdav-menu");
   await app.waitFor("id:webdav-settings");
 
@@ -216,11 +217,12 @@ test("WebDAV 未配置时不打扰顶栏，配置同步后显示状态图标与�
   await app.waitFor("id:webdav-edit-toggle");
   expect(app.shows("id:webdav-user-input")).toBe(false);
   await app.press("id:webdav-modal-close");
-  await app.waitFor("id:bookshelf-webdav-sync-btn");
+  await app.waitFor("id:bookshelf-import-more-btn");
 
   // 浏览云端目录挑书：进入子文件夹并批量加入书架
   await app.press("id:bookshelf-import-more-btn");
   await app.waitFor("id:shelf-webdav-browse");
+  expect(app.shows("text:云同步…")).toBe(true);
   await app.press("id:shelf-webdav-browse");
   await app.waitFor("id:webdav-browser-modal");
   await app.waitFor("id:webdav-browse-item-历史");
