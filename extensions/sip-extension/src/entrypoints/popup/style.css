@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 弹窗主视图的操作区、提示和深浅主题。
- * [OUTPUT]: 为图标预留固定尺寸。区分当前页操作与折叠的偏好组。
+ * [OUTPUT]: 为图标预留固定尺寸。折叠本机模型列表。区分当前页操作与折叠的偏好组。
  * [POS]: 仅作用于扩展弹窗。网页回执使用独立 Shadow DOM。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -414,3 +414,14 @@ body {
   margin-bottom: 10px;
 }
 .options label { cursor: pointer; }
+
+/* -- 语音设置按需展开 -- */
+.voice-box,#voice-options {display:grid;gap:10px;min-width:0}
+.voice-box {padding:4px 12px 14px}
+.voice-box label {display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;font-size:13px}
+.voice-box button,.voice-box select {background:var(--card);color:var(--ink);border:1px solid var(--border);border-radius:8px;font:inherit;padding:7px;min-width:0;cursor:pointer}
+.voice-box button:hover {background:var(--accent-soft)}
+.voice-box a {color:var(--ink);text-underline-offset:3px;font-size:13px}
+.voice-actions {display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px}
+.voice-actions button:first-child {background:var(--ink);color:var(--bg)}
+#voice-note {white-space:normal;line-height:1.5;overflow-wrap:anywhere}

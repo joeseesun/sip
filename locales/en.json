@@ -13,6 +13,7 @@
     "unavailable": "View the full release notes for details about this version."
   },
   "release052": {
+    "voice": "Use local models in the Sip extension to generate video captions, dictate questions and listen to web pages.",
     "unread": "All Subscriptions remembers whether you left the Unread filter on or off.",
     "switch": "It’s easier to tell whether a switch is on or off in dark themes. The stop button stays in place between sentences when you listen to an answer.",
     "video": "Feeds and clips can play directly embedded videos. The reader shows the full image when a thumbnail links to it. Titles in explainer videos now leave room for figure labels and fade out with the image.",

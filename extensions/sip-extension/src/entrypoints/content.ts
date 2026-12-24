@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 网页正文、浏览器选区、键鼠事件和本地偏好。
- * [OUTPUT]: 从网页打开翻译和选区卡。按用户设置和本页临时选择挂载悬浮球。
+ * [OUTPUT]: 在来源页启动朗读与字幕。条件不符时拒绝启动。从网页打开翻译和选区卡。按用户设置和本页临时选择挂载悬浮球。
  * [POS]: 页面入口，与后台交换结构化内容。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -35,6 +35,7 @@ import type {
 import { readSelectionAnchor, readTranslatedSelection } from "../lib/selectionAnchor";
 import { VocabHighlighter, wordAtPoint } from "../lib/vocabHighlighter";
 import { WebHighlighter } from "../lib/webHighlighter";
+import {readLocal} from "../lib/voicePanel";
 import { YouTubeSubtitlesController } from "../lib/youtubeSubtitles";
 
 function extractPageHtmlForClip(): {
@@ -577,6 +578,14 @@ export default defineContentScript({
     api?.runtime?.onMessage.addListener((rawMsg, _sender, sendResponse) => {
       const msg = (rawMsg ?? {}) as Record<string, unknown>;
       switch (msg.type) {
+        case "LOCAL_VOICE": {
+          const ok=!isDisabledOnHost() && msg.url===location.href;
+          if (ok) {
+            if (msg.action==="media") ytSubs.transcribe();
+            else readLocal(String(msg.action));
+          }
+          return reply(sendResponse,{ok});
+        }
         case "GET_TAB_STATE":
           return reply(sendResponse, {
             ok: true,

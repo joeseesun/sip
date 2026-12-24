@@ -16,6 +16,7 @@ window.questions = [];
 window.source = "天空为何是蓝色的";
 window.calls = [];
 window.browser = {
+  storage: { local: { get: async key => ({[key]: {voiceInput:"browser"}}) } },
   tabs: {
     query: async () => [{ id: 1, url: 'https://example.invalid/' + source }],
     sendMessage: async () => ({ title: source, text: '本页内容讲述光的散射。', url: 'https://example.invalid/' + source }),

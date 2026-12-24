@@ -1,9 +1,11 @@
 /**
  * [INPUT]: 读取伴读的原草稿、选区和浏览器识别事件。
  * [OUTPUT]: 只在当前来源回填最终文字。结束和取消均不提问。
- * [POS]: 侧栏和抽屉共用浏览器听写。音频不经过 Sip 桌面桥接。
+ * [POS]: 侧栏和抽屉默认使用本机模型。选用浏览器识别时另行确认。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { loadSettings } from "./storage.ts";
+import { localMic } from "./localMic.ts";
 import type { CompanionSession } from "./companionSessions.ts";
 
 // -- Web Speech 的实现同时存在标准和前缀名称。 --
@@ -24,21 +26,26 @@ type SpeechWindow = Window & {
   webkitSpeechRecognition?: new () => Recognition;
 };
 
-const fallback = () => /Mac/i.test(navigator.platform)
-  ? "也可点输入框，在「编辑」菜单中开始听写。"
-  : /Win/i.test(navigator.platform)
-    ? "也可点输入框，按 Win + H 语音键入。"
-    : "也可点输入框，使用系统听写。";
+const fallback = () =>
+  /Mac/i.test(navigator.platform)
+    ? "也可点输入框，在「编辑」菜单中开始听写。"
+    : /Win/i.test(navigator.platform)
+      ? "也可点输入框，按 Win + H 语音键入。"
+      : "也可点输入框，使用系统听写。";
 
 function speechError(code: string): string {
   switch (code) {
-    case "no-speech": return "没听清，请再说一次。";
-    case "audio-capture": return "找不到可用的麦克风，请检查输入设备。";
+    case "no-speech":
+      return "没听清，请再说一次。";
+    case "audio-capture":
+      return "找不到可用的麦克风，请检查输入设备。";
     case "not-allowed":
     case "service-not-allowed":
       return "请允许麦克风和语音识别权限。Safari 还需启用 Siri。" + fallback();
-    case "network": return "浏览器语音服务连接失败。" + fallback();
-    default: return "此处无法使用浏览器语音识别。" + fallback();
+    case "network":
+      return "浏览器语音服务连接失败。" + fallback();
+    default:
+      return "此处无法使用浏览器语音识别。" + fallback();
   }
 }
 
@@ -60,9 +67,11 @@ export const voiceNotice = `
 export function createCompanionVoice(root: HTMLElement) {
   const doc = root.ownerDocument;
   const view = doc.defaultView!;
-  let approved = false;
+  let approved = "";
+  let mode: "local" | "browser" = "local";
+  let epoch = 0;
   let confirming = false;
-  let current: Recognition | null = null;
+  let current: Pick<Recognition, "start" | "stop" | "abort"> | null = null;
   let finishing = false;
   let timer: number | undefined;
   let clock: number | undefined;
@@ -89,7 +98,7 @@ export function createCompanionVoice(root: HTMLElement) {
     const submit = form.querySelector<HTMLButtonElement>("button[type='submit']")!;
     submit.hidden = active();
     form.querySelector<HTMLInputElement>("input")!.readOnly = !!current;
-    root.querySelectorAll<HTMLButtonElement>("[data-q], [data-retry-turn]").forEach(item => {
+    root.querySelectorAll<HTMLButtonElement>("[data-q], [data-retry-turn]").forEach((item) => {
       item.disabled = active() || submit.disabled;
     });
     button("mic").hidden = active();
@@ -104,6 +113,7 @@ export function createCompanionVoice(root: HTMLElement) {
   }
 
   function clear(message = "") {
+    epoch++;
     const old = current;
     current = null;
     confirming = finishing = false;
@@ -115,11 +125,20 @@ export function createCompanionVoice(root: HTMLElement) {
     view.removeEventListener("pagehide", reset);
     note = message;
     paint();
-    try { old?.abort(); } catch { /* 设备已断开。 */ }
+    try {
+      old?.abort();
+    } catch {
+      /* 设备已断开。 */
+    }
   }
 
-  function reset() { composing = false; clear(); }
-  function hidden() { if (doc.hidden) reset(); }
+  function reset() {
+    composing = false;
+    clear();
+  }
+  function hidden() {
+    if (doc.hidden) reset();
+  }
 
   function finish() {
     if (!current || finishing) return;
@@ -129,8 +148,12 @@ export function createCompanionVoice(root: HTMLElement) {
     note = "正在转写…";
     paint();
     clearTimeout(timer);
-    timer = view.setTimeout(() => clear("转写超时。" + fallback()), 10_000);
-    try { current.stop(); } catch { clear(speechError("unavailable")); }
+    timer = view.setTimeout(() => clear("转写超时。" + fallback()), mode === "local" ? 120_000 : 10_000);
+    try {
+      current.stop();
+    } catch {
+      clear(speechError("unavailable"));
+    }
   }
 
   function start(session: CompanionSession) {
@@ -139,15 +162,19 @@ export function createCompanionVoice(root: HTMLElement) {
     const Recognition = api.SpeechRecognition ?? api.webkitSpeechRecognition;
     const input = root.querySelector<HTMLInputElement>("input[name='q']")!;
     input.focus({ preventScroll: true });
-    if (!Recognition || !view.isSecureContext) {
+    const local = mode === "local";
+    if (
+      !view.isSecureContext ||
+      (local ? !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder : !Recognition)
+    ) {
       clear(speechError("unavailable"));
       return;
     }
-    if (!approved) {
+    if (approved !== mode) {
       confirming = true;
-      note = "浏览器可能将语音发给其识别服务。" + (root.getRootNode() === doc
-        ? "文字可编辑，需手动提问。"
-        : "只在信任此网站时允许麦克风访问。");
+      note =
+        (local ? "用本机 Sip 听写，录音不入库。" : "浏览器可能将语音发给其识别服务。") +
+        (root.getRootNode() === doc ? "文字可编辑，需手动提问。" : "只在信任此网站时允许麦克风访问。");
       paint();
       button("confirm").focus();
       return;
@@ -158,12 +185,7 @@ export function createCompanionVoice(root: HTMLElement) {
     const to = input.selectionEnd ?? from;
     let text = "";
     try {
-      const mic = new Recognition();
-      current = mic;
-      mic.lang = navigator.language || "zh-CN";
-      mic.continuous = true;
-      mic.interimResults = true;
-      mic.onstart = () => {
+      const onStart = () => {
         if (mic !== current || finishing) return;
         startedAt = Date.now();
         clock = view.setInterval(tick, 1000);
@@ -173,52 +195,99 @@ export function createCompanionVoice(root: HTMLElement) {
         clearTimeout(timer);
         timer = view.setTimeout(finish, 120_000);
       };
-      mic.onresult = ({ results }) => {
-        if (mic !== current) return;
-        // results 是整轮快照。临时句会反复改写，只预览，不写入草稿。
-        const parts = Array.from(results);
-        text = parts.filter(r => r.isFinal).map(r => r[0]?.transcript).join("").trim();
-        const preview = Array.from(parts.map(r => r[0]?.transcript).join("").trim());
-        if (!finishing) {
-          note = (preview.length > 42 ? "…" : "") + preview.slice(-42).join("") || "正在听…";
-          paint();
-        }
-      };
-      mic.onerror = ({ error }) => { if (mic === current) clear(speechError(error)); };
-      mic.onend = () => {
+      const onEnd = () => {
         if (mic !== current) return;
         current = null;
         clear(text ? "" : speechError("no-speech"));
         const target = root.querySelector<HTMLInputElement>("input[name='q']");
         if (!text || !target?.isConnected || session.draft !== before || target.value !== before) return;
         // 英文单词之间保留分隔。中文和标点按识别结果插入。
-        const gap = (left: string, right: string) => /[a-z0-9]$/i.test(left) && /^[a-z0-9]/i.test(right) ? " " : "";
+        const gap = (left: string, right: string) =>
+          /[a-z0-9]$/i.test(left) && /^[a-z0-9]/i.test(right) ? " " : "";
         const inserted = gap(before.slice(0, from), text) + text + gap(text, before.slice(to));
         target.setRangeText(inserted, from, to, "end");
         session.draft = target.value;
         target.focus({ preventScroll: true });
       };
+      const browserMic = !local && Recognition ? new Recognition() : null;
+      const mic = !browserMic
+        ? localMic(
+            onStart,
+            (final) => {
+              text = final;
+              onEnd();
+            },
+            (problem) => {
+              if (mic === current) clear(problem);
+            },
+          )
+        : browserMic;
+      current = mic;
+      if (browserMic) {
+        browserMic.lang = navigator.language || "zh-CN";
+        browserMic.continuous = true;
+        browserMic.interimResults = true;
+        browserMic.onstart = onStart;
+        browserMic.onend = onEnd;
+        browserMic.onresult = ({ results }) => {
+          if (mic !== current) return;
+          // results 是整轮快照。临时句会反复改写，只预览，不写入草稿。
+          const parts = Array.from(results);
+          text = parts
+            .filter((r) => r.isFinal)
+            .map((r) => r[0]?.transcript)
+            .join("")
+            .trim();
+          const preview = Array.from(
+            parts
+              .map((r) => r[0]?.transcript)
+              .join("")
+              .trim(),
+          );
+          if (!finishing) {
+            note = (preview.length > 42 ? "…" : "") + preview.slice(-42).join("") || "正在听…";
+            paint();
+          }
+        };
+        browserMic.onerror = ({ error }) => {
+          if (mic === current) clear(speechError(error));
+        };
+      }
       doc.addEventListener("visibilitychange", hidden);
       view.addEventListener("pagehide", reset);
       note = "正在打开麦克风…";
       paint();
       timer = view.setTimeout(() => clear("麦克风未启动，请检查权限。"), 30_000);
       mic.start();
-    } catch { clear(speechError("unavailable")); }
+    } catch {
+      clear(speechError("unavailable"));
+    }
   }
 
   function attach(input: HTMLInputElement, session: CompanionSession) {
     const form = root.querySelector<HTMLFormElement>("[data-form='ask']")!;
     composing = false;
-    input.addEventListener("compositionstart", () => { composing = true; });
-    input.addEventListener("compositionend", () => { composing = false; });
-    input.addEventListener("input", () => { if (note) clear(); });
-    button("mic").onclick = event => {
-      if (event.isTrusted && input.isConnected && !active()) start(session);
+    input.addEventListener("compositionstart", () => {
+      composing = true;
+    });
+    input.addEventListener("compositionend", () => {
+      composing = false;
+    });
+    input.addEventListener("input", () => {
+      if (note) clear();
+    });
+    button("mic").onclick = (event) => {
+      if (!event.isTrusted || !input.isConnected || composing || active()) return;
+      const request = ++epoch;
+      void loadSettings().then((settings) => {
+        if (request !== epoch || !input.isConnected) return;
+        mode = settings.voiceInput === "browser" ? "browser" : "local";
+        start(session);
+      });
     };
-    button("confirm").onclick = event => {
+    button("confirm").onclick = (event) => {
       if (!event.isTrusted || !input.isConnected || !confirming) return;
-      approved = true;
+      approved = mode;
       start(session);
     };
     const cancel = () => {

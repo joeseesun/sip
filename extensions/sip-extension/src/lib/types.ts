@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 页面、后台和 Sip 桌面桥接的消息约定。
- * [OUTPUT]: 声明默认隐藏的悬浮球、独立划词引擎和桥接响应。网页划线带回外部编号，区分可改译的原文。
+ * [OUTPUT]: 声明本机语音偏好、默认隐藏的悬浮球、独立划词引擎和桥接响应。网页划线带回外部编号，区分可改译的原文。
  * [POS]: 为扩展入口和业务模块提供共享类型。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -34,6 +34,11 @@ export interface ScannedWordItem {
 }
 
 export interface ExtSettings {
+  voiceAsr?: string;
+  voiceTts?: string;
+  voiceSpeaker?: string;
+  voiceRate?: number;
+  voiceInput?: "local" | "browser";
   enabled: boolean;
   bridgeUrl: string;
   token: string;

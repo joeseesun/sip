@@ -1,9 +1,11 @@
 /**
  * [INPUT]: 扩展连接状态、当前标签、本地偏好与多倍率图标。
- * [OUTPUT]: 首屏展示页面操作。按需展开翻译、网页工具与字幕偏好。
+ * [OUTPUT]: 首屏展示页面操作。按需展开本机语音、翻译、网页工具与字幕偏好。
  * [POS]: 用打开弹窗时的标签编号发起剪藏和伴读。剪藏回执由来源页显示。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { bindVoiceSettings, voiceGroup } from "../../lib/voiceSettings";
+import { filePage } from "../../lib/voicePanel";
 import type { ClipResult } from "../../lib/clipReceipt";
 import { matchesDomain, normalizeHost, toggleDomainInList } from "../../lib/domainRules";
 import { detectPdfOrArxivUrl } from "../../lib/readability";
@@ -337,6 +339,7 @@ function render(): void {
             </div>
           </div>
         </details>
+        ${voiceGroup}
         <details name="preferences" id="captions">
           <summary>视频字幕<span>${settings.youtubeDualSubEnabled ? "双语字幕已开启" : "已关闭"}</span></summary>
           <div class="options">
@@ -361,6 +364,12 @@ function render(): void {
     </div>
   `;
 
+  bindVoiceSettings(app.querySelector<HTMLDetailsElement>("#voice")!, async action=>{
+    const tabs=getBrowserRuntime()?.tabs;
+    if(!tabs || sourceTabId===undefined)return false;
+    const response=await tabs.sendMessage(sourceTabId,{type:"LOCAL_VOICE",action,url:tabState.url}).catch(()=>null) as {ok:boolean}|null;
+    return !!response?.ok;
+  });
   for (const id of expanded) document.getElementById(id)?.setAttribute("open", "");
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   const feedback = app.querySelector(".msg[role=status]");
@@ -664,4 +673,5 @@ async function init(): Promise<void> {
   render();
 }
 
-void init();
+if (location.search === "?files") filePage();
+else void init();
