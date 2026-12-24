@@ -15,6 +15,7 @@ use super::{
     profile::{append_markdown_section, extract_memory_update, merge_user_md, split_user_md},
     reddit, research,
     web_search,
+    structured_ui,
     tools::{
         annotate_tool_output_sip_links, execute_assistant_tool, extract_tool_calls,
         tool_display_label,
@@ -127,6 +128,7 @@ fn save_turn(
     question: &str,
     result: CompletedTurn,
     study_turn: Option<&guided::StudyTurn>,
+    client_message_id: Option<&str>,
 ) -> Result<AssistantMessage> {
     // 同一毫秒的连续点击也要有不同的消息编号。
     let now_ms = chrono::Utc::now().timestamp_millis().max(
@@ -159,8 +161,18 @@ fn save_turn(
         memory_diff: None,
         unread: false,
     });
+    let chosen_assistant_id = study_turn.map(guided::StudyTurn::answer_id).unwrap_or_else(|| {
+        if let Some(cid) = client_message_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 96 && !messages.iter().any(|m| m.id == *s))
+        {
+            cid.to_string()
+        } else {
+            format!("a-{}", now_ms + 1)
+        }
+    });
     let assistant_msg = AssistantMessage {
-        id: study_turn.map_or_else(|| format!("a-{}", now_ms + 1), guided::StudyTurn::answer_id),
+        id: chosen_assistant_id,
         role: "assistant".to_string(),
         content: clean_answer,
         created_at: now_ms + 1,
@@ -367,6 +379,10 @@ fn conversation(
     }
     sys_parts.push("</reader_context>".to_owned());
     sys_parts.push(dialogue::CHAT.to_owned());
+    let ui_kinds = structured_ui::detect_structured_ui_intent(question, &[]);
+    if !ui_kinds.is_empty() {
+        sys_parts.push(structured_ui::build_structured_ui_prompt(&ui_kinds));
+    }
     let system = sys_parts.join("\n\n");
 
     // 仅附带最近十六条对话。
@@ -379,7 +395,7 @@ fn conversation(
         .rev()
         .map(|m| llm::Message {
             role: m.role.clone(),
-            // 手动追问时保留上轮实际读到的原句。
+            // 手动追问时保留上轮实际读到的原句。压缩历史 sip-ui 围栏避免上下文膨胀。
             content: if m.role == "assistant"
                 && ((m.model.is_none() && m.picks.len() == 1)
                     || m.picks.iter().any(|p| {
@@ -388,13 +404,13 @@ fn conversation(
                             Some("compare_source" | guided::SOURCE)
                         )
                     })) {
-                let mut context = m.content.clone();
+                let mut context = structured_ui::compact_sip_ui_for_context(&m.content);
                 for card in m.picks.iter().take(2) {
                     context.push_str(&format!("\n{}\n{}", card.title, picks::evidence(card)));
                 }
                 context
             } else {
-                m.content.clone()
+                structured_ui::compact_sip_ui_for_context(&m.content)
             },
         })
         .collect();
@@ -431,6 +447,11 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let requested_persona = payload.get("personaId").and_then(Value::as_str);
+    let client_message_id = payload
+        .get("clientMessageId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
     if payload["quickRead"] == true || payload["compareRead"] == true {
         let request = begin_assistant_chat(state, stream_key);
@@ -461,6 +482,7 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
                 diff_parts: vec![],
             },
             None,
+            client_message_id,
         )?;
         return Ok(json!({
             "answer": reply, "model": "", "message": message, "messages": messages,
@@ -656,11 +678,23 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         if round == 1 {
             tool_results_text.push("最后一轮，请直接给出有出处的答复，不再调用工具。".to_owned());
         }
+        let tool_names: Vec<&str> = executed_tools.iter().map(|t| t.tool.as_str()).collect();
+        let tool_ui_kinds = if studying {
+            Vec::new()
+        } else {
+            structured_ui::detect_structured_ui_intent(question, &tool_names)
+        };
+        let tool_ui_hint = if tool_ui_kinds.is_empty() {
+            String::new()
+        } else {
+            format!("\n\n{}", structured_ui::build_structured_ui_prompt(&tool_ui_kinds))
+        };
         llm_msgs.push(llm::Message {
             role: "user".to_string(),
             content: format!(
-                "{}\n\n请基于以上真实工具结果，按对话要求的语言自然地回复用户（禁止再输出 [SIP_TOOL] 除非确实还需要下一步操作，禁止包在 JSON 里；所有链接优先使用结果里的 `sipLink` 即 `sip://preview/...` 或 `sip://open/...`，不要直接贴原始 `.xml`/RSS/订阅地址）。",
-                tool_results_text.join("\n\n")
+                "{}\n\n请基于以上真实工具结果，按对话要求的语言自然地回复用户（禁止再输出 [SIP_TOOL] 除非确实还需要下一步操作，禁止包在 JSON 里；所有链接优先使用结果里的 `sipLink` 即 `sip://preview/...` 或 `sip://open/...`，不要直接贴原始 `.xml`/RSS/订阅地址）。{}",
+                tool_results_text.join("\n\n"),
+                tool_ui_hint
             ),
         });
     }
@@ -755,6 +789,7 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
             diff_parts,
         },
         study_turn.as_ref(),
+        client_message_id,
     )?;
     drop(activity);
 

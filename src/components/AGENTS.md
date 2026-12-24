@@ -2,7 +2,8 @@
 > L2 | Parent: ../AGENTS.md
 
 Icons.tsx: 提供静音、上下排序、侧栏排序（`ArrowUpDown`/`ChevronsDownUp`/`GripVertical`）与导图/图解（`GitBranch`/`Code2`/`Minus`）图标。 Lucide vector icon wrappers plus official SipLogo (orange ribbon S PNG, zero sparkles icons).
-AiArtifactCard.tsx: 将视频编辑请求转给当前伴读栏。AI 对话内联交互卡片（`mindmap`/`svg`/`html`）与 `AiArtifactMessage` 统一渲染器（转发 `contextMenu`/`onContextMenuSelect`），内置 `createStreamingReveal` 平滑吐字与 `repairStreamingMarkdown`（含表格）流式不闪源码、窄栏可折叠树状预览+播客时间戳跳转、一键放大。
+AiArtifactCard.tsx: 将视频编辑请求转给当前伴读栏。AI 对话内联交互卡片（`sip-ui`/`mindmap`/`mermaid`/`infographic`/`svg`/`html`）与 `AiArtifactMessage` 统一渲染器（启用 `<Each key="index">`、`TextView options={{ streaming }}`、无左竖线 `blockquote`、`splitThinkingAndBody` 隔离与行内 WebView 上限 ≤2 且禁用滚轮劫持）。
+SipUiCard.tsx: 纯 NSH 原生「细品五器」（`digest`/`compare`/`sequence`/`recall`/`lexicon`），支持 <460pt 窄栏自适应、离线原位「考考我」遮罩回忆、苏格拉底多级提示、AnchorBus 反幻觉胶囊、v1/v2 原地迭代、存笔记与加入 FSRS 生词本五态闭环。
 AiArtifactModal.tsx: 展示实际保存位置。全局全屏 WKWebView AI Artifact 交互画布（离线 MindMap 缩放/拖拽/折叠/展开且默认收起末级、SVG 缩放、HTML 沙盒交互、跟随全局正文字体与主题自适应、高清 PNG/复制图片/独立 HTML 及 `~/OpenArtifacts` 导出）。
 SipArt.tsx: 提供品牌标志、播放指示、进度转圈、`SipWorkingDot` 呼吸光点（AI 后台忙碌标签与模式胶囊）和加载骨架。空状态独立绘制。
 PixelFriends.ts: 按场景保存 18 个图集区域。两组闭眼帧另存眼部坐标。
@@ -217,5 +218,9 @@ MediaStreamDialogs.tsx: 视听流管理弹窗集合（`MediaLinkImportDialog`、
 SettingsLibraryTransferCard.tsx: 注册搜索定位点 transfer。在订阅设置中导入其他稍后读服务的书库。
 SettingsClipperCard.tsx: 展示乔木剪藏 Chrome 扩展推荐、商店入口与备用连接码复制。
 EpubMakerDialog.tsx: 编排文章和转写章节。预览封面后导出 EPUB。
+
+BookSourceManagerModal.tsx: 方案 A Legado 3.0 书源管理与导入弹窗（Picker-First 本地 `.json` + 订阅 URL 预检、四象限健康度雷达、测速/停用/移除、原生 WebKit 人工验证同步 Cookie 闭环）。
+DiscoverNetSourcesTab.tsx: 发现好书第 4 页签「网络书源」（按需剪贴板链接识别条、跨源去重聚合搜索与多源对比展开、`exploreUrl` 发现榜单）。
+BookSourceReaderControls.tsx: 阅读器顶栏锚定换源胶囊（仅 `format === "legado"` 显现）、换源抽屉、后续 50 章缓存与零偏移 Spine EPUB 3 固化弹窗。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

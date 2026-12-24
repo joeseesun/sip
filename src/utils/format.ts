@@ -150,6 +150,11 @@ export function isLikelySocialUrl(input: string): boolean {
     s.startsWith("v2ex:") ||
     s.startsWith("xhs:") ||
     s.startsWith("threads:") ||
+    s.startsWith("tg:") ||
+    s.startsWith("telegram:") ||
+    s.startsWith("medium:") ||
+    s.startsWith("gnews:") ||
+    s.startsWith("googlenews:") ||
     s.startsWith("bili:") ||
     /^@[^/\s@]+@[^/\s@]+\.[^/\s@]+/.test(s) ||
     isMastodonProfileUrl(s) ||
@@ -169,7 +174,10 @@ export function isLikelySocialUrl(input: string): boolean {
     s.includes("xiaohongshu.com/") ||
     s.includes("xhslink.com/") ||
     s.includes("threads.net/") ||
-    s.includes("threads.com/")
+    s.includes("threads.com/") ||
+    s.includes("t.me/") ||
+    s.includes("telegram.me/") ||
+    s.includes("medium.com/@")
   );
 }
 
@@ -312,6 +320,15 @@ export function classifyClipboardUrl(raw: string): ClassifiedClipboardUrl | null
       };
     }
     if (low.includes("x.com") || low.includes("twitter.com")) return { url: s, kind: "social_profile", platform: "x", label: "X 博主" };
+    if (low.includes("t.me/") || low.includes("telegram.me/") || low.startsWith("tg:") || low.startsWith("telegram:")) {
+      return { url: s, kind: "social_profile", platform: "telegram", label: "Telegram 频道" };
+    }
+    if (low.includes("medium.com/@") || low.startsWith("medium:")) {
+      return { url: s, kind: "social_profile", platform: "medium", label: "Medium 作者" };
+    }
+    if (low.startsWith("gnews:") || low.startsWith("googlenews:")) {
+      return { url: s, kind: "social_profile", platform: "google_news", label: "Google News 主题" };
+    }
     if (isMastodonProfileUrl(s)) return { url: s, kind: "social_profile", platform: "mastodon", label: "Mastodon 账号" };
     return { url: s, kind: "social_profile", label: "社交主页" };
   }

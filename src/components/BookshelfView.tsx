@@ -24,6 +24,7 @@ import {
 import {
   bookAppearance,
   books,
+  bookSourceSummary,
   calibreModalOpen,
   downloadWebDavBookNow,
   importBooksViaPicker,
@@ -33,6 +34,7 @@ import {
   kindleModalBookId,
   metaScraperBookId,
   openBookReader,
+  openSourceManager,
   releaseLocalBookCache,
   reloadBooks,
   reloadWebDavStatus,
@@ -59,6 +61,7 @@ import {
   FolderOpen,
   FolderSync,
   Ico,
+  Layers,
   PanelLeftClose,
   PanelLeftOpen,
   Upload,
@@ -71,6 +74,7 @@ import { SipTooltip } from "./SipTooltip";
 import { WebDavSettings } from "./WebDavSettings";
 import { WeReadShelfPanel } from "./WeReadShelfPanel";
 
+import { BookSourceManagerModal } from "./BookSourceManagerModal";
 import { DiscoverBooksPanel } from "./DiscoverBooksPanel";
 import { LocalShelfPanel } from "./LocalShelfPanel";
 
@@ -446,6 +450,26 @@ function ShelfContent(props: { onDiscover: () => void; register: (f: ShelfFinder
               <Text class="text-[12px] text-foreground">粘贴本地路径 / 仅引用</Text>
             </View>
             <View
+              testID="shelf-import-book-sources"
+              onPress={() => {
+                importMenuOpen.set(false);
+                openSourceManager();
+              }}
+              role="button"
+              style={{ cursor: "pointer" }}
+              class="flex-row items-start gap-2 rounded-lg px-2.5 py-2 hover:bg-black/[0.045] dark:hover:bg-white/[0.07] active:opacity-75"
+            >
+              <Ico icon={Layers} size={13.5} class="text-sip-accent mt-0.5" />
+              <View class="flex-1 gap-0.5">
+                <Text class="text-[12px] font-medium text-foreground">导入或管理网络书源…</Text>
+                <Text class="text-[11px] leading-[15px] text-muted-foreground">
+                  {bookSourceSummary().total > 0
+                    ? `已启用 ${bookSourceSummary().fast + bookSourceSummary().stable} 个可用源 · Legado 3.0`
+                    : "支持 Legado .json / 订阅链接"}
+                </Text>
+              </View>
+            </View>
+            <View
               onPress={() => {
                 importMenuOpen.set(false);
                 calibreModalOpen.set(true);
@@ -794,6 +818,7 @@ function ShelfContent(props: { onDiscover: () => void; register: (f: ShelfFinder
           </View>
         </View>
       </If>
+      <BookSourceManagerModal />
     </View>
   );
 }

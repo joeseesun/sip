@@ -4,18 +4,23 @@
  * [POS]: BookshelfView 的本地分页。切到云端后由父组件保留筛选和选书状态。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { computed, List, type Signal, Text, View } from "nsh";
+import { computed, List, signal, type Signal, Text, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import { activeChannel } from "../store/appStore";
 import {
   books,
   bookAppearance,
   booksLoading,
+  bookSourceSummary,
+  checkAllSerialUpdates,
+  hasSerialBooks,
   readingBooks,
   restoreStarterLibrary,
   openBookReader,
   kindleModalBookId,
+  serialUnreadUpdatesCount,
 } from "../store/bookStore";
+import { notify } from "../store/appStore";
 import type { BookItem } from "../types";
 import { ChevronDown, Columns2, Compass, Ico, LayoutList, RefreshCw, Upload, Wifi } from "./Icons";
 import { sipButtonTransition, sipColorTransition, sipIconPressStyle, sipPressStyle } from "../utils/motion";
@@ -33,6 +38,7 @@ const formats = [
   ["all", "全部格式"],
   ["epub", "EPUB"],
   ["pdf", "PDF"],
+  ["legado", "网络书源"],
   ["kindle", "MOBI/AZW3/漫画"],
   ["text", "MD/TXT/HTML"],
 ] as const;
@@ -62,16 +68,34 @@ export function LocalShelfPanel(p: {
   handleImportPicker: () => Promise<void>;
   openBookContextMenu: (book: BookItem, pos: { x: number; y: number }) => void;
 }) {
-  const activeFilter = computed<"all" | "reading" | "unread" | "finished" | "highlighted">(() => {
+  const activeFilter = computed<"all" | "reading" | "serial" | "unread" | "finished" | "highlighted">(() => {
     const ch = activeChannel();
     if (ch.mode === "books" && ch.filter) return ch.filter;
     return "all";
   });
+  const checkingUpdates = signal(false);
+  const updateSummaryText = signal("");
 
-  function setStatusFilter(f: "all" | "reading" | "unread" | "finished" | "highlighted") {
+  async function runCheckSerialUpdates() {
+    if (checkingUpdates()) return;
+    checkingUpdates.set(true);
+    updateSummaryText.set("");
+    try {
+      const res = await checkAllSerialUpdates();
+      updateSummaryText.set(res.updatedBooks > 0 ? `✓ ${res.updatedBooks} 本有新章` : "✓ 均为最新");
+      if (res.updatedBooks > 0) notify(`发现 ${res.updatedBooks} 本追更书籍有 ${res.newChapters} 章更新`);
+    } catch (e) {
+      notify(`检查更新失败：${String(e)}`, "error");
+    } finally {
+      checkingUpdates.set(false);
+    }
+  }
+
+  function setStatusFilter(f: "all" | "reading" | "serial" | "unread" | "finished" | "highlighted") {
     const labels: Record<string, string> = {
       all: "电子书架",
       reading: "在读",
+      serial: "追更",
       unread: "未读",
       finished: "已读",
       highlighted: "有划线",
@@ -87,11 +111,13 @@ export function LocalShelfPanel(p: {
     if (sf === "all" && ff === "all") return matching();
     return matching().filter((b) => {
       if (sf === "reading" && b.status !== "reading") return false;
+      if (sf === "serial" && b.format !== "legado") return false;
       if (sf === "unread" && b.status !== "unread") return false;
       if (sf === "finished" && b.status !== "finished") return false;
       if (sf === "highlighted" && b.highlightCount <= 0) return false;
       if (ff === "epub" && b.format !== "epub") return false;
       if (ff === "pdf" && b.format !== "pdf") return false;
+      if (ff === "legado" && b.format !== "legado") return false;
       if (ff === "kindle" && !["mobi", "azw", "azw3", "fb2", "fbz", "cbz"].includes(b.format)) return false;
       if (ff === "text" && !["md", "txt", "html"].includes(b.format)) return false;
       return true;
@@ -157,6 +183,9 @@ export function LocalShelfPanel(p: {
             options={() => [
               { id: "all", label: t("stream.all"), testID: "shelf-status-all" },
               { id: "reading", label: t("bookshelf.reading"), testID: "shelf-status-reading" },
+              ...(hasSerialBooks() || bookSourceSummary().total > 0
+                ? [{ id: "serial" as const, label: serialUnreadUpdatesCount() > 0 ? "追更 ·" : "追更", testID: "shelf-status-serial" }]
+                : []),
               { id: "unread", label: t("bookshelf.unread"), testID: "shelf-status-unread" },
               { id: "finished", label: t("bookshelf.finished"), testID: "shelf-status-finished" },
               { id: "highlighted", label: t("bookshelf.highlighted"), testID: "shelf-status-highlighted" },
@@ -166,6 +195,22 @@ export function LocalShelfPanel(p: {
           />
 
           <View class="flex-row items-center gap-1.5">
+            <If when={hasSerialBooks()}>
+              <View class="flex-row items-center gap-1.5">
+                <If when={Boolean(updateSummaryText())}>
+                  <Text class="text-[11.5px] font-medium text-emerald-700 dark:text-emerald-400">{updateSummaryText()}</Text>
+                </If>
+                <SipButton
+                  label="检查更新"
+                  loadingLabel="检查中…"
+                  loading={checkingUpdates}
+                  size="xs"
+                  variant="secondary"
+                  icon={RefreshCw}
+                  onPress={() => void runCheckSerialUpdates()}
+                />
+              </View>
+            </If>
             <View
               testID="bookshelf-drop-strip"
               role="button"

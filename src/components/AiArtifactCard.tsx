@@ -19,8 +19,10 @@ import { repairCjkBareUrls, repairStreamingMarkdown } from "../utils/streamingMa
 import { createStreamingReveal } from "../utils/streamingReveal";
 import { activeThemePalette, SIP_ACCENT } from "../utils/tokens";
 import { AiStreamCaret } from "./AiChatEmptyIntro";
+import { splitThinkingAndBody } from "./AiChatPrimitives";
 import { AiImageArtifactCard } from "./AiImageArtifactCard";
 import { AiVideoArtifactCard } from "./AiVideoArtifactCard";
+import { SipUiCard, type SipUiCardScope } from "./SipUiCard";
 import type { AiImageArtifactData } from "../utils/imageArtifacts";
 import type { VideoEditHandler } from "../utils/videoArtifacts";
 import {
@@ -46,9 +48,16 @@ const BRANCH_DOT_COLORS = [
   "#237882",
 ] as const;
 
+const MAX_INLINE_WEBVIEWS = 2;
+const activeInlineWebViewIds = new Set<string>();
+
 export interface AiArtifactCardProps {
   artifact: () => AiArtifact;
+  cardScope?: SipUiCardScope;
   onSeekSeconds?: (seconds: number) => void;
+  onOpenSourceIndex?: (sourceIndex: number) => void;
+  onLinkPress?: (event: { url: string }) => void;
+  onDiscussItem?: (prompt: string, sourceQuote?: string) => void;
   onImagePress?: (event: { image: { src: string } }) => void;
   onEditVideo?: VideoEditHandler;
   onOpenImageRedraw?: (image: AiImageArtifactData) => void;
@@ -56,6 +65,20 @@ export interface AiArtifactCardProps {
 }
 
 export function AiArtifactCard(props: AiArtifactCardProps) {
+  if (props.artifact().kind === "sip-ui" && props.artifact().sipUi) {
+    return (
+      <SipUiCard
+        card={() => props.artifact().sipUi!}
+        cardIndex={props.artifact().sipUiIndex ?? 0}
+        scope={props.cardScope}
+        fontFamily={sipSettings().fontFamily}
+        onSeekSeconds={props.onSeekSeconds}
+        onOpenSourceIndex={props.onOpenSourceIndex}
+        onLinkPress={props.onLinkPress}
+        onDiscussItem={props.onDiscussItem}
+      />
+    );
+  }
   if (props.artifact().kind === "video" && props.artifact().video) {
     return (
       <AiVideoArtifactCard
@@ -243,29 +266,67 @@ export function AiArtifactCard(props: AiArtifactCardProps) {
                 </View>
               }
             >
-              {/* Inline live Mermaid / AntV Infographic SVG preview */}
-              <View
-                class="w-full"
-                style={{ height: props.artifact().kind === "infographic" ? 248 : 220 }}
-              >
-                <WebView
-                  html={buildArtifactCanvasHtml(
-                    props.artifact(),
-                    activeThemePalette(),
-                    colorScheme() === "dark",
-                    bookServer()?.baseUrl,
-                    {
-                      fontFamily: sipSettings().fontFamily,
-                      ...resolveBookWebFont(
-                        sipSettings().fontFamily,
-                        bookAppearance(),
-                        bookServer()?.baseUrl
-                      ),
+              {/* Inline non-scrolling Mermaid / AntV Infographic preview (capped at 2 active WebViews) */}
+              {(() => {
+                const slotId = `${props.cardScope?.messageId ?? "inline"}:${props.artifact().id}`;
+                const canMountInline =
+                  activeInlineWebViewIds.has(slotId) ||
+                  activeInlineWebViewIds.size < MAX_INLINE_WEBVIEWS;
+                if (canMountInline) {
+                  activeInlineWebViewIds.add(slotId);
+                  cleanup(() => {
+                    activeInlineWebViewIds.delete(slotId);
+                  });
+                }
+                return (
+                  <If
+                    when={canMountInline}
+                    else={
+                      <View
+                        role="button"
+                        onPress={openFullscreen}
+                        style={{ cursor: "pointer" }}
+                        class="px-3.5 py-3 gap-1.5 hover:bg-accent/40 active:opacity-80"
+                      >
+                        <Text class="text-[12px] text-foreground/85 leading-[19px]">
+                          {props.artifact().kind === "mermaid"
+                            ? "已生成 Mermaid 图表，点击在全屏画布中查看与导出。"
+                            : "已生成矢量信息图，点击在全屏画布中查看与导出。"}
+                        </Text>
+                        <Text class="text-[11.5px] font-medium" style={{ color: SIP_ACCENT.mark }}>
+                          点击打开全屏交互画布 →
+                        </Text>
+                      </View>
                     }
-                  )}
-                  class="w-full h-full"
-                />
-              </View>
+                  >
+                    <View
+                      class="w-full"
+                      style={{ height: props.artifact().kind === "infographic" ? 248 : 220 }}
+                    >
+                      <WebView
+                        scrollable={false}
+                        zoomable={false}
+                        html={buildArtifactCanvasHtml(
+                          props.artifact(),
+                          activeThemePalette(),
+                          colorScheme() === "dark",
+                          bookServer()?.baseUrl,
+                          {
+                            fontFamily: sipSettings().fontFamily,
+                            ...resolveBookWebFont(
+                              sipSettings().fontFamily,
+                              bookAppearance(),
+                              bookServer()?.baseUrl
+                            ),
+                          },
+                          { mode: "inline" }
+                        )}
+                        class="w-full h-full"
+                      />
+                    </View>
+                  </If>
+                );
+              })()}
             </If>
           }
         >
@@ -393,12 +454,15 @@ export interface AiArtifactMessageProps {
   selectable?: boolean;
   styles?: Record<string, any>;
   class?: string;
+  cardScope?: SipUiCardScope;
   onImagePress?: (event: { image: { src: string } }) => void;
   onLinkPress?: (event: { url: string }) => void;
   contextMenu?: TextViewMenuItem[];
   onContextMenuSelect?: (event: TextViewContextMenuSelectEvent) => void;
   onSelectionChange?: (event: TextViewSelectionEvent) => void;
   onSeekSeconds?: (seconds: number) => void;
+  onOpenSourceIndex?: (sourceIndex: number) => void;
+  onDiscussItem?: (prompt: string, sourceQuote?: string) => void;
   onEditVideo?: VideoEditHandler;
   onOpenImageRedraw?: (image: AiImageArtifactData) => void;
   onImageToVideo?: (image: AiImageArtifactData) => void;
@@ -476,16 +540,32 @@ function ChatGeneratedImageCard(props: {
  */
 export function AiArtifactMessage(props: AiArtifactMessageProps) {
   const revealed = createStreamingReveal(
-    props.markdown,
+    () => splitThinkingAndBody(props.markdown()).body,
     () => Boolean(props.streaming?.())
   );
   cleanup(() => revealed.dispose());
   const segments = () =>
-    splitAiArtifactSegments(revealed.text(), Boolean(props.streaming?.()));
+    splitAiArtifactSegments(
+      revealed.text(),
+      Boolean(props.streaming?.()),
+      props.cardScope?.anchorValidator
+    );
+
+  const mergedStyles = () => ({
+    ...(props.styles ?? {}),
+    blockquote: {
+      borderLeftWidth: 0,
+      borderStartWidth: 0,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      ...((props.styles?.blockquote as Record<string, unknown> | undefined) ?? {}),
+    },
+  });
 
   return (
     <View class="gap-1.5">
-      <Each of={segments()}>
+      <Each of={segments()} key="index">
         {(seg, idx) => {
           const isLast = () => idx() === segments().length - 1;
           const chunks = () => {
@@ -501,7 +581,7 @@ export function AiArtifactMessage(props: AiArtifactMessageProps) {
               when={seg().kind === "artifact"}
               else={
                 <View class="gap-1.5">
-                  <Each of={chunks()}>
+                  <Each of={chunks()} key="index">
                     {(chunk, cIdx) => {
                       const isLastChunk = () => isLast() && cIdx() === chunks().length - 1;
                       return (
@@ -511,6 +591,7 @@ export function AiArtifactMessage(props: AiArtifactMessageProps) {
                             <TextView
                               markdown={(chunk() as { kind: "text"; content: string }).content}
                               selectable
+                              options={{ streaming: Boolean(props.streaming?.() && isLastChunk()) }}
                               onImagePress={props.onImagePress}
                               onLinkPress={props.onLinkPress}
                               contextMenu={props.contextMenu}
@@ -521,7 +602,7 @@ export function AiArtifactMessage(props: AiArtifactMessageProps) {
                                   ? props.streamingCaret
                                   : undefined
                               }
-                              styles={props.styles}
+                              styles={mergedStyles()}
                               class={props.class ?? "text-foreground"}
                             />
                           }
@@ -544,7 +625,11 @@ export function AiArtifactMessage(props: AiArtifactMessageProps) {
             >
               <AiArtifactCard
                 artifact={() => (seg() as { kind: "artifact"; artifact: AiArtifact }).artifact}
+                cardScope={props.cardScope}
                 onSeekSeconds={props.onSeekSeconds}
+                onOpenSourceIndex={props.onOpenSourceIndex}
+                onLinkPress={props.onLinkPress}
+                onDiscussItem={props.onDiscussItem}
                 onImagePress={props.onImagePress}
                 onEditVideo={props.onEditVideo}
                 onOpenImageRedraw={props.onOpenImageRedraw}

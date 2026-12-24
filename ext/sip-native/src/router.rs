@@ -2252,11 +2252,18 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
         }
         "/ai/video-export" => crate::video_gen::export_video_to_downloads(&payload)?,
         "/ai/video-reveal" => crate::video_gen::reveal_video_in_finder(&payload)?,
+        "/ai/card-state/batch" => crate::ai_card_state::batch_get(&state, &payload)?,
+        "/ai/card-state/save" => crate::ai_card_state::save_state(&state, &payload)?,
+        "/ai/card-binding/add" => crate::ai_card_state::add_binding(&state, &payload)?,
+        "/ai/card-evolve" => state
+            .rt
+            .block_on(crate::ai_card_state::evolve_card(&state, &payload))?,
 
         // ── Ebook Library, Reader, Bookmarks, AI Companion, Lookup, Anki ─────
         "/books/list" => {
             let mut books = state.book_db.lock().list_books()?;
             crate::book_extract::backfill_missing_covers(&state, &mut books);
+            crate::book_source::db::attach_serial_meta(&state.book_db.lock(), &mut books);
             let book_hls = state.rss_db.lock().list_highlights(Some("book"), None).unwrap_or_default();
             for b in &mut books {
                 b.highlight_count = book_hls.iter().filter(|h| h.source_id == b.id).count() as i64;
@@ -2280,14 +2287,19 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
                 .lock()
                 .get_book(id)?
                 .ok_or_else(|| anyhow!("书籍不存在：{id}"))?;
-            if book.sync_status == "cloud_only"
-                || (!book.remote_path.is_empty()
-                    && (book.file_path.trim().is_empty()
-                        || !std::path::Path::new(&book.file_path).is_file()))
+            let is_legado = book.format == "legado";
+            if !is_legado
+                && (book.sync_status == "cloud_only"
+                    || (!book.remote_path.is_empty()
+                        && (book.file_path.trim().is_empty()
+                            || !std::path::Path::new(&book.file_path).is_file())))
             {
                 book = state
                     .rt
                     .block_on(book_webdav::ensure_book_downloaded(&state, &book.id))?;
+            }
+            if is_legado {
+                book.serial_meta = crate::book_source::db::get_serial_meta(&state.book_db.lock(), &book.id);
             }
             let effective_id = book.id.clone();
             let bookmarks = state.book_db.lock().list_bookmarks(&effective_id)?;
@@ -2297,9 +2309,14 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
             let appearance = state.book_db.lock().get_appearance();
             let audio_state = book_read_along::get_book_audio_state(&state, &book.id)
                 .unwrap_or_else(|_| json!({ "attached": false, "cues": [] }));
+            let book_url = if is_legado {
+                state.book_server.legado_manifest_url(&book.id)
+            } else {
+                state.book_server.book_url(&book.id)
+            };
             json!({
                 "book": book,
-                "bookUrl": state.book_server.book_url(&book.id),
+                "bookUrl": book_url,
                 "engineUrl": state.book_server.engine_url(),
                 "coverUrl": state.book_server.cover_url(&book.id),
                 "audioState": audio_state,
@@ -2353,6 +2370,26 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
                 chapter,
                 add_seconds,
             )?;
+            // Keep serialized book progress & clear unread update badge naturally once opened/read
+            {
+                let parsed_idx = cfi
+                    .split_once("/6/")
+                    .and_then(|(_, rest)| rest.split('!').next())
+                    .and_then(|n| n.parse::<i64>().ok())
+                    .and_then(|n| if n >= 2 && n % 2 == 0 { Some(n / 2 - 1) } else { None });
+                let db_g = state.book_db.lock();
+                if let Some(idx) = parsed_idx {
+                    let _ = db_g.conn().execute(
+                        "UPDATE legado_books SET current_chapter_idx = ?2, unread_new_chapters = 0 WHERE book_id = ?1",
+                        rusqlite::params![id, idx],
+                    );
+                } else {
+                    let _ = db_g.conn().execute(
+                        "UPDATE legado_books SET unread_new_chapters = 0 WHERE book_id = ?1",
+                        rusqlite::params![id],
+                    );
+                }
+            }
             json!({ "ok": true })
         }
         "/books/meta" => {
@@ -2718,6 +2755,29 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
         }
         "/tts/system-voices" | "/tts/macos-voices" => book_tools::list_system_voices(),
         "/books/tts-synthesize" => state.rt.block_on(book_tools::synthesize_book_tts(&state, &payload))?,
+        // ── Legado 3.0 Book Sources (XIU2/Yuedu Compatible) ──────────────────
+        "/books/sources/list" => crate::book_source::rpc_list_sources(&state)?,
+        "/books/sources/sniff" => crate::book_source::rpc_sniff_json(&payload),
+        "/books/sources/import" => state.rt.block_on(crate::book_source::rpc_import_sources(&state, &payload))?,
+        "/books/sources/toggle" => crate::book_source::rpc_toggle_source(&state, &payload)?,
+        "/books/sources/delete" => crate::book_source::rpc_delete_source(&state, &payload)?,
+        "/books/sources/health-check" => state.rt.block_on(crate::book_source::rpc_health_check(&state, &payload))?,
+        "/books/sources/verify-open" => crate::book_source::rpc_verify_open(&state, &payload)?,
+        "/books/sources/verify-complete" => state.rt.block_on(crate::book_source::rpc_verify_complete(&state, &payload))?,
+        "/books/sources/search" => state.rt.block_on(crate::book_source::rpc_search(&state, &payload))?,
+        "/books/sources/explore-list" => crate::book_source::rpc_explore_list(&state)?,
+        "/books/sources/explore-books" => state.rt.block_on(crate::book_source::rpc_explore_books(&state, &payload))?,
+        "/books/sources/add-book" => state.rt.block_on(crate::book_source::rpc_add_book(&state, &payload))?,
+        "/books/sources/check-updates" => state.rt.block_on(crate::book_source::rpc_check_updates(&state, &payload))?,
+        "/books/sources/switch-candidates" => state.rt.block_on(crate::book_source::rpc_switch_candidates(&state, &payload))?,
+        "/books/sources/switch-apply" => state.rt.block_on(crate::book_source::rpc_switch_apply(&state, &payload))?,
+        "/books/sources/cache-chapters" => state.rt.block_on(crate::book_source::rpc_cache_chapters(&state, &payload))?,
+        "/books/sources/solidify-epub" => state.rt.block_on(crate::book_source::rpc_solidify_epub(&state, &payload))?,
+        "/books/sources/purify/list" => crate::book_source::rpc_purify_list(&state, &payload)?,
+        "/books/sources/purify/add" => crate::book_source::rpc_purify_add(&state, &payload)?,
+        "/books/sources/purify/delete" => crate::book_source::rpc_purify_delete(&state, &payload)?,
+        "/books/sources/search-cached" => crate::book_source::rpc_search_cached(&state, &payload)?,
+        "/books/sources/recap-context" => crate::book_source::rpc_recap_context(&state, &payload)?,
 
         // ── For You Local Privacy-First Recommender & Behavior Signals ───────
         "/recommend/feed" => {

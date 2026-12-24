@@ -63,6 +63,7 @@ import {
   coverCacheBust,
   kindleModalBookId,
   metaScraperBookId,
+  openBookReader,
   openBookshelf,
   scheduleWebDavAutoSync,
   trackBookProgressSave,
@@ -87,6 +88,7 @@ import {
 import { parseHighlightColor } from "../utils/textHighlights";
 import { ReaderReturnButton } from "./AmbientRecallCards";
 import { BookReadAlongBar } from "./BookReadAlongBar";
+import { BookSourceReaderControls } from "./BookSourceReaderControls";
 import {
   BookReaderInspector,
   type BookAiContextState,
@@ -1570,6 +1572,29 @@ export function BookReaderWorkspace(props: { canvasComponent?: (props: WebViewPr
                 </If>
               </View>
 
+              {/* Legado 3.0 Source Switcher / Cache / Solidify EPUB */}
+              <BookSourceReaderControls
+                book={book}
+                chapterIdx={() => {
+                  const m = currentCfi().match(/\/6\/(\d+)!/);
+                  if (m) {
+                    const n = Number(m[1]);
+                    if (Number.isFinite(n) && n >= 2 && n % 2 === 0) return n / 2 - 1;
+                  }
+                  const chTitle = currentChapter().trim();
+                  if (chTitle) {
+                    const idx = toc().findIndex((t) => t.label.trim() === chTitle);
+                    if (idx >= 0) return idx;
+                  }
+                  return book()?.serialMeta?.currentChapterIdx ?? 0;
+                }}
+                onSourceSwitched={(matchedIdx) => {
+                  const b = book();
+                  if (!b) return;
+                  void openBookReader(b.id, { targetCfi: `epubcfi(/6/${2 * (matchedIdx + 1)}!/4/2)` });
+                }}
+              />
+
               {/* Aa Appearance & Typography */}
               <View ref={aaPopoverOpenAnchor.ref}
                 onPress={() => {
@@ -1688,22 +1713,54 @@ export function BookReaderWorkspace(props: { canvasComponent?: (props: WebViewPr
               <If
                 when={Boolean(inlinePopoverMode())}
                 else={
-                  <SelectionBar
-                    prefix="book"
-                    passage={selectedPassage}
-                    close={clearSelection}
-                    hold={(v) => held.set(v)}
-                    noteOpen={selectionNoteOpen}
-                    ask={askAboutSelection}
-                    read={() => {
-                      startReadAloud("selection");
-                      selection.set(null);
-                      held.set(false);
-                    }}
-                    onLookup={() => openSelectionPopover("lookup")}
-                    onTranslate={() => openSelectionPopover("translate")}
-                    canLookup={/[a-zA-Z]/.test(selection()?.text ?? "")}
-                  />
+                  <View class="items-center gap-1.5">
+                    <SelectionBar
+                      prefix="book"
+                      passage={selectedPassage}
+                      close={clearSelection}
+                      hold={(v) => held.set(v)}
+                      noteOpen={selectionNoteOpen}
+                      ask={askAboutSelection}
+                      read={() => {
+                        startReadAloud("selection");
+                        selection.set(null);
+                        held.set(false);
+                      }}
+                      onLookup={() => openSelectionPopover("lookup")}
+                      onTranslate={() => openSelectionPopover("translate")}
+                      canLookup={/[a-zA-Z]/.test(selection()?.text ?? "")}
+                    />
+                    <If when={book()?.format === "legado" && (selection()?.text?.trim().length ?? 0) >= 2}>
+                      <SipButton
+                        label="净化此类干扰词"
+                        size="xs"
+                        variant="secondary"
+                        onPress={() => {
+                          const b = book();
+                          const pat = selection()?.text?.trim() ?? "";
+                          if (!b || !pat) return;
+                          const m = currentCfi().match(/\/6\/(\d+)!/);
+                          const chIdx = m ? Math.max(0, Math.floor(Number(m[1]) / 2) - 1) : (b.serialMeta?.currentChapterIdx ?? 0);
+                          const scope = b.serialMeta?.activeSourceUrl ? `source:${b.serialMeta.activeSourceUrl}` : `book:${b.id}`;
+                          clearSelection();
+                          void sipApi
+                            .addPurifyRule({ scope, pattern: pat, bookId: b.id, chapterIdx: chIdx })
+                            .then((res) => {
+                              postToCanvas({ type: "reloadCurrentSection", chapterIdx: chIdx });
+                              notify(`已净化干扰词并保存规则`, "info", {
+                                label: "撤销",
+                                onPress: () => {
+                                  void sipApi.deletePurifyRule(res.rule.id).then(() => {
+                                    postToCanvas({ type: "reloadCurrentSection", chapterIdx: chIdx });
+                                  });
+                                },
+                              });
+                            })
+                            .catch((e) => notify(`净化失败：${String(e)}`, "error"));
+                        }}
+                      />
+                    </If>
+                  </View>
                 }
               >
                 <If when={resolvedPopoverMode()}>
@@ -2203,6 +2260,25 @@ export function BookReaderWorkspace(props: { canvasComponent?: (props: WebViewPr
             if (!q.trim()) {
               searchHits.set([]);
               postToCanvas({ type: "searchClear" });
+              return;
+            }
+            const curBook = book();
+            if (curBook?.format === "legado") {
+              const reqSeq = ++activeSearchId;
+              searchBusy.set(true);
+              void sipApi
+                .searchLegadoCachedChapters(curBook.id, q.trim())
+                .then((res) => {
+                  if (reqSeq !== activeSearchId) return;
+                  searchHits.set(res.hits);
+                  if (res.hits.length === 0) {
+                    notify(`已检索 ${res.cachedChapters}/${res.totalChapters} 个已缓存章节，暂未命中`);
+                  }
+                })
+                .catch((e) => notify(`搜索失败：${String(e)}`, "error"))
+                .finally(() => {
+                  if (reqSeq === activeSearchId) searchBusy.set(false);
+                });
               return;
             }
             activeSearchId++;

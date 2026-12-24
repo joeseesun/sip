@@ -34,6 +34,7 @@ mod preferences;
 mod profile;
 mod reddit;
 mod research;
+mod structured_ui;
 #[cfg(test)]
 mod tests;
 mod tools;

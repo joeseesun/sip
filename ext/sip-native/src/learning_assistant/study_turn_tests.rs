@@ -44,6 +44,7 @@ fn record_completed(state: &SipState, payload: &Value, answer: &str) -> Result<A
             diff_parts: vec![],
         },
         turn.as_ref(),
+        None,
     )
 }
 

@@ -7,6 +7,12 @@
 import type { SipThemePalette } from "./tokens";
 import { parseVideoArtifactBlock, type AiVideoArtifactData } from "./videoArtifacts";
 import { parseImageArtifactBlock, type AiImageArtifactData } from "./imageArtifacts";
+import {
+  normalizeSipUiKind,
+  parseSipUiBlock,
+  type SipUiAnchorValidator,
+  type SipUiCard,
+} from "./sipUi";
 import { render as renderPeleMermaid } from "../vendor/pele.js";
 
 export type AiArtifactKind =
@@ -16,7 +22,12 @@ export type AiArtifactKind =
   | "svg"
   | "html"
   | "video"
-  | "image";
+  | "image"
+  | "sip-ui";
+
+export interface AiArtifactCanvasOptions {
+  mode?: "inline" | "modal";
+}
 
 export interface MindMapNode {
   id: string;
@@ -45,6 +56,8 @@ export interface AiArtifact {
     diagramType?: string;
     error?: string;
   };
+  sipUi?: SipUiCard;
+  sipUiIndex?: number;
 }
 
 export type AiMessageSegment =
@@ -279,8 +292,22 @@ function buildArtifact(
   kind: AiArtifactKind,
   code: string,
   streaming: boolean,
-  index: number
+  index: number,
+  sipUiKindHint?: string,
+  anchorValidator?: SipUiAnchorValidator
 ): AiArtifact {
+  if (kind === "sip-ui") {
+    const parsed = parseSipUiBlock(sipUiKindHint, code, streaming, index, anchorValidator);
+    return {
+      id: parsed.id,
+      kind: "sip-ui",
+      title: parsed.title,
+      code: code.trim(),
+      streaming,
+      sipUi: parsed,
+      sipUiIndex: index,
+    };
+  }
   if (kind === "mindmap") {
     const parsed = parseMindMapMarkdown(code);
     return {
@@ -345,30 +372,81 @@ function buildArtifact(
 
 /**
  * Splits an AI Markdown response into normal text segments and interactive Artifact blocks
- * (`mindmap`, `markmap`, `svg`, `artifact`, `html-artifact`, and rich visual `html` blocks).
- * Handles unclosed fences during live streaming without flashing raw source code.
+ * (`sip-ui`, `mindmap`, `markmap`, `mermaid`, `infographic`, `svg`, `artifact`, `html-artifact`, and rich visual `html` blocks).
+ * Handles unclosed fences and trailing partial fence headers during live streaming without flashing raw source code.
  */
 export function splitAiArtifactSegments(
   markdown: string,
-  isStreaming = false
+  isStreaming = false,
+  anchorValidator?: SipUiAnchorValidator
 ): AiMessageSegment[] {
   if (!markdown) return [];
-  const src = markdown.replace(/\r\n/g, "\n");
+  let src = markdown.replace(/\r\n/g, "\n");
+
+  // Streaming fence-header holdback: conceal incomplete opening fence headers like ```` ```si ```` or ```` ```sip-ui ````
+  if (isStreaming) {
+    const lastNl = src.lastIndexOf("\n");
+    const tail = src.slice(lastNl + 1);
+    if (
+      tail.length > 0 &&
+      tail.length < 32 &&
+      /^[ \t]{0,3}(?:`{1,3}|~{1,3})(?:[a-zA-Z0-9_:-]*(?:[ \t]+[a-zA-Z0-9_:-]*)?)?$/.test(tail)
+    ) {
+      const trimmedTail = tail.trimStart();
+      if (
+        trimmedTail === "`" ||
+        trimmedTail === "``" ||
+        trimmedTail === "```" ||
+        trimmedTail === "~" ||
+        trimmedTail === "~~" ||
+        trimmedTail === "~~~" ||
+        /^(`{3,}|~{3,})(?:s|si|sip|sip-|sip-u|sip-ui|m|mi|min|mind|mer|merm|in|inf|sv|ar|art|ht|htm)/i.test(
+          trimmedTail
+        )
+      ) {
+        src = src.slice(0, lastNl + 1);
+      }
+    }
+  }
+
   const segments: AiMessageSegment[] = [];
-  const fenceOpenRe = /^```([a-zA-Z0-9_-]*)(?:[^\n]*)\n/gm;
+  const fenceOpenRe = /^([ \t]{0,3})(`{3,}|~{3,})([a-zA-Z0-9_:-]*)([^\n]*)\n/gm;
 
   let cursor = 0;
   let artifactIdx = 0;
+  let sipUiIdx = 0;
   let match: RegExpExecArray | null;
 
   while ((match = fenceOpenRe.exec(src)) !== null) {
     const fenceStart = match.index;
-    const rawLang = (match[1] || "").toLowerCase();
+    const fenceIndent = match[1] || "";
+    const fenceToken = match[2] || "```";
+    const fenceChar = fenceToken[0]!;
+    const rawLang = (match[3] || "").toLowerCase();
+    const meta = (match[4] || "").trim();
     const contentStart = fenceOpenRe.lastIndex;
 
     let kind: AiArtifactKind | null = null;
     let explicitArtifact = false;
-    if (rawLang === "sip-video") {
+    let sipUiKindHint: string | undefined;
+
+    if (rawLang === "sip-ui" || rawLang.startsWith("sip-ui:") || rawLang.startsWith("sip-ui-")) {
+      kind = "sip-ui";
+      explicitArtifact = true;
+      sipUiKindHint = rawLang === "sip-ui" ? meta : rawLang.slice("sip-ui:".length);
+    } else if (
+      rawLang === "sip-digest" ||
+      rawLang === "sip-compare" ||
+      rawLang === "sip-sequence" ||
+      rawLang === "sip-recall" ||
+      rawLang === "sip-lexicon" ||
+      rawLang === "sip-quiz" ||
+      rawLang === "sip-flashcards"
+    ) {
+      kind = "sip-ui";
+      explicitArtifact = true;
+      sipUiKindHint = normalizeSipUiKind(rawLang) ?? rawLang;
+    } else if (rawLang === "sip-video") {
       kind = "video";
       explicitArtifact = true;
     } else if (rawLang === "sip-image") {
@@ -393,8 +471,12 @@ export function splitAiArtifactSegments(
       kind = "html";
     }
 
-    // Find closing fence
-    const closeRe = /^```[ \t]*$/gm;
+    // Find matching closing fence (same char, length >= open token length)
+    const escapedChar = fenceChar === "`" ? "`" : "~";
+    const closeRe = new RegExp(
+      `^[ \\t]{0,3}${escapedChar}{${fenceToken.length},}[ \\t]*$`,
+      "gm"
+    );
     closeRe.lastIndex = contentStart;
     const closeMatch = closeRe.exec(src);
     const closed = closeMatch !== null;
@@ -409,23 +491,25 @@ export function splitAiArtifactSegments(
 
     // Validate plain `html` or `svg` blocks so tiny snippets remain normal code blocks
     const shouldRenderAsArtifact =
-      kind === "video"
-        ? !isStreaming || closed
-          ? Boolean(parseVideoArtifactBlock(code))
-          : true
-        : kind === "image"
-          ? !isStreaming || closed
-            ? Boolean(parseImageArtifactBlock(code))
-            : true
-          : kind === "mindmap" || kind === "mermaid" || kind === "infographic"
+      kind === "sip-ui"
         ? true
-        : kind === "svg"
-          ? isStreaming && !closed
-            ? true
-            : /<svg[\s>]/i.test(code)
-          : isStreaming && !closed
-            ? explicitArtifact || /<!doctype|<html|<style|<div|<svg|<canvas/i.test(code)
-            : isSubstantialHtmlArtifact(code, explicitArtifact);
+        : kind === "video"
+          ? !isStreaming || closed
+            ? Boolean(parseVideoArtifactBlock(code))
+            : true
+          : kind === "image"
+            ? !isStreaming || closed
+              ? Boolean(parseImageArtifactBlock(code))
+              : true
+            : kind === "mindmap" || kind === "mermaid" || kind === "infographic"
+              ? true
+              : kind === "svg"
+                ? isStreaming && !closed
+                  ? true
+                  : /<svg[\s>]/i.test(code)
+                : isStreaming && !closed
+                  ? explicitArtifact || /<!doctype|<html|<style|<div|<svg|<canvas/i.test(code)
+                  : isSubstantialHtmlArtifact(code, explicitArtifact);
 
     if (!shouldRenderAsArtifact) {
       fenceOpenRe.lastIndex = blockEnd;
@@ -437,10 +521,31 @@ export function splitAiArtifactSegments(
       if (before) segments.push({ kind: "text", content: before });
     }
 
-    segments.push({
-      kind: "artifact",
-      artifact: buildArtifact(kind, code, !closed && isStreaming, artifactIdx++),
-    });
+    if (kind === "sip-ui") {
+      const art = buildArtifact(
+        kind,
+        code,
+        !closed && isStreaming,
+        sipUiIdx,
+        sipUiKindHint,
+        anchorValidator
+      );
+      if (art.sipUi?.degraded && !isStreaming) {
+        // Anti-Over-Carding: degrade sparse cards to clean plain Markdown prose
+        segments.push({
+          kind: "text",
+          content: art.sipUi.fallbackMarkdown || `${fenceIndent}${code.trim()}`,
+        });
+      } else {
+        segments.push({ kind: "artifact", artifact: art });
+        sipUiIdx += 1;
+      }
+    } else {
+      segments.push({
+        kind: "artifact",
+        artifact: buildArtifact(kind, code, !closed && isStreaming, artifactIdx++),
+      });
+    }
 
     cursor = blockEnd;
     fenceOpenRe.lastIndex = blockEnd;
@@ -551,7 +656,6 @@ function buildFontLinks(bookServerBaseUrl?: string, font?: AiArtifactFontConfig)
   }
   const fontStack = resolveArtifactFontStack(font);
   return `
-<link rel="stylesheet" href="https://fontsapi.zeoseven.com/292/main/result.css" media="print" onload="this.media='all'">
 <style>
 ${faces.join("\n")}
 :root {
@@ -568,7 +672,8 @@ export function buildMindMapCanvasHtml(
   palette: SipThemePalette,
   isDark: boolean,
   bookServerBaseUrl?: string,
-  font?: AiArtifactFontConfig
+  font?: AiArtifactFontConfig,
+  options?: AiArtifactCanvasOptions
 ): string {
   const tree = artifact.mindmap?.root ?? parseMindMapMarkdown(artifact.code).root;
   const branchColors = isDark
@@ -950,37 +1055,40 @@ ${buildFontLinks(bookServerBaseUrl, font)}
     }
   }
 
-  // Pan & Wheel zoom
-  stage.addEventListener("pointerdown", (e) => {
-    if (e.target.closest && (e.target.closest(".collapse-btn") || e.target.closest(".time-pill"))) return;
-    dragging = true;
-    stage.classList.add("dragging");
-    sx = e.clientX; sy = e.clientY; stx = tx; sty = ty;
-    stage.setPointerCapture(e.pointerId);
-  });
-  stage.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    tx = stx + (e.clientX - sx);
-    ty = sty + (e.clientY - sy);
-    applyTransform();
-  });
-  stage.addEventListener("pointerup", () => {
-    dragging = false;
-    stage.classList.remove("dragging");
-  });
-  stage.addEventListener("dblclick", () => fitView(true));
-  stage.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const rect = stage.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const factor = e.deltaY < 0 ? 1.1 : 0.91;
-    const next = Math.min(3, Math.max(0.25, scale * factor));
-    tx = mx - ((mx - tx) * next) / scale;
-    ty = my - ((my - ty) * next) / scale;
-    scale = next;
-    applyTransform();
-  }, { passive: false });
+  const INLINE_MODE = ${options?.mode === "inline" ? "true" : "false"};
+  if (!INLINE_MODE) {
+    // Pan & Wheel zoom (disabled in inline mode to prevent scroll capture)
+    stage.addEventListener("pointerdown", (e) => {
+      if (e.target.closest && (e.target.closest(".collapse-btn") || e.target.closest(".time-pill"))) return;
+      dragging = true;
+      stage.classList.add("dragging");
+      sx = e.clientX; sy = e.clientY; stx = tx; sty = ty;
+      stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      tx = stx + (e.clientX - sx);
+      ty = sty + (e.clientY - sy);
+      applyTransform();
+    });
+    stage.addEventListener("pointerup", () => {
+      dragging = false;
+      stage.classList.remove("dragging");
+    });
+    stage.addEventListener("dblclick", () => fitView(true));
+    stage.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = stage.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.1 : 0.91;
+      const next = Math.min(3, Math.max(0.25, scale * factor));
+      tx = mx - ((mx - tx) * next) / scale;
+      ty = my - ((my - ty) * next) / scale;
+      scale = next;
+      applyTransform();
+    }, { passive: false });
+  }
 
   function collapseToDepth(node, maxDepth) {
     if (node.depth >= maxDepth && node.children && node.children.length > 0) {
@@ -1177,7 +1285,8 @@ export function buildMermaidArtifactHtml(
   palette: SipThemePalette,
   isDark: boolean,
   bookServerBaseUrl?: string,
-  font?: AiArtifactFontConfig
+  font?: AiArtifactFontConfig,
+  options?: AiArtifactCanvasOptions
 ): string {
   const rendered = artifact.mermaid?.svg
     ? artifact.mermaid
@@ -1249,15 +1358,20 @@ ${peleThemeCss}
     wrap.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ")";
     postHost({ type: "zoom", zoom: Math.round(scale * 100) });
   }
-  stage.addEventListener("pointerdown", (e) => { dragging = true; sx = e.clientX - tx; sy = e.clientY - ty; stage.classList.add("dragging"); });
-  window.addEventListener("pointermove", (e) => { if (!dragging) return; tx = e.clientX - sx; ty = e.clientY - sy; apply(); });
-  window.addEventListener("pointerup", () => { dragging = false; stage.classList.remove("dragging"); });
-  stage.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    scale = Math.max(0.3, Math.min(3.5, scale * factor));
-    apply();
-  }, { passive: false });
+  const INLINE_MODE = ${options?.mode === "inline" ? "true" : "false"};
+  if (!INLINE_MODE) {
+    stage.addEventListener("pointerdown", (e) => { dragging = true; sx = e.clientX - tx; sy = e.clientY - ty; stage.classList.add("dragging"); });
+    window.addEventListener("pointermove", (e) => { if (!dragging) return; tx = e.clientX - sx; ty = e.clientY - sy; apply(); });
+    window.addEventListener("pointerup", () => { dragging = false; stage.classList.remove("dragging"); });
+    stage.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 0.9;
+      scale = Math.max(0.3, Math.min(3.5, scale * factor));
+      apply();
+    }, { passive: false });
+  } else {
+    stage.style.cursor = "pointer";
+  }
   function exportPng(ticket) {
     const svg = wrap.querySelector("svg");
     if (!svg) return postHost({ type: "error", ticket, message: "未找到 Mermaid SVG 内容" });
@@ -1292,6 +1406,23 @@ ${peleThemeCss}
     else if (cmd.type === "zoomOut") { scale = Math.max(0.3, scale / 1.2); apply(); }
     else if (cmd.type === "fit") { scale = 1; tx = 0; ty = 0; apply(); }
     else if (cmd.type === "exportPng") { exportPng(cmd.ticket); }
+    else if (cmd.type === "theme" && cmd.palette) {
+      const p = cmd.palette;
+      document.body.style.background = p.paper;
+      document.body.style.color = p.ink;
+      document.documentElement.style.colorScheme = cmd.isDark ? "dark" : "light";
+      const svgEl = wrap.querySelector(".pele");
+      if (svgEl) {
+        svgEl.style.setProperty("--pele-bg", p.paper);
+        svgEl.style.setProperty("--pele-fg", p.ink);
+        svgEl.style.setProperty("--pele-muted", p.muted);
+        svgEl.style.setProperty("--pele-line", p.ink);
+        svgEl.style.setProperty("--pele-surface", p.card);
+        svgEl.style.setProperty("--pele-surface-alt", p.list);
+        svgEl.style.setProperty("--pele-border", p.border);
+        svgEl.style.setProperty("--pele-accent", p.accentDot);
+      }
+    }
   });
   postHost({ type: "ready" });
 })();
@@ -1309,7 +1440,8 @@ export function buildInfographicArtifactHtml(
   palette: SipThemePalette,
   isDark: boolean,
   bookServerBaseUrl?: string,
-  font?: AiArtifactFontConfig
+  font?: AiArtifactFontConfig,
+  options?: AiArtifactCanvasOptions
 ): string {
   const scriptSrc = bookServerBaseUrl
     ? `${bookServerBaseUrl.replace(/\/$/, "")}/engine/infographic.min.js`
@@ -1423,16 +1555,21 @@ ${scriptSrc ? `<script src="${scriptSrc}"></script>` : ""}
     wrap.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ")";
     postHost({ type: "zoom", zoom: Math.round(scale * 100) });
   }
-  stage.addEventListener("pointerdown", (e) => { dragging = true; sx = e.clientX - tx; sy = e.clientY - ty; stage.classList.add("dragging"); });
-  window.addEventListener("pointermove", (e) => { if (!dragging) return; tx = e.clientX - sx; ty = e.clientY - sy; apply(); });
-  window.addEventListener("pointerup", () => { dragging = false; stage.classList.remove("dragging"); });
-  stage.addEventListener("dblclick", () => { scale = 1; tx = 0; ty = 0; apply(); });
-  stage.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    scale = Math.max(0.3, Math.min(3.5, scale * factor));
-    apply();
-  }, { passive: false });
+  const INLINE_MODE = ${options?.mode === "inline" ? "true" : "false"};
+  if (!INLINE_MODE) {
+    stage.addEventListener("pointerdown", (e) => { dragging = true; sx = e.clientX - tx; sy = e.clientY - ty; stage.classList.add("dragging"); });
+    window.addEventListener("pointermove", (e) => { if (!dragging) return; tx = e.clientX - sx; ty = e.clientY - sy; apply(); });
+    window.addEventListener("pointerup", () => { dragging = false; stage.classList.remove("dragging"); });
+    stage.addEventListener("dblclick", () => { scale = 1; tx = 0; ty = 0; apply(); });
+    stage.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 0.9;
+      scale = Math.max(0.3, Math.min(3.5, scale * factor));
+      apply();
+    }, { passive: false });
+  } else {
+    stage.style.cursor = "pointer";
+  }
 
   function exportPng(ticket) {
     const svg = root.querySelector("svg");
@@ -1466,6 +1603,11 @@ ${scriptSrc ? `<script src="${scriptSrc}"></script>` : ""}
     else if (cmd.type === "zoomOut") { scale = Math.max(0.3, scale / 1.2); apply(); }
     else if (cmd.type === "fit") { scale = 1; tx = 0; ty = 0; apply(); }
     else if (cmd.type === "exportPng") { exportPng(cmd.ticket); }
+    else if (cmd.type === "theme" && cmd.palette) {
+      document.body.style.background = cmd.palette.paper;
+      document.body.style.color = cmd.palette.ink;
+      document.documentElement.style.colorScheme = cmd.isDark ? "dark" : "light";
+    }
   });
   postHost({ type: "ready" });
 })();
@@ -1479,16 +1621,17 @@ export function buildArtifactCanvasHtml(
   palette: SipThemePalette,
   isDark: boolean,
   bookServerBaseUrl?: string,
-  font?: AiArtifactFontConfig
+  font?: AiArtifactFontConfig,
+  options?: AiArtifactCanvasOptions
 ): string {
   if (artifact.kind === "mindmap") {
-    return buildMindMapCanvasHtml(artifact, palette, isDark, bookServerBaseUrl, font);
+    return buildMindMapCanvasHtml(artifact, palette, isDark, bookServerBaseUrl, font, options);
   }
   if (artifact.kind === "mermaid") {
-    return buildMermaidArtifactHtml(artifact, palette, isDark, bookServerBaseUrl, font);
+    return buildMermaidArtifactHtml(artifact, palette, isDark, bookServerBaseUrl, font, options);
   }
   if (artifact.kind === "infographic") {
-    return buildInfographicArtifactHtml(artifact, palette, isDark, bookServerBaseUrl, font);
+    return buildInfographicArtifactHtml(artifact, palette, isDark, bookServerBaseUrl, font, options);
   }
   if (artifact.kind === "svg") {
     return buildSvgArtifactHtml(artifact, palette, bookServerBaseUrl, font);

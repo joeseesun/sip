@@ -25,6 +25,8 @@ import { SipSpinner } from "./SipArt";
 import { SipButton } from "./SipButton";
 import { BookSearchState, createBookSearch } from "./BookSearchState";
 import { DiscoverFilterInput } from "./DiscoverPrimitives";
+import { DiscoverNetSourcesTab } from "./DiscoverNetSourcesTab";
+import { BookSourceManagerModal } from "./BookSourceManagerModal";
 
 interface HbDetail {
   id: string;
@@ -37,7 +39,7 @@ interface HbDetail {
 }
 
 export function DiscoverBooksPanel() {
-  const sourceTab = signal<"hackerbooks" | "gutenberg" | "qiaomu">("hackerbooks");
+  const sourceTab = signal<"hackerbooks" | "gutenberg" | "qiaomu" | "net">("hackerbooks");
   const sharedQuery = signal("");
 
   // ── 1. Hacker Books State ──────────────────────────────────────────────────
@@ -311,6 +313,7 @@ export function DiscoverBooksPanel() {
               ["hackerbooks", "Hacker Books 榜单"],
               ["gutenberg", "公开书源 · Gutenberg"],
               ["qiaomu", "乔木书库"],
+              ["net", "网络书源"],
             ] as const
           ).map(([key, label]) => (
             <View
@@ -790,6 +793,10 @@ export function DiscoverBooksPanel() {
           </If>
         </View>
       </If>
+      <If when={sourceTab() === "net"}>
+        <DiscoverNetSourcesTab query={sharedQuery} />
+      </If>
+      <BookSourceManagerModal />
     </View>
   );
 }

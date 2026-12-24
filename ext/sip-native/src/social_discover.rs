@@ -748,16 +748,34 @@ pub async fn search_reddit_posts_with_notice(
         Ok(r) if r.status().is_success() => r,
         Ok(r) => {
             let code = r.status().as_u16();
+            if (code == 403 || code == 429) && clean_sub.is_none() && crate::everyinfra::is_configured(state) {
+                match crate::everyinfra::search_platform_posts(state, "reddit", q, sort, cap).await {
+                    Ok(items) => return (items, None),
+                    Err(ei_err) => {
+                        return (
+                            Vec::new(),
+                            Some(format!("Reddit 返回 HTTP {code}，EveryInfra 兜底也失败：{ei_err}")),
+                        );
+                    }
+                }
+            }
             let note = if code == 403 || code == 429 {
                 format!(
-                    "Reddit 返回 HTTP {code}（限制匿名请求），请在 Sip「设置 → 社交平台 → Reddit」登录或填入 Cookie 后重试，或先用 --on hn,youtube,bluesky,github"
+                    "Reddit 返回 HTTP {code}（限制匿名请求），请在 Sip「设置 → 社交平台 → Reddit」登录或填入 Cookie，或配置 EveryInfra API Key 后重试"
                 )
             } else {
                 format!("Reddit 请求失败：HTTP {code}")
             };
             return (Vec::new(), Some(note));
         }
-        Err(e) => return (Vec::new(), Some(format!("Reddit 网络错误：{e}"))),
+        Err(e) => {
+            if clean_sub.is_none() && crate::everyinfra::is_configured(state) {
+                if let Ok(items) = crate::everyinfra::search_platform_posts(state, "reddit", q, sort, cap).await {
+                    return (items, None);
+                }
+            }
+            return (Vec::new(), Some(format!("Reddit 网络错误：{e}")));
+        }
     };
     let body: Value = match resp.json().await {
         Ok(v) => v,
@@ -1274,11 +1292,55 @@ pub async fn search_platform_content(
             let (its, n) = search_wechat_content(state, q).await;
             (its, n, true)
         }
-        "x" | "weibo" | "jike" | "zhihu" => (
+        "web" | "news" | "scholar" | "forum" | "semantic" => {
+            if crate::everyinfra::is_configured(state) {
+                match crate::everyinfra::search_web_tool(state, &plat, q, lim).await {
+                    Ok(its) => (its, None, true),
+                    Err(e) => (Vec::new(), Some(e.to_string()), true),
+                }
+            } else {
+                (
+                    Vec::new(),
+                    Some("该全网检索需先在「设置 › 社交平台 › EveryInfra」配置 API Key。".to_string()),
+                    true,
+                )
+            }
+        }
+        "telegram" | "threads" | "substack" | "medium" | "douyin" | "sspai" | "arxiv"
+        | "google_news" => {
+            if crate::everyinfra::is_configured(state) {
+                match crate::everyinfra::search_platform_posts(state, &plat, q, "relevance", lim).await {
+                    Ok(its) => (its, None, true),
+                    Err(e) => (Vec::new(), Some(e.to_string()), true),
+                }
+            } else {
+                (
+                    Vec::new(),
+                    Some("该平台内容检索需先在「设置 › 社交平台 › EveryInfra」配置 API Key。".to_string()),
+                    true,
+                )
+            }
+        }
+        "x" | "weibo" | "zhihu" | "xiaohongshu" => {
+            if crate::everyinfra::is_configured(state) {
+                match crate::everyinfra::search_platform_posts(state, &plat, q, "relevance", lim).await {
+                    Ok(its) => (its, None, true),
+                    Err(e) => (Vec::new(), Some(e.to_string()), true),
+                }
+            } else {
+                (
+                    Vec::new(),
+                    Some("当前平台优先支持搜「账号与圈子」订阅；在「设置 › 社交平台 › EveryInfra」配置 API Key 后可直接检索实时帖子。".to_string()),
+                    false,
+                )
+            }
+        }
+        "jike" => (
             Vec::new(),
-            Some(format!(
+            Some(
                 "当前平台优先支持按昵称/关键词实时搜「账号与圈子」订阅；如需精读单篇内容，可直接将帖子链接粘贴到上方搜索框。"
-            )),
+                    .to_string(),
+            ),
             false,
         ),
         _ => (

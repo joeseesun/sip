@@ -887,6 +887,7 @@ impl RssDb {
             ",
         )?;
         crate::activity_history::ensure_schema(&conn)?;
+        crate::ai_card_state::ensure_schema(&conn)?;
         // Smooth backward-compatible column migrations on highlights, personal_feeds, articles
         for ddl in [
             "ALTER TABLE highlights ADD COLUMN color TEXT NOT NULL DEFAULT 'amber'",

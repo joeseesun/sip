@@ -2120,6 +2120,7 @@ export function AiAnswerActionBar(props: {
   onEnterMultiSelect?: () => void;
   onSaveAllChat?: () => void;
   readAloudOwnerId?: () => string;
+  speechContent?: () => string;
 }) {
   const copied = signal(false);
   const moreAnchor = popupAnchor();
@@ -2209,7 +2210,10 @@ export function AiAnswerActionBar(props: {
         </If>
 
         <If when={Boolean(props.readAloudOwnerId)}>
-          <AnswerSpeechButton ownerId={() => props.readAloudOwnerId?.() ?? ""} content={props.content} />
+          <AnswerSpeechButton
+            ownerId={() => props.readAloudOwnerId?.() ?? ""}
+            content={() => props.speechContent?.() ?? props.content()}
+          />
         </If>
 
         <If when={Boolean(props.onRegenerate)}>

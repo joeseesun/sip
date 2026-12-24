@@ -413,6 +413,106 @@ function makeTextBook(bytes, fileName) {
   };
 }
 
+// ── Streaming Virtual Book Adapter for Legado 3.0 Serialized Books ───────────
+function makeLegadoStreamBook(manifest, manifestUrl) {
+  const parsedUrl = new URL(manifestUrl);
+  const origin = parsedUrl.origin;
+  const token = parsedUrl.searchParams.get("token") || "";
+  const bookId = String(manifest.bookId || "");
+  const chapters = Array.isArray(manifest.chapters) ? manifest.chapters : [];
+  const urls = new Map();
+  const htmlCache = new Map();
+
+  const fetchChapterHtml = async (idx) => {
+    if (htmlCache.has(idx)) return htmlCache.get(idx);
+    const chUrl = `${origin}/legado-chapter/${encodeURIComponent(bookId)}/${idx}?token=${encodeURIComponent(token)}`;
+    const resp = await fetch(chUrl, { cache: "no-store" });
+    if (!resp.ok) throw new Error(`章节加载失败 (HTTP ${resp.status})`);
+    const raw = await resp.text();
+    const html = raw.includes("Content-Security-Policy")
+      ? raw
+      : raw.replace("<head>", '<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob: http: https:; style-src \'unsafe-inline\' blob:; font-src data: blob: http: https:; base-uri \'none\'; form-action \'none\'">');
+    htmlCache.set(idx, html);
+    return html;
+  };
+
+  const foliateSections = chapters.map((ch) => {
+    const idx = Number(ch.idx ?? 0);
+    return {
+      id: `ch-${idx}`,
+      href: `ch-${idx}.xhtml`,
+      size: 4096,
+      linear: "yes",
+      load: async () => {
+        const html = await fetchChapterHtml(idx);
+        const blob = new Blob([html], { type: "application/xhtml+xml;charset=utf-8" });
+        const u = URL.createObjectURL(blob);
+        urls.set(idx, u);
+        return u;
+      },
+      unload: () => {
+        const u = urls.get(idx);
+        if (u) {
+          URL.revokeObjectURL(u);
+          urls.delete(idx);
+        }
+      },
+      createDocument: async () => {
+        const html = await fetchChapterHtml(idx);
+        return new DOMParser().parseFromString(html, "text/html");
+      },
+    };
+  });
+
+  const toc = chapters.map((ch) => ({
+    label: String(ch.title || `第 ${Number(ch.idx ?? 0) + 1} 章`),
+    href: `ch-${Number(ch.idx ?? 0)}.xhtml`,
+    subitems: [],
+  }));
+
+  return {
+    metadata: {
+      title: String(manifest.title || "网络书源书籍"),
+      author: String(manifest.author || ""),
+      language: "zh-CN",
+    },
+    toc,
+    sections: foliateSections,
+    invalidateChapter(idx) {
+      htmlCache.delete(idx);
+      const u = urls.get(idx);
+      if (u) {
+        URL.revokeObjectURL(u);
+        urls.delete(idx);
+      }
+    },
+    resolveHref(href) {
+      const [file, frag] = String(href || "").split("#");
+      const idx = foliateSections.findIndex((s) => s.href === file);
+      if (idx < 0) return null;
+      return {
+        index: idx,
+        anchor: (doc) => (frag ? doc.getElementById(frag) : doc.body),
+      };
+    },
+    splitTOCHref(href) {
+      const [file, frag] = String(href || "").split("#");
+      return [file, frag];
+    },
+    getTOCFragment(doc, id) {
+      return id ? doc.getElementById(id) : doc.body;
+    },
+    isExternal(uri) {
+      return /^(?:https?:|mailto:)/i.test(String(uri || ""));
+    },
+    destroy() {
+      for (const u of urls.values()) URL.revokeObjectURL(u);
+      urls.clear();
+      htmlCache.clear();
+    },
+  };
+}
+
 // ── Flatten Foliate/PDF TOC into serializable tree ───────────────────────────
 function serializeToc(items, depth = 0) {
   if (!Array.isArray(items) || depth > 6) return [];
@@ -566,17 +666,24 @@ class SipBookController {
     applyRootTheme(this.appearance);
 
     try {
+      const ext = String(cmd.format || this.fileName.split(".").pop() || "").toLowerCase();
+      this.bookFormat = ext;
       const resp = await fetch(cmd.url);
       if (!resp.ok) throw new Error(`书籍读取失败 (HTTP ${resp.status})`);
-      const buf = await resp.arrayBuffer();
-      const ext = String(cmd.format || this.fileName.split(".").pop() || "").toLowerCase();
-      const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(16, buf.byteLength)));
-      const isPdf = ext === "pdf" || head.startsWith("%PDF-");
-
-      if (isPdf) {
-        await this.openPdf(buf, cmd);
+      if (ext === "legado") {
+        const manifest = await resp.json();
+        this.legadoManifestUrl = cmd.url;
+        this.legadoManifest = manifest;
+        await this.openFoliate(null, "legado", cmd);
       } else {
-        await this.openFoliate(buf, ext, cmd);
+        const buf = await resp.arrayBuffer();
+        const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(16, buf.byteLength)));
+        const isPdf = ext === "pdf" || head.startsWith("%PDF-");
+        if (isPdf) {
+          await this.openPdf(buf, cmd);
+        } else {
+          await this.openFoliate(buf, ext, cmd);
+        }
       }
       setLoading(false);
     } catch (err) {
@@ -661,7 +768,10 @@ class SipBookController {
     });
 
     let target;
-    if (TEXT_EXTENSIONS.has(ext)) {
+    if (ext === "legado") {
+      this.foliateTextBook = makeLegadoStreamBook(this.legadoManifest, this.legadoManifestUrl);
+      target = this.foliateTextBook;
+    } else if (TEXT_EXTENSIONS.has(ext)) {
       this.foliateTextBook = makeTextBook(arrayBuffer, this.fileName);
       target = this.foliateTextBook;
     } else {
@@ -1954,6 +2064,12 @@ class SipBookController {
     this.appearance = { ...this.appearance, ...next };
     applyRootTheme(this.appearance);
 
+    if (this.bookFormat === "legado") {
+      // Never crawl all 3000+ remote sections during in-book search; host queries SQLite cache.
+      postToHost("searchResults", { requestId, hits: [], done: true });
+      return;
+    }
+
     if (this.mode === "foliate" && this.foliateView) {
       this.applyFoliateLayout();
       const css = buildSectionCss(this.appearance);
@@ -1983,6 +2099,12 @@ class SipBookController {
 
   syncHighlights(items) {
     this.highlights = Array.isArray(items) ? items : [];
+    if (this.bookFormat === "legado") {
+      // Never crawl all 3000+ remote sections during in-book search; host queries SQLite cache.
+      postToHost("searchResults", { requestId, hits: [], done: true });
+      return;
+    }
+
     if (this.mode === "foliate" && this.foliateView) {
       // Repaint current highlights
       this.repaintFoliateHighlights();
@@ -2188,6 +2310,12 @@ class SipBookController {
       return;
     }
 
+    if (this.bookFormat === "legado") {
+      // Never crawl all 3000+ remote sections during in-book search; host queries SQLite cache.
+      postToHost("searchResults", { requestId, hits: [], done: true });
+      return;
+    }
+
     if (this.mode === "foliate" && this.foliateView) {
       const hits = [];
       try {
@@ -2287,6 +2415,12 @@ class SipBookController {
       return;
     }
 
+    if (this.bookFormat === "legado") {
+      // Never crawl all 3000+ remote sections during in-book search; host queries SQLite cache.
+      postToHost("searchResults", { requestId, hits: [], done: true });
+      return;
+    }
+
     if (this.mode === "foliate" && this.foliateView) {
       const contents = this.foliateView.renderer?.getContents?.() || [];
       const currentText = contents
@@ -2361,6 +2495,12 @@ class SipBookController {
         targetPage++;
       }
       postToHost("ttsItemsReady", { scope, items: [], hasNext: false });
+      return;
+    }
+
+    if (this.bookFormat === "legado") {
+      // Never crawl all 3000+ remote sections during in-book search; host queries SQLite cache.
+      postToHost("searchResults", { requestId, hits: [], done: true });
       return;
     }
 
@@ -2568,6 +2708,12 @@ class SipBookController {
   async highlightTtsSentence(cmd) {
     this.clearTtsHighlight();
     const follow = cmd.follow !== false;
+    if (this.bookFormat === "legado") {
+      // Never crawl all 3000+ remote sections during in-book search; host queries SQLite cache.
+      postToHost("searchResults", { requestId, hits: [], done: true });
+      return;
+    }
+
     if (this.mode === "foliate" && this.foliateView) {
       const cfi = String(cmd.cfi || "");
       if (!cfi) return;
@@ -2678,6 +2824,13 @@ class SipBookController {
         break;
       case "search":
         void this.searchBook(msg.query, msg.requestId);
+        break;
+      case "reloadCurrentSection":
+        if (this.foliateTextBook?.invalidateChapter && this.foliateView) {
+          const idx = Number(msg.chapterIdx ?? 0);
+          this.foliateTextBook.invalidateChapter(idx);
+          void this.foliateView.goTo(idx);
+        }
         break;
       case "searchClear":
         this.foliateView?.clearSearch?.();

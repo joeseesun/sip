@@ -5,7 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Clipboard, computed, Image, openUrl, signal, Text, View, type JSX, type ViewRef } from "nsh";
-import { type AssistantChatRow, activeAssistantPersona, assistantBusy, assistantHeartbeatBusy, assistantMessages, assistantNextStep, assistantStatusText, assistantStreamText, refreshAssistantNextStep } from "../store/assistant";
+import { type AssistantChatRow, activeAssistantPersona, assistantBusy, assistantHeartbeatBusy, assistantMessages, assistantNextStep, assistantStatusText, assistantStreamMessageId, assistantStreamText, refreshAssistantNextStep } from "../store/assistant";
 import { notify, openAiProviderSettings, sipSettings } from "../store/appStore";
 import { classifyAiError } from "../utils/aiErrorAction";
 import { recommendationKey, savePreference, savingPreference } from "../store/recommendation";
@@ -466,6 +466,14 @@ export function AssistantConversation(props: {
             <AiArtifactMessage
               markdown={() => preparedMsg().markdown}
               selectable
+              cardScope={{
+                surface: "assistant",
+                scopeId: "main",
+                messageId: msg.id,
+                sourceTitle: speakerName,
+                preview: Boolean(msg.interruption),
+              }}
+              onDiscussItem={(prompt) => props.onDiscuss(prompt)}
               onLinkPress={({ url }) => {
                 const entry = preparedMsg().links.get(url);
                 void props.onLink(entry?.rawUrl ?? url, entry?.title);
@@ -502,7 +510,8 @@ export function AssistantConversation(props: {
           <If when={!msg.interruption} else={interruptionControls(msg)}>
             <AiAnswerActionBar
               modelLabel={() => msg.model || (msg.kind === "heartbeat_summary" ? t("assistant.localReview") : t("assistant.localSelection"))}
-              content={() => assistantAnswerText({ content: msg.content, picks }, question)}
+              content={() => assistantAnswerText({ content: msg.content, picks }, question, "markdown")}
+              speechContent={() => assistantAnswerText({ content: msg.content, picks }, question, "speech")}
               readAloudOwnerId={() => `assistant:${msg.id}`}
             />
           </If>
@@ -586,6 +595,14 @@ export function AssistantConversation(props: {
                 streaming={() => true}
                 streamingCaret={<AiStreamCaret />}
                 selectable
+                cardScope={{
+                  surface: "assistant",
+                  scopeId: "main",
+                  messageId: assistantStreamMessageId() || "stream",
+                  sourceTitle: activeAssistantPersona().name,
+                  preview: true,
+                }}
+                onDiscussItem={(prompt) => props.onDiscuss(prompt)}
                 onLinkPress={({ url }) => {
                   const entry = preparedStream()?.links.get(url);
                   void props.onLink(entry?.rawUrl ?? url, entry?.title);

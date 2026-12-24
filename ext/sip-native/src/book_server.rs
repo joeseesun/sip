@@ -108,6 +108,15 @@ impl BookAssetServer {
         )
     }
 
+    pub fn legado_manifest_url(&self, book_id: &str) -> String {
+        format!(
+            "http://127.0.0.1:{}/legado-manifest/{}?token={}",
+            self.port,
+            urlencoding::encode(book_id),
+            self.token
+        )
+    }
+
     pub fn cover_url(&self, book_id: &str) -> String {
         format!(
             "http://127.0.0.1:{}/cover/{}",
@@ -973,6 +982,119 @@ async fn handle_conn(
         return write_bytes_response(&mut stream, "404 Not Found", "text/plain", b"No cover", "").await;
     }
 
+    if let Some(enc_id) = path_only.strip_prefix("/legado-manifest/") {
+        let tok = parse_query_param(query, "token").unwrap_or_default();
+        if tok != expected_token {
+            return write_bytes_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden", "").await;
+        }
+        let book_id = urlencoding::decode(enc_id).unwrap_or_default();
+        let manifest_res = {
+            let db = book_db.lock();
+            match (db.get_book(&book_id), crate::book_source::db::get_serial_meta(&db, &book_id), crate::book_source::db::list_chapters_meta(&db, &book_id)) {
+                (Ok(Some(book)), Some(meta), Ok(chaps)) => Ok(serde_json::json!({
+                    "bookId": book.id,
+                    "title": book.title,
+                    "author": book.author,
+                    "sourceName": meta.source_name,
+                    "chapters": chaps.iter().map(|c| serde_json::json!({
+                        "idx": c.chapter_idx,
+                        "title": c.title,
+                        "cached": c.cached,
+                    })).collect::<Vec<_>>(),
+                })),
+                _ => Err(()),
+            }
+        };
+        if let Ok(val) = manifest_res {
+            let body = val.to_string();
+            return write_bytes_response(&mut stream, "200 OK", "application/json; charset=utf-8", body.as_bytes(), "Cache-Control: no-store\r\n").await;
+        }
+        return write_bytes_response(&mut stream, "404 Not Found", "text/plain", b"Manifest not found", "").await;
+    }
+
+    if let Some(rest) = path_only.strip_prefix("/legado-chapter/") {
+        let tok = parse_query_param(query, "token").unwrap_or_default();
+        if tok != expected_token {
+            return write_bytes_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden", "").await;
+        }
+        if let Some((enc_id, idx_str)) = rest.rsplit_once('/') {
+            let book_id = urlencoding::decode(enc_id).unwrap_or_default().to_string();
+            if let Ok(ch_idx) = idx_str.parse::<i64>() {
+                let cached = {
+                    let db = book_db.lock();
+                    crate::book_source::db::get_chapter_body(&db, &book_id, ch_idx)
+                        .ok()
+                        .flatten()
+                        .map(|(_, _, h)| h)
+                        .filter(|h| !h.is_empty())
+                };
+                if let Some(html) = cached {
+                    return write_bytes_response(
+                        &mut stream,
+                        "200 OK",
+                        "application/xhtml+xml; charset=utf-8",
+                        html.as_bytes(),
+                        "Cache-Control: no-store\r\n",
+                    )
+                    .await;
+                }
+                if let Ok(state) = crate::state::SipState::global() {
+                    match crate::book_source::fetch_and_render_chapter(
+                        &state,
+                        &book_id,
+                        ch_idx,
+                        false,
+                        crate::book_source::net::ExecutionIntent::InteractiveUser,
+                    )
+                    .await
+                    {
+                        Ok((_, html)) => {
+                            // Low-concurrency prefetch of next chapter
+                            let bid_bg = book_id.clone();
+                            let next_idx = ch_idx + 1;
+                            tokio::spawn(async move {
+                                if let Ok(st) = crate::state::SipState::global() {
+                                    let _ = crate::book_source::fetch_and_render_chapter(
+                                        &st,
+                                        &bid_bg,
+                                        next_idx,
+                                        false,
+                                        crate::book_source::net::ExecutionIntent::BackgroundPrefetch,
+                                    )
+                                    .await;
+                                }
+                            });
+                            return write_bytes_response(
+                                &mut stream,
+                                "200 OK",
+                                "application/xhtml+xml; charset=utf-8",
+                                html.as_bytes(),
+                                "Cache-Control: no-store\r\n",
+                            )
+                            .await;
+                        }
+                        Err(e) => {
+                            let fallback = crate::book_source::solidify::render_canonical_chapter_xhtml(
+                                ch_idx as usize,
+                                "本章加载失败",
+                                &[format!("当前书源暂时无法加载：{e}。可点击阅读器顶栏书源胶囊一键换源。")],
+                            );
+                            return write_bytes_response(
+                                &mut stream,
+                                "200 OK",
+                                "application/xhtml+xml; charset=utf-8",
+                                fallback.as_bytes(),
+                                "Cache-Control: no-store\r\n",
+                            )
+                            .await;
+                        }
+                    }
+                }
+            }
+        }
+        return write_bytes_response(&mut stream, "404 Not Found", "text/plain", b"Chapter not found", "").await;
+    }
+
     if let Some(enc_id) = path_only.strip_prefix("/book/") {
         let tok = parse_query_param(query, "token").unwrap_or_default();
         if tok != expected_token {
@@ -1062,7 +1184,28 @@ async fn handle_conn(
             return write_bytes_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden", "").await;
         }
         let target_url = parse_query_param(query, "url").unwrap_or_default();
-        let Some(referer) = allowed_proxy_referer(&target_url) else {
+        let dyn_referer: Option<String> = allowed_proxy_referer(&target_url)
+            .map(String::from)
+            .or_else(|| {
+                if crate::book_source::net::validate_safe_url(&target_url).is_err() {
+                    return None;
+                }
+                let parsed = reqwest::Url::parse(&target_url).ok()?;
+                let host = parsed.host_str()?.to_ascii_lowercase();
+                let db = book_db.lock();
+                let sources = crate::book_source::db::list_sources(&db).ok()?;
+                sources.into_iter().find_map(|s| {
+                    let su = reqwest::Url::parse(&s.source_url).ok()?;
+                    let sh = su.host_str()?.to_ascii_lowercase();
+                    let s_root = sh.split('.').rev().take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(".");
+                    if !s_root.is_empty() && (host == sh || host.ends_with(&format!(".{s_root}"))) {
+                        Some(format!("{}/", s.source_url.trim_end_matches('/')))
+                    } else {
+                        None
+                    }
+                })
+            });
+        let Some(referer) = dyn_referer.as_deref() else {
             return write_bytes_response(&mut stream, "403 Forbidden", "text/plain", b"Host not allowed", "").await;
         };
         let is_head = method.eq_ignore_ascii_case("HEAD");
@@ -1171,7 +1314,28 @@ async fn handle_conn(
             return write_bytes_response(&mut stream, "403 Forbidden", "text/plain", b"Forbidden", "").await;
         }
         let target_url = parse_query_param(query, "url").unwrap_or_default();
-        let Some(referer) = allowed_proxy_referer(&target_url) else {
+        let dyn_referer: Option<String> = allowed_proxy_referer(&target_url)
+            .map(String::from)
+            .or_else(|| {
+                if crate::book_source::net::validate_safe_url(&target_url).is_err() {
+                    return None;
+                }
+                let parsed = reqwest::Url::parse(&target_url).ok()?;
+                let host = parsed.host_str()?.to_ascii_lowercase();
+                let db = book_db.lock();
+                let sources = crate::book_source::db::list_sources(&db).ok()?;
+                sources.into_iter().find_map(|s| {
+                    let su = reqwest::Url::parse(&s.source_url).ok()?;
+                    let sh = su.host_str()?.to_ascii_lowercase();
+                    let s_root = sh.split('.').rev().take(2).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(".");
+                    if !s_root.is_empty() && (host == sh || host.ends_with(&format!(".{s_root}"))) {
+                        Some(format!("{}/", s.source_url.trim_end_matches('/')))
+                    } else {
+                        None
+                    }
+                })
+            });
+        let Some(referer) = dyn_referer.as_deref() else {
             return write_bytes_response(&mut stream, "403 Forbidden", "text/plain", b"Host not allowed", "").await;
         };
         let origin = referer.trim_end_matches('/');
