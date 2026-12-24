@@ -1,4 +1,4 @@
-//! [INPUT]: 本轮提问、调研参数与本机文章。只识别明确指定 Reddit 的检索。
+//! [INPUT]: 本轮提问、调研参数与本机文章。识别中英日三种语言的 Reddit 检索指令。
 //! [OUTPUT]: 为聊天提供本机结果、站点关键词和可选的浏览器入口。
 //! [POS]: chat 在模型作答前查库。只有 web_search 能发送本轮已授权的查询。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,28 +11,28 @@ use std::sync::Arc;
 // 只剪掉检索指令。讨论 Reddit 登录或比较多家平台时仍走普通问答。
 pub(super) fn topic(question: &str) -> Option<&str> {
     static PREFIX: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(concat!(
-        r"(?ix)^\s*(?:(?:只查本地|只查本机|不要联网|不联网|local\s+only)[,，:：\s]*)?",
-        r"(?:请|請|please\s+)?(?:帮我|幫我)?\s*(?:",
-        r"(?:在|从|去|到)?\s*reddit\s*(?:上|里|裡|で)?\s*(?:搜索|搜寻|搜尋|搜搜|搜|查找|查查|查询|查詢|查|找找|找|检索|檢索|検索|有哪些关于|有哪些關於|关于|關於)(?:一下|下)?",
-        r"|(?:搜索|搜尋|搜|查找|查|找|检索|檢索|search|find)(?:一下|下)?\s*(?:在|on\s+)?reddit\s*(?:上|里|裡|的|for\b)?",
-        r"|(?:site:reddit\.com|reddit\s*[:：])",
-        r")\s*[:：]?\s*(?:关于|關於)?\s*"
-    )).unwrap()
+        Regex::new(r"(?ix)
+            ^\s*(?:(?:只查本地|只查本机|不要联网|不联网|local\s+only)[,，:：\s]*)?
+            (?:请|請|please\s+)?(?:帮我|幫我)?\s*
+            (?:
+                (?:在|从|去|到)?\s*reddit\s*(?:上|里|裡|で)?\s*
+                (?:搜索|搜寻|搜尋|搜搜|搜|查找|查查|查询|查詢|查|找找|找|检索|檢索|検索|有哪些关于|有哪些關於|关于|關於)(?:一下|下)?
+              | (?:搜索|搜尋|搜|查找|查|找|检索|檢索|search|find)(?:一下|下)?\s*
+                (?:在|on\s+)?reddit\s*(?:for\b|(?:上|里|裡)?的?)
+              | site:reddit\.com | reddit\s*[:：]
+            )\s*[:：]?\s*(?:关于|關於)?\s*
+        ").unwrap()
     });
     static SUFFIX: Lazy<Regex> = Lazy::new(|| {
-        Regex::new(
-        r"(?i)(?:的?(?:帖子|贴子|贴文|貼文|讨论|討論|相关讨论|相關討論|相关帖子|相關貼文|资料|資料|について検索|を検索))?[？?。！!\s]*$"
-    ).unwrap()
+        Regex::new(r"(?i)(?:的?(?:帖子|贴子|贴文|貼文|讨论|討論|相关讨论|相關討論|相关帖子|相關貼文|资料|資料|について検索|を検索))?[？?。！!\s]*$").unwrap()
+    });
+    static ENGLISH: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"(?i)^(?:search(?: for)?|find)\s+(.+?)\s+on\s+reddit[.?]*$").unwrap()
     });
     let raw = if let Some(prefix) = PREFIX.find(question) {
         &question[prefix.end()..]
     } else {
-        let (start, platform) = question.rsplit_once(' ')?;
-        if !platform.eq_ignore_ascii_case("reddit") {
-            return None;
-        }
-        start.strip_suffix(" on")?.trim_start_matches("search for ")
+        ENGLISH.captures(question)?.get(1)?.as_str()
     };
     let query = raw[..SUFFIX.find(raw)?.start()].trim();
     (!query.is_empty()
@@ -127,6 +127,9 @@ mod tests {
             ("帮我在 Reddit 上搜一下 C++ 的讨论", "C++"),
             ("只查本地，搜索 Reddit 上关于孟岩的帖子", "孟岩"),
             ("Reddit：Rust 中文", "Rust 中文"),
+            ("查找 Reddit 上的 C++", "C++"),
+            ("搜索 Reddit 里的中文", "中文"),
+            ("Search for Rust on Reddit", "Rust"),
             ("Reddit 上有哪些关于 Rust 的讨论？", "Rust"),
             ("Search Reddit for language learning", "language learning"),
             ("site:reddit.com FTS5", "FTS5"),
@@ -190,6 +193,12 @@ mod tests {
             "{ctx}"
         );
         assert!(!ctx.contains("notreddit") && !ctx.contains("/fake") && !ctx.contains("/other"));
+        assert!(evidence.web_links().is_empty());
+        evidence.record(&json!({"hits":[{"platform":"DeepSeek","title":"网页","url":"https://www.reddit.com/r/test/comments/456/","kind":"web"}]}),"简体中文");
+        assert!(
+            evidence.web_links().contains("https://www.reddit.com")
+                && !evidence.web_links().contains("sip://")
+        );
         let (empty, _) =
             state
                 .rt
