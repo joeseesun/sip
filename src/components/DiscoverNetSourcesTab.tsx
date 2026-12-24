@@ -223,7 +223,7 @@ export function NetSearchResultsPanel(p: {
                       />
                       <View class="flex-1 min-w-0 gap-0.5">
                         <View class="flex-row items-center gap-2 min-w-0">
-                          <Text class="text-[13.5px] font-semibold text-foreground line-clamp-1 flex-shrink">
+                          <Text class="text-[13.5px] font-semibold text-foreground line-clamp-1" style={{ flexShrink: 1 }}>
                             {g().title}
                           </Text>
                           <If when={Boolean(g().kind)}>
@@ -869,7 +869,7 @@ export function DiscoverNetSourcesTab() {
                         />
                         <View class="flex-1 min-w-0 gap-0.5">
                           <View class="flex-row items-center gap-2 min-w-0">
-                            <Text class="text-[13.5px] font-semibold text-foreground line-clamp-1 flex-shrink">
+                            <Text class="text-[13.5px] font-semibold text-foreground line-clamp-1" style={{ flexShrink: 1 }}>
                               {bk().name}
                             </Text>
                             <If when={Boolean(bk().kind)}>

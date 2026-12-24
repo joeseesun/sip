@@ -1,5 +1,5 @@
 /**
- * [INPUT]: BookshelfView、应用存储与本地合成书籍。
+ * [INPUT]: BookSourceManagerModal、BookshelfView、应用存储与本地合成书籍。
  * [OUTPUT]: 模拟书源延迟、空结果与失败。为书架测试挂载窗口，记录首屏实际读取过书名的书籍数。
  * [POS]: 只在测试入口替换发现、微信读书、单书策略和存储请求，生产入口不导入它。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -10,6 +10,7 @@ import "../src/store/briefingVideo";
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { BookshelfView } from "../src/components/BookshelfView";
+import { BookSourceManagerModal } from "../src/components/BookSourceManagerModal";
 import { WebDavBrowserModal } from "../src/components/WebDavBrowserModal";
 import { books, weReadStatus } from "../src/store/bookStore";
 import { posterDraft } from "../src/store/appStore";
@@ -90,6 +91,19 @@ async function searchBooks(query: string) {
 sipApi.gutenbergSearch = searchBooks;
 sipApi.qiaomuEbookStatus = async () => ({ activated: true });
 sipApi.qiaomuEbookSearch = searchBooks;
+sipApi.listBookSources = async () => ({
+  sources: [],
+  summary: { total: 0, fast: 0, stable: 0, verify: 0, muted: 0 },
+});
+sipApi.listExploreBookSources = async () => ({
+  sources: [],
+  hiddenVerifyCount: 0,
+});
+sipApi.searchBookSources = async (query: string) => {
+  if (query === "slow") await new Promise<void>((resolve) => setTimeout(resolve, 1800));
+  if (query === "offline") throw new Error("离线");
+  return { groups: [], searchedSources: 0, errors: [] };
+};
 sipApi.setWeReadMode=async(id,mode)=>{
   const bookModes={...weReadStatus()?.bookModes};
   if(mode==="active")delete bookModes[id];
@@ -264,6 +278,7 @@ sipApi.importWebDavRemoteItems = async (items) => {
 mount(() => (
   <Window id="main" title="Sip" defaultSize={{ width: 1150, height: 800 }}>
     <BookshelfView />
+    <BookSourceManagerModal />
     <WebDavBrowserModal />
     <View
       onPress={() => {

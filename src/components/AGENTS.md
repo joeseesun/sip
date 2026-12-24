@@ -44,9 +44,9 @@ MarkdownNoteView.tsx: 共享多行 Markdown 批注渲染器（`preserveLineBreak
 SelectionTools.tsx: SelectionBar 渲染常用工具（含英文长句自动浮现的「析句」）、更多菜单、颜色和多行 Markdown 笔记输入框。SelectionSettings 编辑位置。SelectionTranslation 使用 SipDialog 呈现分段引擎/语种切换（默认引擎自动跟随「双语对照与划词翻译」场景配置）、所在段落语境消歧、译文复制与收藏。
 SentenceAnalysisDialog.tsx: 全局挂载于 SipShell 的长难句语法剖析弹窗，提供「只看主干」与「意群断句 /」即时切换、核心主干与结构抓手卡、倒装/省略/插入等阅读难点与语序还原、意群结构拆解及一键收进金句笔记。
 WordCard.tsx: 使用 SipDialog。限定候选词范围。保留完整原句。词典发音与原声共用一个播放器槽。原声支持循环。PronounceButton 支持词光英美/例句真人音频、macOS TTS 兜底与加载态反馈，切换时停止。fetchWordAtlasCached 提供会话级词光缓存。LookupSentence 把例句中的英文词映射到原文位置，支持自定义字号、行高、字重、颜色、对齐、阴影与选区开关，供字幕、视频叠加字幕与随机漫步共用。接收选词与出处，查询 SubCast 词典并异步水合词光插画、搭配、例句与辨析提示，支持一键「已认识」（不再标为难词）与按需「AI 语境记忆技巧（词根/辨析/CEFR）」。确认后保存到同一生词本。书籍可直接发送到 Anki。
-ShelfFields.tsx: 复用书源切换、同步和查找。输入框按窗口宽度在顶栏与第二行切换。
+ShelfFields.tsx: 复用书源切换和查找。输入框按窗口宽度在顶栏与第二行切换（已移除冗余顶栏云同步图标 `ShelfSync`）。
 shelfSession.ts: 按书籍下标初始化视口。换列后校正行内偏移。成功导入后清空本地筛选并定位。按书源保存检索、首行与选中书。按书籍对象缓存检索文本，网格和列表按首行对齐。
-BookshelfView.tsx: 逐批导入拖放的文件。成功后定位首本。接入窗口内查找和分层退出。顶栏以书源标签区分双书架、本地导入与拖放。书架内的发现页保留原书架，支持返回和 Esc。
+BookshelfView.tsx: 逐批导入拖放的文件。成功后定位首本。接入窗口内查找和分层退出。顶栏以书源标签区分双书架、本地导入与拖放（云同步与挑书入口保留在「导入书籍」下拉菜单中）。书架内的发现页保留原书架，支持返回和 Esc。`BookSourceManagerModal` 改为在 `SipShell` 全局单次挂载。
 LocalShelfPanel.tsx: 从上次首行挂载清单。键盘查找、格式与状态联动。列表和网格共用书籍定位。本地续读与筛选。空状态通过宿主打开书架内的发现页。在虚拟网格和列表间切换。
 ShelfJacket.tsx: 缺图书籍按标识选择版画，按标题长度排印。Canvas 随可见书格挂载。
 ShelfGrid.tsx: 按书籍下标定位首帧。按窗口改变列数并恢复首行。缺图时挂载 ShelfJacket。NSH List 按列复用书格。ShelfCover 解析封面和缺图版式。
@@ -80,7 +80,7 @@ AmbientRecallCards.tsx: 主动记忆闪电（`AmbientRecallEndSection` 文末主
 BriefingQuickSection.tsx: 卡片和目录共用多看、减少推荐操作。写入期间锁定同一条反馈。按来源组合速览卡片与目录。只看未读时提供返回全部。
 hackerBooks.ts: 书架和命令面板共享书目、质量排序与书名作者索引。搜索可命中无评分图书。
 BookSearchState.tsx: 每个在线书源独立记录检索版本。按等待、空结果、失败显示下一步。
-DiscoverBooksPanel.tsx: 切词使旧请求失效。清单为空时可返回榜单。本地封面由 bookServer 提供。书目下展开详情，支持 `pendingDiscoverBookQuery` 外部带词直达 Hacker Books 检索。 Three-source book discovery panel shared by BookshelfView and DiscoverView uniting Hacker Books (rankings, local recommendations, want/read lists, HN reviews), Project Gutenberg OPDS search/download + external catalogs, and opt-in Qiaomu Ebook Library (ebook-mcp.qiaomu.ai).
+DiscoverBooksPanel.tsx: 搜索优先的「发现好书」工作台（顶部全局搜书栏、剪贴板书源链接一键导入条、分范围跨源搜索结果与精简浏览分页），默认展示精选书单、网络书源（无盗版说明与引导）与公版书库（Gutenberg + 合法公版目录），乔木书库受实验功能（Labs）隐藏开关控制；切词与清空均作废旧请求。
 CalibreKindleModals.tsx: 用 metadata.db 说明 Calibre 根目录。导入和推送统一使用 SipDialog。Global desktop power-tool modals for native Rust Calibre `metadata.db` import and Kindle/KOReader wireless delivery + bidirectional progress & annotation sync (SSH `.sdr`, USB, and `My Clippings.txt`).
 SettingsBooksPanel.tsx: 书库位置显示跨平台路径提示。Standalone Settings › 书库与同步 panel with segmented sub-tabs (本地书库与云同步 / 微信读书), WebDAV cloud sync, WatchFolders auto-ingestion, copy/link storage mode, custom library folder, starter books restore, custom fonts, Calibre, and Kindle/KOReader sync.
 TranscriptionControls.tsx: 首次和重新识别共用引擎与语言选择。按任务阶段提供暂停、继续和停止。
@@ -222,7 +222,7 @@ SettingsClipperCard.tsx: 展示乔木剪藏 Chrome 扩展推荐、商店入口�
 EpubMakerDialog.tsx: 编排文章和转写章节。预览封面后导出 EPUB。
 
 BookSourceManagerModal.tsx: 方案 A Legado 3.0 书源管理与导入弹窗（Picker-First 本地 `.json` + 订阅 URL 预检、四象限健康度雷达、测速/停用/移除、原生 WebKit 人工验证同步 Cookie 闭环）。
-DiscoverNetSourcesTab.tsx: 发现好书第 4 页签「网络书源」（按需剪贴板链接识别条、跨源去重聚合搜索与多源对比展开、`exploreUrl` 发现榜单）。
+DiscoverNetSourcesTab.tsx: 导出可复用的 `NetBookCover`、`NetSearchResultsPanel`（含无盗版说明与引导卡片）及「发现好书 › 网络书源」榜单浏览视图（`exploreUrl` 发现榜单与分类弹窗）。
 BookSourceReaderControls.tsx: 阅读器顶栏锚定换源胶囊（仅 `format === "legado"` 显现）、换源抽屉、后续 50 章缓存与零偏移 Spine EPUB 3 固化弹窗。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
