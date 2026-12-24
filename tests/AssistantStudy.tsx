@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 和 SipShell 注册同一练习入口。openArrivedClip 和知识本操作栏发起具名练习。装载真实的助理视图。用合成引文代替持久书库，拦截模型与反馈请求。
- * [OUTPUT]: 记录单次网页搜索标记。用不同的抽题和指定题检查错配。分开回传预测与正文。对读回执按原句顺序携带两处前后文。按需提供同主题文章的两个落点。用少推回执释放延迟的选读结果。用书库原文核对练习后返回题卡。提供长双语划线和可展开前后文、回到出处的百分比题。模拟流式中断、取消和模型不可用。记录重试的轮次与作答。练习按原划线回查出处。分离模拟列表延迟和正文加载。 追问回传可定位的出处。用带链接和粗体的 Markdown 长文验证主动推荐、长句选读与原文对照。模拟原始偏好主题和反馈重试。可生成单题和相隔多轮的搜索命中。
+ * [OUTPUT]: 模拟本机 Reddit 零命中。记录单次网页搜索标记。用不同的抽题和指定题检查错配。分开回传预测与正文。对读回执按原句顺序携带两处前后文。按需提供同主题文章的两个落点。用少推回执释放延迟的选读结果。用书库原文核对练习后返回题卡。提供长双语划线和可展开前后文、回到出处的百分比题。模拟流式中断、取消和模型不可用。记录重试的轮次与作答。练习按原划线回查出处。分离模拟列表延迟和正文加载。 追问回传可定位的出处。用带链接和粗体的 Markdown 长文验证主动推荐、长句选读与原文对照。模拟原始偏好主题和反馈重试。可生成单题和相隔多轮的搜索命中。
  * [POS]: 让学习卡片、窄窗和反馈独立于其他测试写入的划线。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -212,6 +212,9 @@ sipApi.askAssistant = async ({ question, deepseekWebSearch, composerPrediction, 
         : "刚读完时觉得熟悉，可能只是认得书里的词。隔天合上书，能不能换个例子把道理讲清楚？"
       : "你能举一个自己上周用过的例子吗？";
   const message: AssistantMessage = {
+    toolCalls: question === "在 Reddit 搜 C++" ? [{
+      tool: "reddit_library", label: "本机 Reddit · 0", ok: true, summary: "本机 Reddit · 0", redditQuery: "C++",
+    }] : undefined,
     id: `a-${old}`, model: study ? "Study fixture" : null, content: quickRead ? "先读下面这段就好，全文留到下次。" : answer, role: "assistant", createdAt: Date.now(),
     picks: sourceCards.length ? sourceCards.map((sourceCard, i) => ({
       kind: sourceCard.kind, id: sourceCard.id, title: sourceCard.title, sourceId: sourceCard.sourceId, sourceName: sourceCard.sourceName,

@@ -1,10 +1,14 @@
 /**
  * [INPUT]: depends on types (DiscoverPreviewTarget)
- * [OUTPUT]: 识别本地剪藏引用并生成短 sip:// 预览链接与悬停提示。exports isRawFeedUrl, ClassifiedAssistantLink, classifyAssistantLink, PreparedAssistantLink, PreparedAssistantMarkdown, PrepareAssistantMarkdownOptions, prepareAssistantMarkdown — routes assistant markdown/card links to Sip's native in-app readers and PreviewDrawer instead of dumping raw RSS URLs or external pages into a browser
+ * [OUTPUT]: redditSearchUrl 将关键词编码到固定的 Reddit 搜索页。识别本地剪藏引用并生成短 sip:// 预览链接与悬停提示。exports isRawFeedUrl, ClassifiedAssistantLink, classifyAssistantLink, PreparedAssistantLink, PreparedAssistantMarkdown, PrepareAssistantMarkdownOptions, prepareAssistantMarkdown — routes assistant markdown/card links to Sip's native in-app readers and PreviewDrawer instead of dumping raw RSS URLs or external pages into a browser
  * [POS]: Pure link classification helper shared by LearningAssistantView and tests
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { DiscoverPreviewTarget } from "../types";
+
+export function redditSearchUrl(topic: string): string {
+  return "https://www.reddit.com/search/?q=" + encodeURIComponent(topic.trim());
+}
 
 export type ClassifiedAssistantLink =
   | { type: "open"; kind: "article" | "media" | "book" | "highlight"; id: string }

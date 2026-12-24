@@ -1,5 +1,5 @@
 //! [INPUT]: 用只读能力 sip_research 查询本机、发现目录和公开平台。ambient_brain 提供分词。links 提供原文与预览入口。
-//! [OUTPUT]: 按来源轮流选取完整条目。模型未给出正文时，保留本轮可打开的资料和受限来源。为网页搜索提供出处。
+//! [OUTPUT]: 区分已保存的 Reddit 帖子与网页搜索链接。按来源轮流选取完整条目。模型未给出正文时，保留本轮可打开的资料和受限来源。为网页搜索提供出处。
 //! [POS]: 只为学习助理设置默认范围。显式来源优先。目录描述不作为文章正文。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{SipState, best_markdown_link, tools::ToolExecOutcome, truncate_chars};
@@ -141,6 +141,12 @@ fn entry(hit: &Value, language: &str) -> Option<(String, String)> {
         format!("{platform}/{title}")
     };
     let platform = match platform {
+        "local:reddit" => match language {
+            "English" => "Saved Reddit post",
+            "日本語" => "保存済み Reddit",
+            "繁體中文" => "本機 Reddit",
+            _ => "本机 Reddit",
+        },
         _ if !external => match language {
             "English" => "Library",
             "日本語" => "ライブラリ",
@@ -272,9 +278,10 @@ impl Evidence {
         context
     }
 
-    pub(super) fn links(&self) -> String {
+    pub(super) fn web_links(&self) -> String {
         self.lines
             .iter()
+            .filter(|line| line.contains("](https://") || line.contains("](http://"))
             .take(3)
             .cloned()
             .collect::<Vec<_>>()

@@ -13,7 +13,7 @@
     "unavailable": "View the full release notes for details about this version."
   },
   "release052": {
-    "research": "The assistant searches your library, Discover and public platforms. Select the globe to add DeepSeek web search for one question.",
+    "research": "The assistant searches across sources, including saved Reddit posts. Select the globe to add DeepSeek web search for this question, or open the search on Reddit.",
     "unread": "All Subscriptions remembers whether you left the Unread filter on or off.",
     "switch": "It’s easier to tell whether a switch is on or off in dark themes. The stop button stays in place between sentences when you listen to an answer.",
     "video": "Feeds and clips can play directly embedded videos. The reader shows the full image when a thumbnail links to it. Titles in explainer videos now leave room for figure labels and fade out with the image.",
@@ -1074,6 +1074,7 @@
     "memoryAndHeartbeat": "Preferences & reminders",
     "switchPersona": "Switch Assistant…",
     "compose": "Message your assistant…",
+    "openReddit": "Search on Reddit",
     "webSearch": "DeepSeek web search",
     "webOff": "Turn off web search for this question",
     "webNotice": "Send only this message to DeepSeek Search. A per-search fee applies.",

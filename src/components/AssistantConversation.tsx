@@ -1,5 +1,5 @@
 /**
- * [INPUT]: assistantLinks 生成站内预览地址。assistantThinking 提供等待文案。aiErrorAction 识别登录与配置问题。AssistantChatRow 为问题带回原句。assistantNextStep 选择原句追问。assistantPickReason 为展示、复制和朗读提供推荐理由。助理聊天记录、流式回复、推荐反馈和会话滚动控制器。
+ * [INPUT]: assistantLinks 提供 Reddit 搜索页。assistantLinks 生成站内预览地址。assistantThinking 提供等待文案。aiErrorAction 识别登录与配置问题。AssistantChatRow 为问题带回原句。assistantNextStep 选择原句追问。assistantPickReason 为展示、复制和朗读提供推荐理由。助理聊天记录、流式回复、推荐反馈和会话滚动控制器。
  * [OUTPUT]: 失败工具显示叉号和错误说明。练习只插在指定消息之后。推荐反馈使用卡片右上角图标。问题上方保留完整引文。收起引文后回到问题。出处可展开答题时使用的前后文。回到对话时保留各段的展开状态。展示回复、选读、观点对照和生成状态。原卡展示续读原句和对读问题。双出处按原段顺序编号。中断时保留可读片段、原文入口和恢复动作。朗读和复制带上出处。
  * [POS]: 学习助理的聊天内容，独立于导航、首访及学习卡。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -12,7 +12,7 @@ import { recommendationKey, savePreference, savingPreference } from "../store/re
 import type { AssistantPickCard, AssistantStudy } from "../types";
 import { assistantAnswerText, passageStudy, singlePickQuestionKey } from "../utils/assistantNextStep";
 import { localizedPick } from "../utils/assistantPickReason";
-import { isRawFeedUrl, prepareAssistantMarkdown } from "../utils/assistantLinks";
+import { isRawFeedUrl, prepareAssistantMarkdown, redditSearchUrl } from "../utils/assistantLinks";
 import { resolveAssistantAvatarSource } from "../utils/assistantPersonas";
 import { pickAssistantThinkingLine } from "../utils/assistantThinking";
 import { resolveFontFamily } from "../utils/fonts";
@@ -27,7 +27,7 @@ import { AiArtifactMessage } from "./AiArtifactCard";
 import { AiStreamCaret } from "./AiChatEmptyIntro";
 import { AiAnswerActionBar, AiThinkingPill, type ChatAutoScrollController } from "./AiChatPrimitives";
 import { AiUserMessageBubble } from "./AiUserMessageBubble";
-import { BookOpen, Check, X, EyeOff, Heart, Ico, RotateCcw, Rss, Tv } from "./Icons";
+import { BookOpen, Check, ExternalLink, X, EyeOff, Heart, Ico, RotateCcw, Rss, Tv } from "./Icons";
 
 // 记住本轮的证据对象。相同文章在不同回答中可独立展开，清空历史后自动释放。
 const openContexts = new WeakSet<NonNullable<AssistantPickCard["sourceContext"]>>();
@@ -391,6 +391,7 @@ export function AssistantConversation(props: {
       return <AiUserMessageBubble content={() => msg.content} sourceQuote={() => msg.studyQuote} fullSourceQuote
         onSourceFold={() => chatScroll.scrollToTurn(index(), false)} />;
     }
+    const redditQuery = msg.toolCalls?.find((call) => call.redditQuery)?.redditQuery;
     const preparedMsg = computed(() => prepareMessageLinks(msg.content, false));
     const picks = msg.picks?.map(localizedPick);
     const pairedSources = picks?.length === 2 && picks.every((card) => card.actionKind === "study_source");
@@ -447,6 +448,17 @@ export function AssistantConversation(props: {
                   </Text>
                 </View>
               ))}
+              <If when={Boolean(redditQuery)}>
+                <View role="button" testID={"assistant-reddit-" + msg.id}
+                  accessibilityLabel={t("assistant.openReddit")}
+                  tooltip={<SipTooltip label={redditQuery ?? ""} />}
+                  onPress={() => { if (redditQuery) void openUrl(redditSearchUrl(redditQuery)); }}
+                  style={{ cursor: "pointer" }}
+                  class="flex-row items-center gap-1 rounded-md hover:bg-accent px-2 py-1 active:opacity-75">
+                  <Ico icon={ExternalLink} size={12} class="text-sip-accent" />
+                  <Text class="text-[11px] text-sip-accent">{t("assistant.openReddit")}</Text>
+                </View>
+              </If>
             </View>
           </If>
 

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: depends on state::SipState, ambient_brain, bilibili, discovery, hn, hn_discussion, media, mcp_handlers, readability, social, social_discover, ted, wechat_mp, youtube, subcast_core::{ai, ctx::NoopSink, db, llm, ops, settings}
- * [OUTPUT]: 调研保留本机条目编号。catalog 检索完整发现目录。播客排除视频频道。exports smart_excerpt, query_platform_fanout, handle_fetch_content, handle_research, handle_translate, handle_generate_cards, handle_run_pipeline
+ * [OUTPUT]: 调研只查询已保存的 Reddit 文章。调研保留本机条目编号。catalog 检索完整发现目录。播客排除视频频道。exports smart_excerpt, query_platform_fanout, handle_fetch_content, handle_research, handle_translate, handle_generate_cards, handle_run_pipeline
  * [POS]: CLI-converged omnichannel acquisition, parallel fan-out, two-phase intelligence research, translation, card generation, and multi-stage pipeline engine shared by HTTP and stdio MCP
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -15,6 +15,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use subcast_core::{ai, ctx::NoopSink, db as subcast_db, llm, ops, settings};
 use tokio::task::JoinSet;
+
+#[path = "reddit_library.rs"]
+pub(crate) mod reddit_library;
 
 const PLATFORM_TIMEOUT: Duration = Duration::from_secs(10);
 const ENRICH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -723,6 +726,12 @@ async fn query_one_platform_normalized(
                     notice = Some("Search unavailable".into());
                 }
             }
+            "local-reddit" => {
+                match reddit_library::search(&state, &query, subreddit.as_deref(), limit) {
+                    Ok(saved) => hits = saved,
+                    Err(_) => notice = Some("Reddit library unavailable".into()),
+                }
+            }
             "reddit" => {
                 if want_content {
                     let (items, n) = crate::social_discover::search_reddit_posts_with_notice(
@@ -1100,7 +1109,12 @@ pub fn handle_research(state: &Arc<SipState>, args: &Value) -> Result<Value> {
             "github".into(),
         ];
     }
-    let sources = expand_platforms(&raw_sources);
+    let mut sources = expand_platforms(&raw_sources);
+    for source in &mut sources {
+        if source == "reddit" {
+            *source = "local-reddit".into();
+        }
+    }
     let sort = args.get("sort").and_then(Value::as_str).unwrap_or("latest");
     let subreddit = non_empty_arg(args, "subreddit");
     let per_source = args
@@ -1130,7 +1144,7 @@ pub fn handle_research(state: &Arc<SipState>, args: &Value) -> Result<Value> {
     let hits: Vec<Value> = fanout["items"].as_array().cloned().unwrap_or_default();
     let notices = fanout["notices"].clone();
 
-    // Phase 2: Parallel 5s-capped enrichment on top Reddit & HN discussion threads
+    // 仅补充 HN 评论。已保存的 Reddit 原文不触发网络请求。
     let enriched_map: HashMap<usize, String> = if enrich_threads && !hits.is_empty() {
         state.rt.block_on(async {
             let mut set = JoinSet::new();
@@ -1138,28 +1152,7 @@ pub fn handle_research(state: &Arc<SipState>, args: &Value) -> Result<Value> {
                 let plat = h["platform"].as_str().unwrap_or("");
                 let url = h["url"].as_str().unwrap_or("").to_string();
                 let snippet = h["snippet"].as_str().unwrap_or("").to_string();
-                if plat == "reddit" && url.contains("/comments/") {
-                    let st = Arc::clone(state);
-                    set.spawn(async move {
-                        let res = tokio::time::timeout(
-                            ENRICH_TIMEOUT,
-                            crate::social_discover::fetch_reddit_thread(&st, &url, 6),
-                        )
-                        .await
-                        .ok()
-                        .and_then(Result::ok)?;
-                        let mut extra = res["selftext"].as_str().unwrap_or("").trim().to_string();
-                        if let Some(cs) = res["comments"].as_array() {
-                            let top_cs: Vec<&str> =
-                                cs.iter().take(4).filter_map(Value::as_str).collect();
-                            if !top_cs.is_empty() {
-                                extra.push_str("\nTop comments:\n");
-                                extra.push_str(&top_cs.join("\n"));
-                            }
-                        }
-                        Some((idx, extra))
-                    });
-                } else if plat == "hn" {
+                if plat == "hn" {
                     let maybe_id = crate::hn::extract_hn_id_from_url(&snippet)
                         .or_else(|| crate::hn::extract_hn_id_from_url(&url));
                     if let Some(hn_id) = maybe_id {

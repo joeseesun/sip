@@ -1,5 +1,5 @@
 //! [INPUT]: 普通提问的单次授权、当前输入、Sip 的 DeepSeek 官方凭据与代理设置。
-//! [OUTPUT]: 返回标题、网页链接、短摘要及本次检索状态。拒绝转发密钥和重试。
+//! [OUTPUT]: 指定 Reddit 时限制域名并核验返回链接。返回标题、网页链接、短摘要及本次检索状态。拒绝转发密钥和重试。
 //! [POS]: 只从 chat 进入。聊天模型、工具参数、历史消息和记忆不能启用付费搜索。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{AssistantToolCall, SipState, truncate_chars};
@@ -208,9 +208,33 @@ fn label(language: &str) -> &'static str {
     }
 }
 
-async fn search(state: &SipState, question: &str, language: &str) -> (AssistantToolCall, Value) {
-    let (hits, error) = match fetch(state, question).await {
-        Ok(hits) => (hits, None),
+fn site_query(topic: &str) -> String {
+    format!("site:reddit.com {topic}")
+}
+
+fn keep_reddit(hits: &mut Vec<Value>) {
+    hits.retain(|hit| {
+        hit["url"]
+            .as_str()
+            .and_then(|s| Url::parse(s).ok())
+            .is_some_and(|url| crate::mcp_omni::reddit_library::is_reddit(&url))
+    });
+}
+
+async fn search(
+    state: &SipState,
+    question: &str,
+    reddit_topic: Option<&str>,
+    language: &str,
+) -> (AssistantToolCall, Value) {
+    let query = reddit_topic.map(site_query);
+    let (hits, error) = match fetch(state, query.as_deref().unwrap_or(question)).await {
+        Ok(mut hits) => {
+            if reddit_topic.is_some() {
+                keep_reddit(&mut hits);
+            }
+            (hits, None)
+        }
         Err(err) => (vec![], Some(err.message(language))),
     };
     let status = error.clone().unwrap_or_else(|| match language {
@@ -220,6 +244,7 @@ async fn search(state: &SipState, question: &str, language: &str) -> (AssistantT
         _ => format!("{} 条", hits.len()),
     });
     let call = AssistantToolCall {
+        reddit_query: None,
         tool: "deepseek_web_search".into(),
         label: format!("{} · {status}", label(language)),
         ok: error.is_none(),
@@ -269,6 +294,7 @@ pub(super) async fn run(
     state: &SipState,
     request: &super::AssistantRequest<'_>,
     question: &str,
+    reddit_topic: Option<&str>,
     language: &str,
     evidence: &mut super::research::Evidence,
 ) -> anyhow::Result<(AssistantToolCall, String)> {
@@ -282,7 +308,7 @@ pub(super) async fn run(
     let (call, output) = tokio::select! {
         biased;
         _ = request.cancelled()=>anyhow::bail!("这次助理请求已取消"),
-        result = search(state, question, language) => result,
+        result = search(state, question, reddit_topic, language) => result,
     };
     request.require_active()?;
     if let Some((_, key)) = request.stream {
@@ -299,6 +325,22 @@ pub(super) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reddit_query_is_scoped_and_only_reddit_results_survive() {
+        assert_eq!(
+            payload(&site_query("C++ 中文"))["query"],
+            "site:reddit.com C++ 中文"
+        );
+        let mut hits = results(&json!({"results":[
+            {"title":"valid","url":"https://www.reddit.com/r/rust/comments/abc/"},
+            {"title":"wrong","url":"https://reddit.com.example.org/"},
+            {"title":"wrong","url":"https://example.org/reddit.com/"}
+        ]}))
+        .unwrap();
+        keep_reddit(&mut hits);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0]["title"], "valid");
+    }
     #[test]
     fn only_the_question_is_sent() {
         assert_eq!(
