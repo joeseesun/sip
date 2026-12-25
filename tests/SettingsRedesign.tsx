@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 用合成收藏、色盘、分集秒数与拼块和模拟持久化验证选图。记录本机工具调用次数，不运行任何 CLI。真实启动接口与内存中模拟的本机 Agent（Claude Code 3 档 / OpenCode 30 档）及设置持久化。
+ * [INPUT]: 用合成多款图标解锁与首次切换失败回执和模拟持久化验证选图。记录本机工具调用次数，不运行任何 CLI。真实启动接口与内存中模拟的本机 Agent（Claude Code 3 档 / OpenCode 30 档）及设置持久化。
  * [OUTPUT]: 为 SettingsRedesign.test.tsx 提供隔离的设置中心测试窗口。
  * [POS]: 验证大量模型折叠搜索、场景路由搜索与设置左栏全局搜索跳转。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -54,20 +54,25 @@ const MOCK_AGENTS: LocalAgentInfo[] = [
 
 let chosenIcon: AppIconId = "orange";
 let iconChecks = 0;
+let strawAttempts = 0;
 sipApi.appIcons = async action => {
   if (action === "collection") iconChecks++;
   if (action !== "collection" && action !== "restore") {
-    if (action !== "classic" && action !== "orange" && !(action === "apricot" && iconChecks >= 2)) throw new Error("locked");
+    if (action === "straw" && iconChecks >= 3) {
+      if (++strawAttempts === 1) throw new Error("switch failed");
+    } else if (action !== "classic" && action !== "orange" && !(action === "apricot" && iconChecks >= 2)) {
+      throw new Error("locked");
+    }
     chosenIcon = action;
   }
   return {
     selected: chosenIcon,
     colors: ["rose"], tracks: [300, 129, 0], today: true,
-    newly: action === "collection" && iconChecks === 2 ? ["apricot"] : [],
+    newly: action !== "collection" ? [] : iconChecks === 2 ? ["apricot"] : iconChecks === 3 ? ["porcelain", "straw"] : [],
     items: [
       { id: "apricot", value: iconChecks >= 2 ? 3 : 2, goal: 3, unlocked: iconChecks >= 2 },
-      { id: "porcelain", value: 1, goal: 5, unlocked: false },
-      { id: "straw", value: 1, goal: 3, unlocked: false },
+      { id: "porcelain", value: iconChecks >= 3 ? 5 : 1, goal: 5, unlocked: iconChecks >= 3 },
+      { id: "straw", value: iconChecks >= 3 ? 3 : 1, goal: 3, unlocked: iconChecks >= 3 },
       { id: "blocks", value: 4, goal: 7, unlocked: false },
     ],
   };

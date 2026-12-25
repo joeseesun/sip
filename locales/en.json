@@ -124,12 +124,20 @@
     "task_straw": "Triple blend · Play 3 different podcast episodes or videos for 5 minutes each.",
     "task_blocks": "Seven-piece S · Save an article, highlight text or play media for 5 minutes on 7 different days.",
     "since": "Only activity since you first opened this version counts.",
-    "stamped": "You got today’s piece. Skipping a day is fine."
+    "stamped": "You got today’s piece. Skipping a day is fine.",
+    "unlocked": "New icon · %{name}",
+    "wear": "Use now",
+    "later": "Maybe later",
+    "retry": "Couldn’t switch icons. Try again.",
+    "story_apricot": "Three visits and a little cat followed you home.",
+    "story_porcelain": "Five colors, one little cat fresh from the kiln.",
+    "story_straw": "Three flavors, one perfect blend. Take a sip?",
+    "story_blocks": "Seven pieces light up the S at night."
   },
   "release056": {
     "cat": "Tangerine is Sip’s new default icon.",
     "classic": "Switch back to Classic S anytime in Appearance settings.",
-    "collection": "Unlock four icons with new activity across sources, highlight colors, episodes and reading days."
+    "collection": "Unlock four icons by saving, highlighting and playing media. Tap a new arrival to use it right away."
   },
   "release055": {
     "markup": "Select regions, type and draw on PDFs, and follow figure and table references across pages.",
