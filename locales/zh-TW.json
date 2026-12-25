@@ -101,6 +101,35 @@
     "loadFailed": "無法開啟 Pinterest，請重試或使用瀏覽器。",
     "logoutFailed": "本機登出失敗，請重試。"
   },
+  "iconShelf": {
+    "title": "應用程式圖示",
+    "search": "切換圖示，查看解鎖進度",
+    "orange": "鮮橘貓",
+    "classic": "經典 S",
+    "apricot": "杏黃貓",
+    "porcelain": "骨瓷貓",
+    "straw": "鮮橙吸管",
+    "blocks": "夜墨拼塊",
+    "using": "使用中",
+    "use": "選用",
+    "new": "新解鎖",
+    "refresh": "更新進度",
+    "earned": "新解鎖了 %{names}",
+    "minutes": "%{n}/%{total} 分",
+    "dock": "點選圖示即可切換。執行時 Dock 同步顯示，點選未解鎖的圖示可查看任務。",
+    "local": "點選圖示即可更換程式內標誌。點選未解鎖的圖示可查看任務。",
+    "loading": "正在查看圖示收藏…",
+    "error": "無法更新圖示，請更新進度後重試。",
+    "task_apricot": "幫小貓囤糧 · 收藏 3 篇文章或影音，混搭也算。",
+    "task_porcelain": "白爪留痕 · 在喜歡的內容裡留下 5 條畫線。",
+    "task_straw": "慢慢品 · 累計聽 Podcast 或看影片 10 分鐘。",
+    "task_blocks": "拼出 S · 集齊杏黃貓、骨瓷貓和鮮橙吸管。"
+  },
+  "release056": {
+    "cat": "預設圖示改為鮮橘歪頭貓。",
+    "classic": "在「設定 → 外觀與介面」中可隨時換回經典 S。",
+    "collection": "透過收藏、畫線與影音播放解鎖四款新圖示，既有紀錄也算。"
+  },
   "release055": {
     "markup": "直接在 PDF 上框選、輸入文字和手繪，點選圖表引用跳到對應頁面。",
     "study": "為每本書設定翻譯術語，將 PDF 表格匯出為 CSV，或將讀書筆記寫入 Markdown。",
