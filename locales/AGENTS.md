@@ -2,6 +2,7 @@
 > L2 | Parent: ../AGENTS.md
 
 pinterest 提供画板筛选、图库、登录和搜索操作。
+iconShelf 提供图标名称、解锁条件和进度。release056 提供图标更新说明。
 release055 提供 PDF 批注、术语与导出、书库与传书、Pinterest、对话与返回按钮的五条说明。
 release054 提供 Pinterest、读图、资料出处、书架和剪藏的五条说明。书架条目包含封面与同步设置修复。
 
