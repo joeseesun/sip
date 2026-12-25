@@ -50,9 +50,11 @@ function msg(id: string, role: AssistantMessage["role"] = "assistant", unread = 
 }
 
 function answer(user: string, reply: string): AskReply {
-  const message = msg(reply);
+  // 原生端按同一起点依次写入提问与回答。模拟回执也不能先生成回答时间。
+  const question = msg(user, "user");
+  const message = { ...msg(reply), createdAt: question.createdAt + 1 };
   return {
-    messages: [msg(user, "user"), message],
+    messages: [question, message],
     message,
     model: "本地替身",
     answer: reply,
@@ -420,7 +422,10 @@ test("对读同名文章，中断、重试和历史回看都保留各自的原�
   await attempt;
   expect(assistantMessages().length).toBe(2);
   expect(assistantMessages()[0]?.studyQuote).toBe(displayed);
-  const history = [msg("saved-q", "user"), { ...reply.message, id: "saved-a" }];
+  const history = [
+    { ...msg("saved-q", "user"), createdAt: reply.message.createdAt + 1 },
+    { ...reply.message, id: "saved-a", createdAt: reply.message.createdAt + 2 },
+  ];
   sipApi.getAssistantState = async () => ({ ...state(false), messages: history });
   await loadAssistantState();
   expect(assistantMessages().find(m => m.id === "saved-q")?.studyQuote).toBe(displayed);

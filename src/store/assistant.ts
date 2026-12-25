@@ -762,7 +762,7 @@ export function stopLearningAssistant(): void {
 }
 
 // 生图独立于文字问答。先等已发出的本机写入完成，再清空或回退。
-const localTurnWrites = new Set<ReturnType<typeof sipApi.appendAssistantTurn>>();
+const localTurnWrites = new Set<Promise<boolean>>();
 
 function changeHistory(write: () => Promise<{ ok: boolean; messages: AssistantMessage[] }>, errorLabel: string) {
   if (historyEdit) return historyEdit;
@@ -804,18 +804,24 @@ function changeHistory(write: () => Promise<{ ok: boolean; messages: AssistantMe
   return historyEdit;
 }
 
-export async function appendAssistantLocalTurn(payload: {
-  userContent: string;
-  assistantContent: string;
-  model?: string;
-  toolCalls?: AssistantMessage["toolCalls"];
-}): Promise<boolean> {
+type LocalTurn = Parameters<typeof sipApi.appendAssistantTurn>[0];
+
+export async function appendAssistantLocalTurn(payload: LocalTurn): Promise<boolean> {
   if (historyEdit) await historyEdit;
+  // 保存与界面合并必须一起完成，避免清空后再插入迟到的图片。
+  const write = saveLocalTurn(payload);
+  localTurnWrites.add(write);
+  try {
+    return await write;
+  } finally {
+    localTurnWrites.delete(write);
+  }
+}
+
+async function saveLocalTurn(payload: LocalTurn): Promise<boolean> {
   const requestedAt = Date.now();
   try {
-    const write = sipApi.appendAssistantTurn(payload);
-    localTurnWrites.add(write);
-    const res = await write.finally(() => localTurnWrites.delete(write));
+    const res = await sipApi.appendAssistantTurn(payload);
     if (res?.messages) {
       mergeMessages(res.messages, undefined, requestedAt);
     }
