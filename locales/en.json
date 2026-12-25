@@ -101,6 +101,35 @@
     "loadFailed": "Couldn’t open Pinterest. Retry or use a browser.",
     "logoutFailed": "Couldn’t sign out locally. Try again."
   },
+  "iconShelf": {
+    "title": "App icons",
+    "search": "Change your icon and see how to unlock more",
+    "orange": "Tangerine",
+    "classic": "Classic S",
+    "apricot": "Apricot",
+    "porcelain": "Porcelain",
+    "straw": "Straw",
+    "blocks": "Midnight",
+    "using": "In use",
+    "use": "Use",
+    "new": "New",
+    "refresh": "Refresh",
+    "earned": "Unlocked %{names}",
+    "minutes": "%{n}/%{total} min",
+    "dock": "Pick an icon for Sip and its Dock tile while running. Select a locked icon to see its goal.",
+    "local": "Pick an icon to use inside Sip. Select a locked icon to see its goal.",
+    "loading": "Checking your collection…",
+    "error": "Could not update icons. Refresh to try again.",
+    "task_apricot": "Stock the pantry · Save 3 articles or episodes in any combination.",
+    "task_porcelain": "Paw prints · Leave 5 highlights in your reading.",
+    "task_straw": "Take a sip · Listen to podcasts or watch videos for a total of 10 minutes.",
+    "task_blocks": "Piece it together · Collect Apricot, Porcelain and Straw."
+  },
+  "release056": {
+    "cat": "Tangerine is Sip’s new default icon.",
+    "classic": "Switch back to Classic S anytime in Appearance settings.",
+    "collection": "Unlock four more icons by saving, highlighting and playing media. Past activity counts."
+  },
   "release055": {
     "markup": "Select regions, type and draw on PDFs, and follow figure and table references across pages.",
     "study": "Set translation terms for each book, export PDF tables as CSV, and save reading notes to Markdown.",
