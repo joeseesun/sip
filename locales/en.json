@@ -135,6 +135,7 @@
     "story_blocks": "Seven pieces light up the S at night."
   },
   "release056": {
+    "clips": "Fixed a freeze when opening a clipping with two images side by side or a link immediately after an image.",
     "cat": "Tangerine is Sip’s new default icon.",
     "classic": "Switch back to Classic S anytime in Appearance settings.",
     "collection": "Unlock four icons by saving, highlighting and playing media. Tap a new arrival to use it right away."
