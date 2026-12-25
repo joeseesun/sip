@@ -705,7 +705,7 @@ export function AssistantConversation(props: {
                 const live = assistantStatusText().trim();
                 if (live) return live;
                 return pickAssistantThinkingLine({
-                  personaId: activeAssistantPersona().id,
+                  personaId: activeAssistantPersona().templateId || activeAssistantPersona().id,
                   mode: "chat",
                   elapsedSec: sec,
                   seed,
@@ -780,7 +780,7 @@ export function AssistantConversation(props: {
           testID="assistant-picking-pill"
           label={(sec, seed) =>
             pickAssistantThinkingLine({
-              personaId: activeAssistantPersona().id,
+              personaId: activeAssistantPersona().templateId || activeAssistantPersona().id,
               mode: "picks",
               elapsedSec: sec,
               seed,

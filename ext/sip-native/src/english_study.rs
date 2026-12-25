@@ -533,12 +533,43 @@ pub async fn word_memory_tips(state: &SipState, payload: &Value) -> Result<Value
     Ok(result)
 }
 
+fn resolve_web_ai_provider(state: &SipState, payload: &Value) -> Result<settings::ResolvedProvider> {
+    let pid = payload
+        .get("providerId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let model = payload
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let effort = payload
+        .get("effort")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let mut resolved = if pid.is_some() {
+        settings::resolve_default_provider(&state.subcast, pid, model)?
+    } else {
+        resolve_study_provider(state)?
+    };
+    if let Some(ef) = effort {
+        resolved.provider.effort = Some(ef.to_string());
+    }
+    Ok(resolved)
+}
+
 /// Concise grounded summary & structured reading guide for browser companion Side Panel.
 pub async fn summarize_web_page(state: &SipState, payload: &Value) -> Result<Value> {
     let title = payload.get("title").and_then(Value::as_str).unwrap_or("").trim();
     let url = payload.get("url").and_then(Value::as_str).unwrap_or("").trim();
     let kind = payload.get("kind").and_then(Value::as_str).unwrap_or("web").trim();
     let force = payload.get("force").and_then(Value::as_bool).unwrap_or(false);
+    let has_override = payload
+        .get("providerId")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty());
     let raw_text = payload.get("text").and_then(Value::as_str).unwrap_or("").trim();
     if raw_text.chars().count() < 40 {
         return Err(anyhow!("当前页面正文过短，暂无法生成导读"));
@@ -548,7 +579,7 @@ pub async fn summarize_web_page(state: &SipState, payload: &Value) -> Result<Val
         "ext-summary-v1|{}",
         short_hash(&format!("{url}|{title}|{}", &truncated.chars().take(800).collect::<String>()), 24)
     );
-    if !force {
+    if !force && !has_override {
         let conn = state.subcast.db.lock();
         if let Ok(Some(cached)) = db::tr_get(&conn, &cache_key) {
             if let Ok(mut parsed) = serde_json::from_str::<Value>(&cached) {
@@ -562,7 +593,7 @@ pub async fn summarize_web_page(state: &SipState, payload: &Value) -> Result<Val
 
     let word_like = raw_text.split_whitespace().count();
     let reading_minutes = ((word_like.max(120) as f64) / 220.0).ceil().max(1.0) as u32;
-    let resolved = resolve_study_provider(state)?;
+    let resolved = resolve_web_ai_provider(state, payload)?;
     let system_prompt = r#"你是 Sip 伴读助手。请根据给定的网页/论文/视频字幕正文，输出唯一合法 JSON 对象（不要代码块、不要多余说明）：
 {
   "oneLiner": "用一句中文概括核心结论（<= 55字）",
@@ -614,8 +645,9 @@ pub async fn summarize_web_page(state: &SipState, payload: &Value) -> Result<Val
     Ok(result)
 }
 
-/// Grounded Q&A over the current browser page / video transcript.
+/// Grounded Q&A over the current browser page / video transcript, honoring optional Sip model/CLI override, persona, global prompt, and extra quoted contexts.
 pub async fn ask_web_page(state: &SipState, payload: &Value) -> Result<Value> {
+    let started = std::time::Instant::now();
     let title = payload.get("title").and_then(Value::as_str).unwrap_or("").trim();
     let url = payload.get("url").and_then(Value::as_str).unwrap_or("").trim();
     let question = payload
@@ -627,16 +659,59 @@ pub async fn ask_web_page(state: &SipState, payload: &Value) -> Result<Value> {
     let raw_text = payload.get("text").and_then(Value::as_str).unwrap_or("").trim();
     let truncated: String = raw_text.chars().take(9000).collect();
 
-    let resolved = resolve_study_provider(state)?;
-    let system_prompt = "你是 Sip 伴读助手，只基于用户当前阅读的网页内容回答问题，简明直接、分点清晰，不编造原文没有的事实。如果原文未提及相关内容，请直说“原文未提及”。回答展示在窄侧栏中，用小标题和列表分段，不要使用 Markdown 表格（除非用户明确要求表格）。";
+    let resolved = resolve_web_ai_provider(state, payload)?;
+    let mut system_prompt = "你是 Sip 伴读助手，只基于用户当前阅读的网页内容及附带的参考引文回答问题，简明直接、分点清晰，不编造原文没有的事实。如果原文未提及相关内容，请直说“原文未提及”。回答展示在窄侧栏中，用小标题和列表分段，不要使用 Markdown 表格（除非用户明确要求表格）。".to_string();
+    if let Some(persona_prompt) = payload
+        .get("personaPrompt")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        system_prompt.push_str("\n\n表达风格要求：");
+        system_prompt.push_str(&persona_prompt.chars().take(600).collect::<String>());
+    }
+    if let Some(global_prompt) = payload
+        .get("globalPrompt")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        system_prompt.push_str("\n\n用户全局指令：");
+        system_prompt.push_str(&global_prompt.chars().take(1200).collect::<String>());
+    }
 
-    let mut messages = vec![llm::Message {
-        role: "user".into(),
-        content: format!("当前网页参考资料：\n标题：{title}\n链接：{url}\n正文：\n{truncated}"),
-    }, llm::Message {
-        role: "assistant".into(),
-        content: "已读完当前页面内容，请直接提问。".into(),
-    }];
+    let mut context_block = if truncated.is_empty() {
+        format!("当前网页参考资料：\n标题：{title}\n链接：{url}")
+    } else {
+        format!("当前网页参考资料：\n标题：{title}\n链接：{url}\n正文：\n{truncated}")
+    };
+    if let Some(extras) = payload.get("extraContexts").and_then(Value::as_array) {
+        let mut added = String::new();
+        for item in extras.iter().take(6) {
+            let label = item.get("label").and_then(Value::as_str).unwrap_or("引用").trim();
+            let quote = item.get("quote").and_then(Value::as_str).unwrap_or("").trim();
+            if quote.is_empty() {
+                continue;
+            }
+            let snippet: String = quote.chars().take(1200).collect();
+            added.push_str(&format!("\n- [{label}] {snippet}"));
+        }
+        if !added.is_empty() {
+            context_block.push_str("\n\n额外附带的选文 / Sip 记忆引用：");
+            context_block.push_str(&added);
+        }
+    }
+
+    let mut messages = vec![
+        llm::Message {
+            role: "user".into(),
+            content: context_block,
+        },
+        llm::Message {
+            role: "assistant".into(),
+            content: "已读完当前页面内容，请直接提问。".into(),
+        },
+    ];
 
     if let Some(history) = payload.get("history").and_then(Value::as_array) {
         let start = history.len().saturating_sub(6);
@@ -662,7 +737,7 @@ pub async fn ask_web_page(state: &SipState, payload: &Value) -> Result<Value> {
         &state.subcast,
         &req_id,
         &resolved.provider,
-        system_prompt,
+        &system_prompt,
         &messages,
         Some(900),
         None,
@@ -671,9 +746,20 @@ pub async fn ask_web_page(state: &SipState, payload: &Value) -> Result<Value> {
     )
     .await?;
 
+    let is_cli = resolved.provider.protocol == "cli";
+    let model_label = if resolved.provider.model.trim().is_empty() {
+        resolved.provider.id.clone()
+    } else {
+        resolved.provider.model.clone()
+    };
+
     Ok(json!({
         "answer": answer.trim(),
-        "engineLabel": format!("AI · {}", resolved.provider.model),
+        "engineLabel": if is_cli { format!("CLI · {model_label}") } else { format!("AI · {model_label}") },
+        "providerId": resolved.provider.id,
+        "model": resolved.provider.model,
+        "isCli": is_cli,
+        "durationMs": started.elapsed().as_millis() as u64,
     }))
 }
 

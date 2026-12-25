@@ -121,6 +121,162 @@ pub(super) async fn ambient(state: &Arc<SipState>, body_bytes: &[u8]) -> Reply {
     };
 }
 
+pub(super) async fn ai_catalog(state: &Arc<SipState>) -> Reply {
+    let st = Arc::clone(state);
+    let unified = match tokio::task::spawn_blocking(move || crate::media::get_unified_settings(&st))
+        .await
+    {
+        Ok(Ok(val)) => val,
+        Ok(Err(e)) => {
+            return json_reply(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({ "ok": false, "error": e.to_string() }),
+            );
+        }
+        Err(e) => {
+            return json_reply(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({ "ok": false, "error": e.to_string() }),
+            );
+        }
+    };
+
+    let subcast = unified.get("subcast").cloned().unwrap_or_else(|| json!({}));
+    let default_provider = subcast
+        .get("defaultProvider")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let default_model = subcast
+        .get("defaultModel")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let chat_provider = subcast
+        .get("chatProvider")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let chat_model = subcast
+        .get("chatModel")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let active_pid = if !chat_provider.is_empty() {
+        chat_provider.as_str()
+    } else {
+        default_provider.as_str()
+    };
+
+    // Detect local CLI Agents managed by Sip (OAR). Never fail the catalog if detection errors.
+    let detected = crate::media::detect_local_agents(state, false)
+        .await
+        .ok()
+        .and_then(|v| v.get("agents").and_then(Value::as_array).cloned())
+        .unwrap_or_default();
+
+    let saved_providers = subcast.get("providers").and_then(Value::as_object);
+    let mut local_agents: Vec<Value> = Vec::new();
+    for ag in detected {
+        let Some(id) = ag.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let saved = saved_providers.and_then(|m| m.get(id));
+        let mut models: Vec<String> = Vec::new();
+        if let Some(arr) = saved.and_then(|s| s.get("models")).and_then(Value::as_array) {
+            let mut seen = std::collections::HashSet::new();
+            for item in arr {
+                if let Some(ms) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                    if seen.insert(ms.to_string()) {
+                        models.push(ms.to_string());
+                    }
+                }
+            }
+        }
+        let effort = saved
+            .and_then(|s| s.get("effort"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let mut efforts: Vec<String> = Vec::new();
+        if let Some(map) = saved.and_then(|s| s.get("modelEfforts")).and_then(Value::as_object) {
+            for v in map.values() {
+                if let Some(arr) = v.as_array() {
+                    let list: Vec<String> = arr
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect();
+                    if !list.is_empty() {
+                        efforts = list;
+                        break;
+                    }
+                }
+            }
+        }
+        if efforts.is_empty() && id == "cli-codex" {
+            efforts = vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()];
+        }
+        local_agents.push(json!({
+            "id": id,
+            "name": ag.get("name").and_then(Value::as_str).unwrap_or(id),
+            "version": ag.get("version").and_then(Value::as_str).unwrap_or(""),
+            "models": models,
+            "effort": effort,
+            "efforts": efforts,
+        }));
+    }
+
+    // Never leak API keys, tokens, or OAuth emails to the browser extension.
+    let mut providers: Vec<Value> = Vec::new();
+    if let Some(arr) = unified.get("providers").and_then(Value::as_array) {
+        for p in arr {
+            let id = p.get("id").and_then(Value::as_str).unwrap_or("");
+            if id.is_empty() || id.starts_with("cli-") {
+                continue;
+            }
+            let has_key = p.get("hasKey").and_then(Value::as_bool).unwrap_or(false);
+            let needs_key = p.get("needsKey").and_then(Value::as_bool).unwrap_or(true);
+            if !has_key && needs_key && id != active_pid && id != default_provider.as_str() {
+                continue;
+            }
+            providers.push(json!({
+                "id": id,
+                "name": p.get("name").and_then(Value::as_str).unwrap_or(id),
+                "group": p.get("group").and_then(Value::as_str).unwrap_or("provider"),
+                "protocol": p.get("protocol").and_then(Value::as_str).unwrap_or("openai"),
+                "model": p.get("model").and_then(Value::as_str).unwrap_or(""),
+                "models": p.get("models").and_then(Value::as_array).cloned().unwrap_or_default(),
+                "effort": p.get("effort").and_then(Value::as_str).unwrap_or(""),
+                "modelEfforts": p.get("modelEfforts").and_then(Value::as_object).cloned().unwrap_or_default(),
+                "needsKey": needs_key,
+                "hasKey": has_key,
+            }));
+        }
+    }
+
+    json_reply(
+        StatusCode::OK,
+        json!({
+            "ok": true,
+            "defaultProvider": default_provider,
+            "defaultModel": default_model,
+            "chatProvider": chat_provider,
+            "chatModel": chat_model,
+            "totalSupportedClis": subcast_core::agents::Kind::ALL.len(),
+            "localAgents": local_agents,
+            "providers": providers,
+        }),
+    )
+}
+
 pub(super) async fn ai_summarize(state: &Arc<SipState>, body_bytes: &[u8]) -> Reply {
     let Ok(v) = serde_json::from_slice::<Value>(body_bytes) else {
         return json_reply(

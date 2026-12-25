@@ -1,12 +1,12 @@
 /**
- * [INPUT]: depends on expect, test from "nsh/test", effect/signal/cleanup from "nsh", scrollFollowIntent, chatInteractions, streamingMarkdown, streamingReveal, and createChatAutoScroll
- * [OUTPUT]: 验证可见短答不报未读，长答待布局后报未读。验证原生滚动中间帧不重显回底按钮。Verifies core scroll-to-top bug fix (effect isolation), scope reading-position restore across tab remounts, unread new-rows tracking, prev-question jump detection, Cindy oversized-question guard, prompt queue state machine, in-chat search, quote formatting, LRU drafts, interrupted reply helpers, smooth streaming reveal pacing, live Markdown table repair, long paste folding, context usage estimation, prompt history nav, and multi-select poster draft formatting
+ * [INPUT]: depends on expect, test from "nsh/test", effect/signal/cleanup from "nsh", scrollFollowIntent, chatInteractions, streamingMarkdown, streamingReveal, createChatAutoScroll, and createAiAnswerSelectionState
+ * [OUTPUT]: 验证可见短答不报未读，长答待布局后报未读。验证原生滚动中间帧不重显回底按钮。验证 `createAiAnswerSelectionState` 防失焦误销毁（悬停/按下锁定、无悬停宽限期、离开后收起、显式关闭）。Verifies core scroll-to-top bug fix (effect isolation), scope reading-position restore across tab remounts, unread new-rows tracking, prev-question jump detection, Cindy oversized-question guard, prompt queue state machine, in-chat search, quote formatting, LRU drafts, interrupted reply helpers, smooth streaming reveal pacing, live Markdown table repair, long paste folding, context usage estimation, prompt history nav, and multi-select poster draft formatting
  * [POS]: Regression suite for Orca/Cindy-inspired AI chat UX upgrades across ArticleReader, MediaCompanionPanel, and BookReaderInspector
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { effect, signal } from "nsh";
 import { expect, test } from "nsh/test";
-import { createChatAutoScroll } from "../src/components/AiChatPrimitives";
+import { createAiAnswerSelectionState, createChatAutoScroll } from "../src/components/AiChatPrimitives";
 import {
   buildInterruptedReplyMarkdown,
   buildMultiSelectPosterDraft,
@@ -516,4 +516,86 @@ test("回底途中保持流式跟随，手动上翻后不再追赶新段落", ()
   ctrl.onBottomLayout(makeBounds(2303, 1));
   expect(positions.length).toBe(before);
   ctrl.dispose();
+});
+
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const selBounds = { origin: { x: 120, y: 240 }, size: { width: 160, height: 28 } };
+
+test("createAiAnswerSelectionState 忽略拖拽中选区，并在非拖拽有效选区后展示浮条", () => {
+  const state = createAiAnswerSelectionState(40);
+  state.onSelectionChange({ text: "反模式", pageBounds: selBounds, dragging: true });
+  expect(state.selection()).toBeNull();
+
+  state.onSelectionChange({ text: "  反模式  ", pageBounds: selBounds, dragging: false });
+  expect(state.selection()).toEqual({ text: "反模式", pageBounds: selBounds });
+
+  // Single character does not open the floating pill
+  state.onSelectionChange({ text: "a", pageBounds: selBounds, dragging: false });
+  expect(state.selection()?.text).toBe("反模式");
+
+  state.dismiss();
+  expect(state.selection()).toBeNull();
+  state.dispose();
+});
+
+test("createAiAnswerSelectionState 在悬停与按下期间屏蔽 TextView 失焦清空，避免按钮被提前卸载", async () => {
+  const state = createAiAnswerSelectionState(30);
+  state.onSelectionChange({ text: "看起来像标准写法的坑", pageBounds: selBounds, dragging: false });
+
+  state.onPillMouseEnter();
+  state.onPillPressDown();
+  state.onSelectionChange({ text: "", pageBounds: null, dragging: false });
+  await delay(60);
+  expect(state.selection()?.text).toBe("看起来像标准写法的坑");
+
+  // Button onPress reads text then explicitly dismisses
+  const picked = state.selection()?.text;
+  state.dismiss();
+  expect(picked).toBe("看起来像标准写法的坑");
+  expect(state.selection()).toBeNull();
+  state.dispose();
+});
+
+test("createAiAnswerSelectionState 在未悬停快速点击时通过宽限期保留浮条，按下后取消定时关闭", async () => {
+  const state = createAiAnswerSelectionState(60);
+  state.onSelectionChange({ text: "智能体复制速度", pageBounds: selBounds, dragging: false });
+
+  // TextView fires empty selection synchronously on mouseDown before hover/pressDown arrives
+  state.onSelectionChange({ text: "", pageBounds: null, dragging: false });
+  expect(state.selection()?.text).toBe("智能体复制速度");
+
+  state.onPillPressDown();
+  await delay(90);
+  expect(state.selection()?.text).toBe("智能体复制速度");
+
+  state.dismiss();
+  expect(state.selection()).toBeNull();
+  state.dispose();
+});
+
+test("createAiAnswerSelectionState 在放弃点击并移出浮条后延迟收起", async () => {
+  const state = createAiAnswerSelectionState(30);
+  state.onSelectionChange({ text: "花园杂草比喻", pageBounds: selBounds, dragging: false });
+
+  state.onPillMouseEnter();
+  state.onPillPressDown();
+  state.onSelectionChange({ text: "", pageBounds: null, dragging: false });
+  await delay(50);
+  expect(state.selection()?.text).toBe("花园杂草比喻");
+
+  state.onPillMouseLeave();
+  expect(state.selection()?.text).toBe("花园杂草比喻");
+  await delay(60);
+  expect(state.selection()).toBeNull();
+  state.dispose();
+});
+
+test("createAiAnswerSelectionState 在无悬停取消选区后按延迟收起", async () => {
+  const state = createAiAnswerSelectionState(30);
+  state.onSelectionChange({ text: "已弃用代码", pageBounds: selBounds, dragging: false });
+  state.onSelectionChange({ text: "", pageBounds: null, dragging: false });
+  expect(state.selection()?.text).toBe("已弃用代码");
+  await delay(60);
+  expect(state.selection()).toBeNull();
+  state.dispose();
 });

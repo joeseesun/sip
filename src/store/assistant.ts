@@ -18,6 +18,7 @@ import type {
 } from "../types";
 import {
   ASSISTANT_PRESETS,
+  ASSISTANT_TEMPLATES,
   resolveActivePersonaDisplay,
 } from "../utils/assistantPersonas";
 import {
@@ -65,6 +66,12 @@ const DEFAULT_CONFIG: AssistantConfig = {
 
 export const assistantConfig = signal<AssistantConfig>(DEFAULT_CONFIG);
 export const assistantPresets = signal<readonly AssistantPreset[]>(ASSISTANT_PRESETS);
+export const assistantTemplates = signal<readonly AssistantPreset[]>(ASSISTANT_TEMPLATES);
+export const assistantSessionModelOverride = signal<{
+  personaId: string;
+  providerId: string;
+  model: string;
+} | null>(null);
 // 聊天视图专用。原句保存在短答的出处卡里，不拼进问题。
 type AssistantIntent = "five" | "compare" | AssistantStudy;
 interface InterruptedTurn {
@@ -101,6 +108,39 @@ export const assistantNextStepBusy = signal(false);
 export const activeAssistantPersona = computed(() =>
   resolveActivePersonaDisplay(assistantConfig())
 );
+
+export const resolvedAssistantModel = computed<{
+  providerId: string;
+  model: string;
+  source: "session" | "persona" | "global";
+}>(() => {
+  const persona = activeAssistantPersona();
+  const sess = assistantSessionModelOverride();
+  if (sess && sess.personaId === persona.id && sess.providerId) {
+    return { providerId: sess.providerId, model: sess.model, source: "session" };
+  }
+  if (persona.providerId) {
+    return { providerId: persona.providerId, model: persona.model || "", source: "persona" };
+  }
+  return {
+    providerId: activeChatProviderId() || "",
+    model: activeChatModel() || "",
+    source: "global",
+  };
+});
+
+export function setAssistantSessionModel(providerId: string, model: string): void {
+  const pid = providerId.trim();
+  if (!pid) {
+    assistantSessionModelOverride.set(null);
+    return;
+  }
+  assistantSessionModelOverride.set({
+    personaId: activeAssistantPersona().id,
+    providerId: pid,
+    model: model.trim(),
+  });
+}
 
 /** Sidebar display label: plain "学习助理" before onboarding, then the persona's name. */
 export const assistantSidebarLabel = computed(() => {
@@ -330,6 +370,7 @@ export function loadAssistantState(): Promise<void> {
   stateLoad = sipApi.getAssistantState().then((res: AssistantStatePayload) => {
     if (settings === configRevision && configWrites === 0) assistantConfig.set(res.config);
     if (Array.isArray(res.presets) && res.presets.length > 0) assistantPresets.set(res.presets);
+    if (Array.isArray(res.templates) && res.templates.length > 0) assistantTemplates.set(res.templates);
     if (history === historyRevision && !historyEdit && Array.isArray(res.messages)) {
       reconcileMessages(res.messages, requestedAt);
     }
@@ -407,6 +448,19 @@ export async function updateAssistantConfig(payload: {
   onboarded?: boolean;
   activePersonaId?: string;
   personaOverride?: { id?: string } & AssistantPersonaOverride;
+  createPersona?: {
+    templateId?: string;
+    name?: string;
+    avatar?: string;
+    tag?: string;
+    customPrompt?: string;
+    replyLength?: AssistantPersonaOverride["replyLength"];
+    styleTraits?: AssistantPersonaOverride["styleTraits"];
+    providerId?: string;
+    model?: string;
+    activate?: boolean;
+  };
+  deletePersonaId?: string;
   heartbeatEnabled?: boolean;
   learningHistoryEnabled?: boolean;
   quietHoursStart?: number;
@@ -457,12 +511,43 @@ export async function updateAssistantConfig(payload: {
 }
 
 export async function switchAssistantPersona(personaId: string): Promise<boolean> {
+  assistantSessionModelOverride.set(null);
   const ok = await updateAssistantConfig({
     activePersonaId: personaId,
     onboarded: true,
   });
   if (ok) {
     notify(t("assistant.partnerOnDuty", { name: activeAssistantPersona().name }));
+  }
+  return ok;
+}
+
+export async function createCustomAssistantPersona(payload: {
+  templateId?: string;
+  name?: string;
+  avatar?: string;
+  tag?: string;
+  customPrompt?: string;
+  replyLength?: AssistantPersonaOverride["replyLength"];
+  styleTraits?: AssistantPersonaOverride["styleTraits"];
+  providerId?: string;
+  model?: string;
+}): Promise<boolean> {
+  assistantSessionModelOverride.set(null);
+  const ok = await updateAssistantConfig({
+    createPersona: { ...payload, activate: true },
+  });
+  if (ok) {
+    notify(t("assistant.partnerCreated", { name: activeAssistantPersona().name }));
+  }
+  return ok;
+}
+
+export async function deleteCustomAssistantPersona(id: string): Promise<boolean> {
+  assistantSessionModelOverride.set(null);
+  const ok = await updateAssistantConfig({ deletePersonaId: id });
+  if (ok) {
+    notify(t("assistant.partnerDeleted"));
   }
   return ok;
 }
@@ -588,8 +673,8 @@ async function sendAssistantTurn(q: string, intent?: AssistantIntent, previous?:
       ...(offline ? (intent === "five" ? { quickRead: true } : { compareRead: true }) : {
         study: intent, studyTurnId,
         composerPrediction: turn.predict && predictionEnabled(),
-        providerId: activeChatProviderId() || undefined,
-        model: activeChatModel() || undefined,
+        providerId: resolvedAssistantModel().providerId || undefined,
+        model: resolvedAssistantModel().model || undefined,
       }),
       streamKey: turn.key,
       personaId: persona.id,
@@ -755,7 +840,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export async function pickLocalAssistantAvatar(personaId?: string): Promise<string | null> {
+export async function uploadLocalAssistantAvatarFile(): Promise<string | null> {
   if (assistantAvatarPicking()) return null;
   assistantAvatarPicking.set(true);
   try {
@@ -772,11 +857,6 @@ export async function pickLocalAssistantAvatar(personaId?: string): Promise<stri
       fileName: item.file.name,
       base64,
     });
-    const targetId = personaId || assistantConfig().activePersonaId;
-    if (!await updateAssistantConfig({
-      personaOverride: { id: targetId, avatar: uploaded.fileUrl },
-    })) return null;
-    notify(t("assistant.avatarChanged"));
     return uploaded.fileUrl;
   } catch (e) {
     notify(t("assistant.avatarFailed", { error: String(e) }), "error");
@@ -784,6 +864,17 @@ export async function pickLocalAssistantAvatar(personaId?: string): Promise<stri
   } finally {
     assistantAvatarPicking.set(false);
   }
+}
+
+export async function pickLocalAssistantAvatar(personaId?: string): Promise<string | null> {
+  const fileUrl = await uploadLocalAssistantAvatarFile();
+  if (!fileUrl) return null;
+  const targetId = personaId || assistantConfig().activePersonaId;
+  if (!await updateAssistantConfig({
+    personaOverride: { id: targetId, avatar: fileUrl },
+  })) return null;
+  notify(t("assistant.avatarChanged"));
+  return fileUrl;
 }
 
 export async function resetLocalAssistantAvatar(personaId?: string): Promise<boolean> {

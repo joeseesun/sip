@@ -1,6 +1,6 @@
 /**
  * [INPUT]: voiceInput 向输入框插入听写草稿。AnswerSpeechButton 朗读回答。NSH 提供布局、滚动和剪贴板。
- * [OUTPUT]: 问答共用选择、操作栏、消息导航和输入框。听写时回车只结束录音。空框接收 Tab 预测。滚动控制器按正文末端判断未读。回底时跟随流式回答，手动上翻时暂停。
+ * [OUTPUT]: 问答共用选择（含防失焦误销毁的 `createAiAnswerSelectionState` 延迟收起与交互锁定状态机）、操作栏、消息导航和输入框。听写时回车只结束录音。空框接收 Tab 预测。滚动控制器按正文末端判断未读。回底时跟随流式回答，手动上翻时暂停。
  * [POS]: Shared Designme.dev-inspired conversational AI primitives reused across ArticleReader, MediaCompanionPanel, and BookReaderInspector
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -1743,18 +1743,130 @@ export function AiMessageNavRail(props: {
   );
 }
 
+export interface AiAnswerSelection {
+  text: string;
+  pageBounds: Bounds;
+}
+
+export interface AiAnswerSelectionState {
+  selection: () => AiAnswerSelection | null;
+  onSelectionChange: (e: {
+    text: string;
+    pageBounds?: Bounds | null;
+    dragging: boolean;
+  }) => void;
+  onPillMouseEnter: () => void;
+  onPillMouseLeave: () => void;
+  onPillPressDown: () => void;
+  dismiss: () => void;
+  dispose: () => void;
+}
+
+/**
+ * Shared selection controller for AI answer `TextView` floating pills.
+ *
+ * Clicking a button inside `<Overlay>` causes the underlying `TextView` to lose
+ * focus and emit an empty `onSelectionChange` on `mouseDown` before `onPress`
+ * fires on `mouseUp`. Deferring clears and locking while hovered/pressed keeps
+ * the pill mounted so 引用追问 / 存笔记 / 复制 reliably receive their clicks.
+ */
+export function createAiAnswerSelectionState(
+  dismissDelayMs = 260,
+): AiAnswerSelectionState {
+  const current = signal<AiAnswerSelection | null>(null);
+  let hovered = false;
+  let interacting = false;
+  let pendingClearAfterLeave = false;
+  let dismissTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function cancelDismissTimer() {
+    if (dismissTimer) {
+      clearTimeout(dismissTimer);
+      dismissTimer = null;
+    }
+  }
+
+  function dismiss() {
+    cancelDismissTimer();
+    hovered = false;
+    interacting = false;
+    pendingClearAfterLeave = false;
+    current.set(null);
+  }
+
+  function scheduleDismiss() {
+    cancelDismissTimer();
+    dismissTimer = setTimeout(() => {
+      dismissTimer = null;
+      if (!hovered && !interacting) {
+        dismiss();
+      }
+    }, dismissDelayMs);
+  }
+
+  function onSelectionChange(e: {
+    text: string;
+    pageBounds?: Bounds | null;
+    dragging: boolean;
+  }) {
+    if (e.dragging) return;
+    const text = (e.text || "").trim();
+    if (text.length >= 2 && e.pageBounds) {
+      cancelDismissTimer();
+      interacting = false;
+      pendingClearAfterLeave = false;
+      current.set({ text, pageBounds: e.pageBounds });
+      return;
+    }
+    if (!current()) return;
+    if (hovered || interacting) {
+      pendingClearAfterLeave = true;
+      return;
+    }
+    scheduleDismiss();
+  }
+
+  function onPillMouseEnter() {
+    hovered = true;
+    cancelDismissTimer();
+  }
+
+  function onPillMouseLeave() {
+    hovered = false;
+    interacting = false;
+    if (pendingClearAfterLeave && current()) {
+      scheduleDismiss();
+    }
+  }
+
+  function onPillPressDown() {
+    interacting = true;
+    cancelDismissTimer();
+  }
+
+  return {
+    selection: current,
+    onSelectionChange,
+    onPillMouseEnter,
+    onPillMouseLeave,
+    onPillPressDown,
+    dismiss,
+    dispose: cancelDismissTimer,
+  };
+}
+
 /**
  * Cindy-inspired floating selection pill over AI answers:
  * Quote & follow up, save snippet to note, or copy selection.
  */
 export function AiAnswerSelectionPill(props: {
-  selection: () => { text: string; pageBounds: Bounds } | null;
+  state: AiAnswerSelectionState;
   onQuoteAsk: (text: string) => void;
   onSaveNote?: (text: string) => void;
-  onDismiss: () => void;
 }) {
+  cleanup(() => props.state.dispose());
   return (
-    <If when={props.selection()}>
+    <If when={props.state.selection()}>
       {(sel) => (
         <Overlay
           anchor={sel().pageBounds}
@@ -1762,56 +1874,68 @@ export function AiAnswerSelectionPill(props: {
           align="center"
           offset={8}
           margin={10}
-          onPressOutside={props.onDismiss}
-          onCancel={props.onDismiss}
+          onPressOutside={props.state.dismiss}
+          onCancel={props.state.dismiss}
         >
-          <SipPopoverCard testID="ai-answer-selection-pill" class="flex-row items-center gap-0.5 p-1 rounded-full">
-            <View
-              role="button"
-              focusable={false}
-              style={{ cursor: "pointer" }}
-              onPress={() => {
-                const txt = sel().text;
-                props.onDismiss();
-                props.onQuoteAsk(txt);
-              }}
-              class="flex-row items-center gap-1 rounded-full px-2.5 py-1 hover:bg-accent active:opacity-75"
-            >
-              <Ico icon={Quote} size={11} class={SIP_ACCENT.icon} />
-              <Text class="text-[11.5px] font-medium text-foreground">引用追问</Text>
-            </View>
-            <If when={Boolean(props.onSaveNote)}>
+          <View
+            onMouseEnter={props.state.onPillMouseEnter}
+            onMouseLeave={props.state.onPillMouseLeave}
+          >
+            <SipPopoverCard testID="ai-answer-selection-pill" class="flex-row items-center gap-0.5 p-1 rounded-full">
               <View
+                testID="ai-selection-quote"
                 role="button"
                 focusable={false}
                 style={{ cursor: "pointer" }}
+                onPressDown={props.state.onPillPressDown}
                 onPress={() => {
                   const txt = sel().text;
-                  props.onDismiss();
-                  props.onSaveNote?.(txt);
+                  props.state.dismiss();
+                  props.onQuoteAsk(txt);
                 }}
                 class="flex-row items-center gap-1 rounded-full px-2.5 py-1 hover:bg-accent active:opacity-75"
               >
-                <Ico icon={BookMarked} size={11} class="text-muted-foreground" />
-                <Text class="text-[11.5px] font-medium text-foreground">存笔记</Text>
+                <Ico icon={Quote} size={11} class={SIP_ACCENT.icon} />
+                <Text class="text-[11.5px] font-medium text-foreground">引用追问</Text>
               </View>
-            </If>
-            <View
-              role="button"
-              focusable={false}
-              style={{ cursor: "pointer" }}
-              onPress={() => {
-                const txt = sel().text;
-                props.onDismiss();
-                void Clipboard.write({ text: txt });
-                notify("已复制选中内容");
-              }}
-              class="flex-row items-center gap-1 rounded-full px-2 py-1 hover:bg-accent active:opacity-75"
-            >
-              <Ico icon={Copy} size={11} class="text-muted-foreground" />
-              <Text class="text-[11.5px] text-muted-foreground">复制</Text>
-            </View>
-          </SipPopoverCard>
+              <If when={Boolean(props.onSaveNote)}>
+                <View
+                  testID="ai-selection-save-note"
+                  role="button"
+                  focusable={false}
+                  style={{ cursor: "pointer" }}
+                  onPressDown={props.state.onPillPressDown}
+                  onPress={() => {
+                    const txt = sel().text;
+                    props.state.dismiss();
+                    props.onSaveNote?.(txt);
+                  }}
+                  class="flex-row items-center gap-1 rounded-full px-2.5 py-1 hover:bg-accent active:opacity-75"
+                >
+                  <Ico icon={BookMarked} size={11} class="text-muted-foreground" />
+                  <Text class="text-[11.5px] font-medium text-foreground">存笔记</Text>
+                </View>
+              </If>
+              <View
+                testID="ai-selection-copy"
+                role="button"
+                focusable={false}
+                style={{ cursor: "pointer" }}
+                onPressDown={props.state.onPillPressDown}
+                onPress={() => {
+                  const txt = sel().text;
+                  props.state.dismiss();
+                  void Clipboard.write({ text: txt })
+                    .then(() => notify("已复制选中内容"))
+                    .catch(() => notify("复制失败", "error"));
+                }}
+                class="flex-row items-center gap-1 rounded-full px-2 py-1 hover:bg-accent active:opacity-75"
+              >
+                <Ico icon={Copy} size={11} class="text-muted-foreground" />
+                <Text class="text-[11.5px] text-muted-foreground">复制</Text>
+              </View>
+            </SipPopoverCard>
+          </View>
         </Overlay>
       )}
     </If>

@@ -614,7 +614,16 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         }
     }
 
-    let resolved = settings::resolve_chat_provider(&state.subcast, provider_id, model)?;
+    let requested_persona_cfg = resolve_persona(&load_config(&state.data_dir), requested_persona);
+    let (eff_provider, eff_model) = if provider_id.is_some() {
+        (provider_id, model)
+    } else {
+        (
+            requested_persona_cfg.provider_id.as_deref(),
+            requested_persona_cfg.model.as_deref(),
+        )
+    };
+    let resolved = settings::resolve_chat_provider(&state.subcast, eff_provider, eff_model)?;
     if !settings::provider_ready(&resolved) {
         return Err(anyhow!(
             "当前模型尚未就绪，请在「设置 → AI 模型与本地 Agent」配置密钥或切换为本机 Agent（如 Claude Code / Codex / Gemini）"

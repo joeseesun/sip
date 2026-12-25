@@ -1,10 +1,11 @@
 //! [INPUT]: 助理状态文件、读者档案、提醒与本机设置。
-//! [OUTPUT]: 首次读取时核实旧短聊出处。提供偏好读写（含角色性格覆盖、回复篇幅与表达倾向校验）、消息撤回与已读、头像保存。重算下一步建议。
+//! [OUTPUT]: 首次读取时核实旧短聊出处。提供偏好读写（含角色性格覆盖、自定义助理增删、模板创建、回复篇幅、表达倾向与默认模型校验）、消息撤回与已读、头像保存。重算下一步建议。
 //! [POS]: 路由的同步入口。关闭跨期回顾时清除旧摘录并取消在途回答。配置变更使主动提醒失效。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{
-    PRESETS, SipState, assistant_activity, assistant_md_path, atomic_write, avatars_dir,
-    ensure_heartbeat_md, find_preset, heartbeat_md_path, load_config, load_messages,
+    CustomPersona, MAX_CUSTOM_PERSONAS, PRESETS, PresetSpec, SipState, TEMPLATES,
+    assistant_activity, assistant_md_path, atomic_write, avatars_dir, ensure_heartbeat_md,
+    find_core_preset, find_preset, find_template, heartbeat_md_path, load_config, load_messages,
     render_assistant_md, resolve_persona, save_config, save_messages, style_trait_directive,
     unread_count, user_md_path,
 };
@@ -20,8 +21,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-fn serialize_presets() -> Vec<Value> {
-    PRESETS
+fn serialize_specs(specs: &[PresetSpec]) -> Vec<Value> {
+    specs
         .iter()
         .map(|p| {
             json!({
@@ -34,6 +35,41 @@ fn serialize_presets() -> Vec<Value> {
             })
         })
         .collect()
+}
+
+fn clean_style_traits(arr: &[Value]) -> Vec<String> {
+    let mut cleaned: Vec<String> = Vec::new();
+    for item in arr {
+        if let Some(key) = item.as_str().map(str::trim)
+            && style_trait_directive(key).is_some()
+            && !cleaned.iter().any(|existing| existing == key)
+        {
+            cleaned.push(key.to_string());
+        }
+    }
+    cleaned
+}
+
+fn active_persona_json(active: &super::ResolvedPersona) -> Value {
+    let mut obj = json!({
+        "id": active.id,
+        "name": active.name,
+        "avatar": active.avatar,
+        "tag": active.tag,
+        "greeting": active.greeting,
+    });
+    if let Some(map) = obj.as_object_mut() {
+        if let Some(tid) = active.template_id.as_deref() {
+            map.insert("templateId".into(), json!(tid));
+        }
+        if let Some(pid) = active.provider_id.as_deref() {
+            map.insert("providerId".into(), json!(pid));
+        }
+        if let Some(m) = active.model.as_deref() {
+            map.insert("model".into(), json!(m));
+        }
+    }
+    obj
 }
 
 pub fn get_state(state: &SipState) -> Result<Value> {
@@ -53,14 +89,9 @@ pub fn get_state(state: &SipState) -> Result<Value> {
     let hydrated_msgs = super::refs::hydrate_messages_for_client(state, &messages);
     Ok(json!({
         "config": cfg,
-        "activePersona": {
-            "id": active.id,
-            "name": active.name,
-            "avatar": active.avatar,
-            "tag": active.tag,
-            "greeting": active.greeting,
-        },
-        "presets": serialize_presets(),
+        "activePersona": active_persona_json(&active),
+        "presets": serialize_specs(PRESETS),
+        "templates": serialize_specs(TEMPLATES),
         "messages": hydrated_msgs,
         "unreadCount": unread,
         "nextStep": next_step,
@@ -74,9 +105,153 @@ pub fn update_config(state: &SipState, payload: &Value) -> Result<Value> {
     if let Some(v) = payload.get("onboarded").and_then(Value::as_bool) {
         cfg.onboarded = v;
     }
+    if let Some(del_id) = payload
+        .get("deletePersonaId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        cfg.custom_personas.retain(|c| c.id != del_id);
+        cfg.personas.remove(del_id);
+        if cfg.active_persona_id == del_id {
+            cfg.active_persona_id = PRESETS[0].id.to_string();
+        }
+    }
+    if let Some(create_obj) = payload.get("createPersona").and_then(Value::as_object) {
+        if cfg.custom_personas.len() >= MAX_CUSTOM_PERSONAS {
+            return Err(anyhow!("最多可创建 {MAX_CUSTOM_PERSONAS} 位自定义助理"));
+        }
+        let tpl = create_obj
+            .get("templateId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .and_then(find_template);
+        let base_id = format!("custom-{}", chrono::Utc::now().timestamp_millis());
+        let mut new_id = base_id.clone();
+        let mut suffix = 1usize;
+        while cfg.custom_personas.iter().any(|c| c.id == new_id) {
+            new_id = format!("{base_id}-{suffix}");
+            suffix += 1;
+        }
+        let name = create_obj
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(16).collect::<String>())
+            .unwrap_or_else(|| {
+                tpl.map(|t| t.default_name)
+                    .unwrap_or("自定义助理")
+                    .to_string()
+            });
+        let avatar = create_obj
+            .get("avatar")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| tpl.map(|t| t.avatar).unwrap_or(PRESETS[0].avatar))
+            .to_string();
+        let tag = create_obj
+            .get("tag")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| tpl.map(|t| t.tag).unwrap_or("自定义助理"))
+            .to_string();
+        let custom_prompt = create_obj
+            .get("customPrompt")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(600).collect::<String>())
+            .unwrap_or_else(|| tpl.map(|t| t.default_style).unwrap_or("").to_string());
+        let reply_length = create_obj
+            .get("replyLength")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .and_then(|s| match s {
+                "concise" | "detailed" => Some(s.to_string()),
+                _ => None,
+            });
+        let style_traits = create_obj
+            .get("styleTraits")
+            .and_then(Value::as_array)
+            .map(|arr| clean_style_traits(arr))
+            .unwrap_or_default();
+        let provider_id = create_obj
+            .get("providerId")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let model = if provider_id.is_some() {
+            create_obj
+                .get("model")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        } else {
+            None
+        };
+        cfg.custom_personas.push(CustomPersona {
+            id: new_id.clone(),
+            name,
+            avatar,
+            template_id: tpl.map(|t| t.id.to_string()),
+            tag,
+            custom_prompt,
+            reply_length,
+            style_traits,
+            provider_id,
+            model,
+        });
+        if create_obj.get("activate").and_then(Value::as_bool) != Some(false) {
+            cfg.active_persona_id = new_id;
+            cfg.onboarded = true;
+        }
+    }
     if let Some(pid) = payload.get("activePersonaId").and_then(Value::as_str) {
-        let spec = find_preset(pid.trim());
-        cfg.active_persona_id = spec.id.to_string();
+        let trimmed = pid.trim();
+        if find_core_preset(trimmed).is_some()
+            || cfg.custom_personas.iter().any(|c| c.id == trimmed)
+        {
+            cfg.active_persona_id = trimmed.to_string();
+        } else if let Some(tpl) = find_template(trimmed) {
+            if !cfg.custom_personas.iter().any(|c| c.id == tpl.id)
+                && cfg.custom_personas.len() < MAX_CUSTOM_PERSONAS
+            {
+                let ov = cfg.personas.remove(tpl.id).unwrap_or_default();
+                cfg.custom_personas.push(CustomPersona {
+                    id: tpl.id.to_string(),
+                    name: ov
+                        .name
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| tpl.default_name.to_string()),
+                    avatar: ov
+                        .avatar
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| tpl.avatar.to_string()),
+                    template_id: Some(tpl.id.to_string()),
+                    tag: tpl.tag.to_string(),
+                    custom_prompt: ov
+                        .custom_prompt
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| tpl.default_style.to_string()),
+                    reply_length: ov.reply_length,
+                    style_traits: ov.style_traits,
+                    provider_id: ov.provider_id,
+                    model: ov.model,
+                });
+                cfg.active_persona_id = tpl.id.to_string();
+            } else if cfg.custom_personas.iter().any(|c| c.id == tpl.id) {
+                cfg.active_persona_id = tpl.id.to_string();
+            } else {
+                cfg.active_persona_id = PRESETS[0].id.to_string();
+            }
+        } else {
+            cfg.active_persona_id = PRESETS[0].id.to_string();
+        }
     }
     if let Some(v) = payload.get("heartbeatEnabled").and_then(Value::as_bool) {
         cfg.heartbeat_enabled = v;
@@ -105,58 +280,137 @@ pub fn update_config(state: &SipState, payload: &Value) -> Result<Value> {
 
     // 本次只覆盖指定角色的字段。
     if let Some(ov_obj) = payload.get("personaOverride").and_then(Value::as_object) {
-        let spec = ov_obj
+        let target_raw = ov_obj
             .get("id")
             .and_then(Value::as_str)
-            .map(|s| find_preset(s.trim()))
-            .unwrap_or_else(|| find_preset(&cfg.active_persona_id));
-        let target_id = spec.id.to_string();
-        let entry = cfg.personas.entry(target_id.clone()).or_default();
-        if let Some(name) = ov_obj.get("name").and_then(Value::as_str) {
-            let trimmed = name.trim();
-            entry.name = if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.chars().take(16).collect())
-            };
-        }
-        if let Some(avatar) = ov_obj.get("avatar").and_then(Value::as_str) {
-            let trimmed = avatar.trim();
-            entry.avatar = if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_string())
-            };
-        }
-        if let Some(prompt) = ov_obj.get("customPrompt").and_then(Value::as_str) {
-            let trimmed = prompt.trim();
-            entry.custom_prompt = if trimmed.is_empty() || trimmed == spec.default_style {
-                None
-            } else {
-                Some(trimmed.chars().take(600).collect())
-            };
-        }
-        if let Some(reply_len) = ov_obj.get("replyLength").and_then(Value::as_str) {
-            match reply_len.trim() {
-                "concise" | "detailed" => entry.reply_length = Some(reply_len.trim().to_string()),
-                "balanced" | "" => entry.reply_length = None,
-                _ => {}
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&cfg.active_persona_id)
+            .to_string();
+
+        if let Some(custom) = cfg.custom_personas.iter_mut().find(|c| c.id == target_raw) {
+            let tpl = custom.template_id.as_deref().and_then(find_template);
+            if let Some(name) = ov_obj.get("name").and_then(Value::as_str) {
+                let trimmed = name.trim();
+                custom.name = if trimmed.is_empty() {
+                    tpl.map(|t| t.default_name)
+                        .unwrap_or("自定义助理")
+                        .to_string()
+                } else {
+                    trimmed.chars().take(16).collect()
+                };
             }
-        }
-        if let Some(traits_arr) = ov_obj.get("styleTraits").and_then(Value::as_array) {
-            let mut cleaned: Vec<String> = Vec::new();
-            for item in traits_arr {
-                if let Some(key) = item.as_str().map(str::trim)
-                    && style_trait_directive(key).is_some()
-                    && !cleaned.iter().any(|existing| existing == key)
-                {
-                    cleaned.push(key.to_string());
+            if let Some(avatar) = ov_obj.get("avatar").and_then(Value::as_str) {
+                let trimmed = avatar.trim();
+                custom.avatar = if trimmed.is_empty() {
+                    tpl.map(|t| t.avatar)
+                        .unwrap_or(PRESETS[0].avatar)
+                        .to_string()
+                } else {
+                    trimmed.to_string()
+                };
+            }
+            if let Some(prompt) = ov_obj.get("customPrompt").and_then(Value::as_str) {
+                let trimmed = prompt.trim();
+                custom.custom_prompt = if trimmed.is_empty() {
+                    tpl.map(|t| t.default_style).unwrap_or("").to_string()
+                } else {
+                    trimmed.chars().take(600).collect()
+                };
+            }
+            if let Some(reply_len) = ov_obj.get("replyLength").and_then(Value::as_str) {
+                match reply_len.trim() {
+                    "concise" | "detailed" => {
+                        custom.reply_length = Some(reply_len.trim().to_string())
+                    }
+                    "balanced" | "" => custom.reply_length = None,
+                    _ => {}
                 }
             }
-            entry.style_traits = cleaned;
-        }
-        if entry.is_empty() {
-            cfg.personas.remove(&target_id);
+            if let Some(traits_arr) = ov_obj.get("styleTraits").and_then(Value::as_array) {
+                custom.style_traits = clean_style_traits(traits_arr);
+            }
+            if let Some(pid_val) = ov_obj.get("providerId").and_then(Value::as_str) {
+                let pid = pid_val.trim();
+                if pid.is_empty() {
+                    custom.provider_id = None;
+                    custom.model = None;
+                } else {
+                    custom.provider_id = Some(pid.to_string());
+                    if let Some(m_val) = ov_obj.get("model").and_then(Value::as_str) {
+                        let m = m_val.trim();
+                        custom.model = if m.is_empty() {
+                            None
+                        } else {
+                            Some(m.to_string())
+                        };
+                    } else {
+                        custom.model = None;
+                    }
+                }
+            }
+        } else {
+            let spec = find_preset(&target_raw);
+            let target_id = spec.id.to_string();
+            let entry = cfg.personas.entry(target_id.clone()).or_default();
+            if let Some(name) = ov_obj.get("name").and_then(Value::as_str) {
+                let trimmed = name.trim();
+                entry.name = if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.chars().take(16).collect())
+                };
+            }
+            if let Some(avatar) = ov_obj.get("avatar").and_then(Value::as_str) {
+                let trimmed = avatar.trim();
+                entry.avatar = if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                };
+            }
+            if let Some(prompt) = ov_obj.get("customPrompt").and_then(Value::as_str) {
+                let trimmed = prompt.trim();
+                entry.custom_prompt = if trimmed.is_empty() || trimmed == spec.default_style {
+                    None
+                } else {
+                    Some(trimmed.chars().take(600).collect())
+                };
+            }
+            if let Some(reply_len) = ov_obj.get("replyLength").and_then(Value::as_str) {
+                match reply_len.trim() {
+                    "concise" | "detailed" => {
+                        entry.reply_length = Some(reply_len.trim().to_string())
+                    }
+                    "balanced" | "" => entry.reply_length = None,
+                    _ => {}
+                }
+            }
+            if let Some(traits_arr) = ov_obj.get("styleTraits").and_then(Value::as_array) {
+                entry.style_traits = clean_style_traits(traits_arr);
+            }
+            if let Some(pid_val) = ov_obj.get("providerId").and_then(Value::as_str) {
+                let pid = pid_val.trim();
+                if pid.is_empty() {
+                    entry.provider_id = None;
+                    entry.model = None;
+                } else {
+                    entry.provider_id = Some(pid.to_string());
+                    if let Some(m_val) = ov_obj.get("model").and_then(Value::as_str) {
+                        let m = m_val.trim();
+                        entry.model = if m.is_empty() {
+                            None
+                        } else {
+                            Some(m.to_string())
+                        };
+                    } else {
+                        entry.model = None;
+                    }
+                }
+            }
+            if entry.is_empty() {
+                cfg.personas.remove(&target_id);
+            }
         }
     }
 

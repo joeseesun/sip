@@ -2891,6 +2891,19 @@ export const sipApi = {
     onboarded?: boolean;
     activePersonaId?: string;
     personaOverride?: { id?: string } & AssistantPersonaOverride;
+    createPersona?: {
+      templateId?: string;
+      name?: string;
+      avatar?: string;
+      tag?: string;
+      customPrompt?: string;
+      replyLength?: AssistantPersonaOverride["replyLength"];
+      styleTraits?: AssistantPersonaOverride["styleTraits"];
+      providerId?: string;
+      model?: string;
+      activate?: boolean;
+    };
+    deletePersonaId?: string;
     heartbeatEnabled?: boolean;
     learningHistoryEnabled?: boolean;
     quietHoursStart?: number;
