@@ -159,7 +159,7 @@ SettingsAiAgents.tsx: 手动检查与执行升级，行内显示结果。Local C
 SettingsAiScenarios.tsx: Per-scenario Provider, Model & conditional native reasoning-effort routing card covering all 9 AI workflows (including configurable List Title Translation defaulting to free Google Translate) plus `SettingsImageGenCard` and `SettingsVideoGenCard`.
 SettingsAiPanel.tsx: Standalone Settings › AI 模型与路由 panel with compact default dialogue + image-gen overview bar (with brand icons), 1-click DeepSeek shortcut, clean account-only OAuth login UX for ChatGPT (SIWC) plus TokenDance / OpenRouter, Magpie-style effort pill, embedded `SettingsImageGenCard`, and 3 segmented sub-tabs (模型与 Agent / 按场景分配 / 自动生成).
 SettingsUiFontCard.tsx: 外观与界面内的界面字体与字号卡片（两套中英混排预设「现代精密 / 人文书房」、NSH 原生 `setFontScale` 界面缩放、实时中英混排预览条与可直达「阅读与输出」的提示，并将中文/西文/等宽自定义字体选择器默认收进折叠区），注册定位点 `ui-fonts`。
-SettingsIconShelf.tsx: 展示六款图标。选中锁定项只显示任务。
+SettingsIconShelf.tsx: 展示六款图标。锁定项展示来源、五色色盘、分集计时或七日拼片。
 SettingsAppearancePanel.tsx: 主题页挂载图标图鉴。通过 SipShell 就地编辑侧栏，使用顶部双子标签（主题与字体 / 侧栏与列表）挂载 `SettingsUiFontCard`、紧凑界面语言卡、分组侧栏栏目开关与分段列表密度+实时预览，注册搜索定位点 ui-fonts、language、sidebar、density。
 ReadingProgress.tsx: 文章、精读和导读共用页脚与右侧进度。按正文比例记录回顶位置，重排后仍可返回。电子书和设置预览复用淡出计时。
 ReadingProgressSettings.tsx: 选择进度样式。独立样文支持手动滚动与演示。可选 `borderedTop` 控制外部分割线。
