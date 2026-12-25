@@ -2,7 +2,7 @@
 > L2 | Parent: ../../AGENTS.md
 
 Member list
-src/app_icons.rs: 结算本机收藏、划线和播放奖励。校验后持久化选择。
+src/app_icons.rs: 首次启动划定新挑战起点。按来源、颜色、单集和本地日期结算图标。
 src/macos_app_icon.m: 主队列绘制带透明边距的 Dock 图标。
 src/ai_card_state.rs: 保存学习卡片状态和与原文的绑定。按内容版本批量读取。
 src/origin_guard.rs: 本机回环 HTTP 统一 Host / Origin / Sec-Fetch-Site 守卫（配套 `origin_guard_cases.json` 共享用例），防 DNS 重绑定、跨端口 CORS 与扩展越权访问 `/mcp`。

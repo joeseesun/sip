@@ -115,20 +115,21 @@
     "new": "New",
     "refresh": "Refresh",
     "earned": "Unlocked %{names}",
-    "minutes": "%{n}/%{total} min",
     "dock": "Pick an icon for Sip and its Dock tile while running. Select a locked icon to see its goal.",
     "local": "Pick an icon to use inside Sip. Select a locked icon to see its goal.",
     "loading": "Checking your collection…",
     "error": "Could not update icons. Refresh to try again.",
-    "task_apricot": "Stock the pantry · Save 3 articles or episodes in any combination.",
-    "task_porcelain": "Paw prints · Leave 5 highlights in your reading.",
-    "task_straw": "Take a sip · Listen to podcasts or watch videos for a total of 10 minutes.",
-    "task_blocks": "Piece it together · Collect Apricot, Porcelain and Straw."
+    "task_apricot": "Cat visits · Save one article from each of 3 different sources.",
+    "task_porcelain": "Porcelain glaze · Leave a highlight in each of the 5 colors.",
+    "task_straw": "Triple blend · Play 3 different podcast episodes or videos for 5 minutes each.",
+    "task_blocks": "Seven-piece S · Save an article, highlight text or play media for 5 minutes on 7 different days.",
+    "since": "Only activity since you first opened this version counts.",
+    "stamped": "You got today’s piece. Skipping a day is fine."
   },
   "release056": {
     "cat": "Tangerine is Sip’s new default icon.",
     "classic": "Switch back to Classic S anytime in Appearance settings.",
-    "collection": "Unlock four more icons by saving, highlighting and playing media. Past activity counts."
+    "collection": "Unlock four icons with new activity across sources, highlight colors, episodes and reading days."
   },
   "release055": {
     "markup": "Select regions, type and draw on PDFs, and follow figure and table references across pages.",
