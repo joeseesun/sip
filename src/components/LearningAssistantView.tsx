@@ -1,6 +1,6 @@
 /**
  * [INPUT]: appStore 提供排版偏好。voiceInputActive 标明听写占用。输入框用当前会话标识隔离听写。assistantStudySession 提供指定题和草稿。对话与选读共用原文导航和滚动控制器。
- * [OUTPUT]: 顶栏可调整字体、字号和宽度。支持 /画图、画图模式、自然语言直出生图与内联进度/重画弹窗。切换助理关闭弹窗后在对话流底部呈现接班问候与 2 个可点话题按钮。支持选中 AI 回复弹出引用追问 / 存笔记 / 复制浮条。仅在读者发起后插入练习。听写、编辑和题卡作答时取消在途自动提醒。原文往返恢复聊天位置和作答。Tab 填入建议，发送前可编辑。用户气泡支持复制、填回输入框和重新发送。
+ * [OUTPUT]: 顶栏可调整字体、字号和宽度。清空对话时取消后台生图。支持 /画图、画图模式、自然语言直出生图与内联进度/重画弹窗。切换助理关闭弹窗后在对话流底部呈现接班问候与 2 个可点话题按钮。支持选中 AI 回复弹出引用追问 / 存笔记 / 复制浮条。仅在读者发起后插入练习。听写、编辑和题卡作答时取消在途自动提醒。原文往返恢复聊天位置和作答。Tab 填入建议，发送前可编辑。用户气泡支持复制、填回输入框和重新发送。
  * [POS]: SipShell 的学习助理页面。角色、偏好和输入框独立于对话滚动区。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -1229,6 +1229,8 @@ export function LearningAssistantView() {
             onClear={async () => {
               assistantAttachedQuote.set(null);
               assistantAnswerSelection.dismiss();
+              void assistantImageGen.cancel();
+              assistantImageGen.dismissError();
               await clearLearningAssistant();
               if (!assistantMessages().length) {
                 studySession.reset();

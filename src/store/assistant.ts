@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Sip API 提供助理对话、配置与下一步。appStore 提供导航与流式读取。
- * [OUTPUT]: 学习回顾和主动提醒开关独立。开始输入时取消自动提醒和迟到回执。主动消息沿用界面语言。输入、放弃与历史修改废弃本轮预测。指定划线按编号出题，核对后才进入助理。提问保留可见引文和作答。对读在等待、重试和回看时保持两段顺序。出处区分文章、划线和词条。历史消息从相邻短答恢复原句。问答携带界面语言。导读和练习使用当前模型与流式显示。限时选读与观点对照直接走本地选编。文章反馈携带展示的原句。写入阅读偏好后直接采用重排结果。隔离对话、配置、记忆和建议的回执。停止或断线保留已读片段。原句和作答重试沿用学习轮次。清空和回退废弃旧结果。切换助理关闭弹窗后生成本机接班问候与话题按钮（临时展示、原地替换、发送或清空时自动收起）。
+ * [OUTPUT]: 学习回顾和主动提醒开关独立。开始输入时取消自动提醒和迟到回执。主动消息沿用界面语言。输入、放弃与历史修改废弃本轮预测。指定划线按编号出题，核对后才进入助理。提问保留可见引文和作答。对读在等待、重试和回看时保持两段顺序。出处区分文章、划线和词条。历史消息从相邻短答恢复原句。问答携带界面语言。导读和练习使用当前模型与流式显示。限时选读与观点对照直接走本地选编。文章反馈携带展示的原句。写入阅读偏好后直接采用重排结果。隔离对话、配置、记忆和建议的回执。停止或断线保留已读片段。原句和作答重试沿用学习轮次。清空和回退等待生图消息写入，废弃旧结果。切换助理关闭弹窗后生成本机接班问候与话题按钮（临时展示、原地替换、发送或清空时自动收起）。
  * [POS]: 供助理页面、侧栏和设置弹窗共享。定时心跳独立于主动问答。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -761,6 +761,9 @@ export function stopLearningAssistant(): void {
   stopActiveTurn();
 }
 
+// 生图独立于文字问答。先等已发出的本机写入完成，再清空或回退。
+const localTurnWrites = new Set<ReturnType<typeof sipApi.appendAssistantTurn>>();
+
 function changeHistory(write: () => Promise<{ ok: boolean; messages: AssistantMessage[] }>, errorLabel: string) {
   if (historyEdit) return historyEdit;
   ++historyRevision;
@@ -770,6 +773,7 @@ function changeHistory(write: () => Promise<{ ok: boolean; messages: AssistantMe
   cancelHeartbeatReceipt();
   historyEdit = (async () => {
     try {
+      if (localTurnWrites.size) await Promise.allSettled([...localTurnWrites]);
       const res = await write();
       if (!res.ok) throw new Error("历史记录未写入");
       // 新问题等待这次操作后发送。旧对话清除时，保留新问题的气泡。
@@ -806,9 +810,12 @@ export async function appendAssistantLocalTurn(payload: {
   model?: string;
   toolCalls?: AssistantMessage["toolCalls"];
 }): Promise<boolean> {
+  if (historyEdit) await historyEdit;
   const requestedAt = Date.now();
   try {
-    const res = await sipApi.appendAssistantTurn(payload);
+    const write = sipApi.appendAssistantTurn(payload);
+    localTurnWrites.add(write);
+    const res = await write.finally(() => localTurnWrites.delete(write));
     if (res?.messages) {
       mergeMessages(res.messages, undefined, requestedAt);
     }
