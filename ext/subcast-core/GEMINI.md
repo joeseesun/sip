@@ -26,7 +26,7 @@ src/ops.rs: 问答沿用取图阶段的取消标记。transcribe_private 禁用�
 src/translate.rs: 调度免费翻译。向调用方返回成功的引擎。按直连或中转的长度限制拆分长句。
 src/translate_bilibili.rs: 对齐官方翻译结果。免费入口校验 JSON，2B 模型校验逐行编号。
 src/translation_parts.rs: 沿句界切分长文本。按条数和字符数组批，译文齐全后还原行序。
-src/llm.rs: 为 Chat、Responses 和 Anthropic 编码本轮图片。只限制官方三款 Index 翻译模型的输出。重试遵守同一上限，截断时返回错误。
+src/llm.rs: 正文开始后停止自动重试与模型回退。为 Chat、Responses 和 Anthropic 编码本轮图片。只限制官方三款 Index 翻译模型的输出。重试遵守同一上限，截断时返回错误。
 src/: Full Rust core modules (`agents`, `ctx`, `db`, `ai`, `asr`, `cloud`, `edge_tts`, `local_tts`, `llm`, `media`, `net`, `ops`, `picks`, `render`, `settings`, `shadow`, `subs`, `sync`, `video_download`, `videoclip`, `vocab`, `youtube`, `yt_tools`) backing Sip's podcast/YouTube playback (with QuickJS-ng & Rust BgUtil PO-Token fallback), local CLI Agent ACP/RPC warm pool & ready-default provider fallback, transcripts, cloud/local shadowing scoring, AI workflows, ASR/TTS, dynamic system proxy refresh, and offline dictionary.
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

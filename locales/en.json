@@ -135,6 +135,8 @@
     "story_blocks": "Seven pieces light up the S at night."
   },
   "release056": {
+    "assistant": "Create learning assistants from six templates and choose an avatar, tone and default model for each.",
+    "chat": "Copy or resend a previous question, or put it back in the input box to edit it first.",
     "cat": "Tangerine is Sip’s new default icon.",
     "classic": "Switch back to Classic S anytime in Appearance settings.",
     "collection": "Unlock four icons by saving, highlighting and playing media. Tap a new arrival to use it right away."

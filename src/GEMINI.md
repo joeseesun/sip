@@ -9,7 +9,8 @@ api/client.ts: 成功写入后通知图标挑战。查询 Pinterest 作者与画
 utils/assistantLinks.ts: 区分助理回答中的本地内容、订阅预览和外部链接，并在渲染期将原始 `.xml`/RSS/媒体/社交/外链改写为短 `sip://` 预览链接与可读悬停提示。
 utils/assistantPickReason.ts: 选读卡和聊天搜索共用四语推荐理由。内置示例书的限时试读按版本给出开篇问题。保留原题、主题和原句。
 utils/assistantNextStep.ts: 复制短聊带时间和地址。朗读只补来源。隐藏流式预测标记和预测文字。短划线要求回忆原词。导读与对读共用文章原句。给未读笔记标明来源。逐字核对后按原句出追问。保留符号和小数。百分比显示差值。只将新问题的作答交给模型。统一流式和中断回复的可读正文。用原句共有的短语解释显式偏好。主动导读和单篇选读按比例、因果、限制、比较、适用条件和并列作用提问。追问将短问题与练习材料分开传递。复制和朗读保留出处和试读问题。生成回忆题、筛除泄题译文并核对作答。
-utils/assistantPersonas.ts: 将内置助理映射到本地头像与口吻。
+utils/assistantHandover.ts: 按语言和助理选择接班问候。根据阅读记录生成话题。
+utils/assistantPersonas.ts: 将默认助理、模板与自定义助理映射到本地头像与口吻。
 utils/assistantThinking.ts: 为 9 位学习助理提供四语无名前缀、带冷幽默与深夜彩蛋的分拍思考文案轮播引擎。
 utils/folderTree.ts: 把分组路径整理为侧栏可展开的树。
 utils/passageFocus.ts: 将归一化锚点换算成原生正文中的 UTF-16 位置。
@@ -59,7 +60,7 @@ utils/useChatImageGen.ts: 读图方案跳过正文拼接。文章、音视频与
 utils/updater.ts: 按开关、安装权限和跳过记录决定下载。合并分片回调。Windows 手动查询正式版，使用 ZIP 完整包。统一更新决策、Beta 频道解析（`defaultBetaChannel`/`resolveUpdateChannel`）、传输速度/ETA 平滑测速器、版本跳过键、相对检查时间与分类错误诊断工具（原生内核更新优先于 TSX 增量热更、不吞网络/签名异常、实时字节/速率/ETA 进度、AbortError 识别与 GitHub Releases 兜底链接）。
 utils/appMenu.ts: 下载和准备安装各设置一次菜单。macOS 原生顶部菜单栏（`Menu.setApplicationMenu`），响应式联动 `updaterState()` 与界面语言提供「检查更新… / 下载进度 / 立即重启更新」，同时完整保留系统标准编辑与窗口角色快捷键。
 utils/threadLedger.ts: 对话与伴读按发送编号合并历史，保留已删除记录的边界。
-utils/whatsNew.ts: 0.5.6 收录默认猫、经典图标和解锁提示说明。按运行版本筛选离线说明。0.5.5 的五条说明与三端候选共用词典顺序。
+utils/whatsNew.ts: 0.5.6 收录自定义助理、提问操作与图标说明。按运行版本筛选离线说明。0.5.5 的五条说明与三端候选共用词典顺序。
 store/walk.ts: 随机漫步抽取四类内容。文章与播客优先抽未遇内容，按阅读记忆加权。书摘先选书再选句。保留会话历史与双向游标。
 store/navigation.ts: 区分同栏目的直接跳转。只保存检索条件、标识、行号与滚动位置。
 store/saved.ts: 文章和音视频独立记录写入版本。跨写入的列表请求重读。侧栏与收藏页共用最新计数。

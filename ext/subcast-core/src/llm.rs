@@ -1,5 +1,5 @@
 //! [INPUT]: Provider 指定服务地址、模型和思考模式。net 提供 HTTP 客户端。
-//! [OUTPUT]: chat_with_images 只给本轮问题附图。读取模型凭据，发送对话请求，解析流式增量与最终回复。
+//! [OUTPUT]: chat_with_images 只给本轮问题附图。输出正文后禁止自动重试。读取模型凭据，发送对话请求，解析流式增量与最终回复。
 //! [POS]: 通用模型传输层。按官方域名与模型名限制 Index 翻译输出。截断时拒绝交付。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 //!
@@ -645,7 +645,15 @@ pub async fn chat_with_images(
     mut on_delta: impl FnMut(&str),
 ) -> Result<String> {
     if p.protocol == "chatgpt-siwc" || p.id == "chatgpt" {
-        let mut last_err = match chat_chatgpt_siwc(p, images, system, messages, thinking_mode, cancel, &mut on_delta).await {
+        let mut emitted = false;
+        let mut last_err = match chat_chatgpt_siwc(p, images, system, messages, thinking_mode, cancel, &mut |piece: &str| {
+            if !piece.is_empty() {
+                emitted = true;
+            }
+            on_delta(piece);
+        })
+        .await
+        {
             Ok(out) => return Ok(out),
             Err(err) => err,
         };
@@ -656,17 +664,24 @@ pub async fn chat_with_images(
                 || msg.contains("does not exist")
                 || msg.contains("not available")
         };
-        if is_unsupported(&last_err) {
+        if !emitted && is_unsupported(&last_err) {
             for &cand in crate::settings::CHATGPT_FALLBACK_MODELS {
                 if cand.eq_ignore_ascii_case(p.model.trim()) {
                     continue;
                 }
                 let mut fallback = p.clone();
                 fallback.model = cand.into();
-                match chat_chatgpt_siwc(&fallback, images, system, messages, thinking_mode, cancel, &mut on_delta).await {
+                match chat_chatgpt_siwc(&fallback, images, system, messages, thinking_mode, cancel, &mut |piece: &str| {
+                    if !piece.is_empty() {
+                        emitted = true;
+                    }
+                    on_delta(piece);
+                })
+                .await
+                {
                     Ok(out) => return Ok(out),
                     Err(err) => {
-                        let keep_trying = is_unsupported(&err);
+                        let keep_trying = !emitted && is_unsupported(&err);
                         last_err = err;
                         if !keep_trying {
                             break;
@@ -965,6 +980,7 @@ pub async fn chat_with_images(
         if is_hosted_index_translate(p) {
             ensure_complete_translation(cut)?;
         }
+        let streamed_any = !full.trim().is_empty();
         let outcome = match stream_err {
             Some(err) => Err(err),
             None => finish(full, thought || think.saw, cut),
@@ -976,6 +992,7 @@ pub async fn chat_with_images(
             Ok(out) => return Ok(out),
             Err(err)
                 if attempt < 2
+                    && !streamed_any
                     && !cancel.load(Ordering::Relaxed)
                     && is_reasoning_exhausted_error(&err.to_string()) =>
             {
