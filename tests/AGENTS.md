@@ -121,7 +121,9 @@ Navigation.test.tsx: 覆盖全部订阅的仅未读记忆、重置与历史优�
 SavedHub.test.tsx: 核对启动时剪藏与导入数量、X 书签乱序回包。验证文章和音视频收藏的实时计数、切换与取消。覆盖预览重开、删除与跨栏撤销、频道续查、跨页检索、重复提交及标签、字幕与详情迟到。核对重扫和卸载文件夹后仍有效的收藏。验证云同步后的反向操作和删除期间返回的旧分页。
 AnswerSpeech.tsx: 独立挂载回答操作栏。拦截合成请求，验证原生窗口无需预载学习助理。
 AnswerSpeech.test.tsx: 核对换句、长等待和停止时的按钮位置与无障碍状态。
-AiChatUx.test.tsx: 验证短答和长答的未读提示、落盘与布局顺序、回底动画与手动上翻。覆盖问答队列、引用与批量保存。
+AiChatUx.test.tsx: 验证短答和长答的未读提示、落盘与布局顺序、回底动画与手动上翻。验证 `createAiAnswerSelectionState` 防失焦误销毁（悬停/按下锁定、无悬停宽限期、离开后收起、显式关闭）。覆盖问答队列、引用与批量保存。
+AiAnswerSelection.tsx: 独立挂载 `AiAnswerSelectionPill` 与 `createAiAnswerSelectionState`，提供立即/延迟失焦清空触发器。
+AiAnswerSelection.test.tsx: 验证悬停或快速失焦后点击引用追问、存笔记与复制均正常生效并收起浮条。
 AssistantLifecycle.test.ts: 草稿只暂停自动提醒。忽略输入时迟到的回执。输入、停止与新一轮交错时废弃预测。核对对读引文与出处的顺序、中断片段、同题异源和迟到回执。校验原句反馈、停止、偏好重排、换题和清空后的响应顺序。
 AssistantPreferences.tsx: 预载原生窗口依赖。用内存档案模拟保存前出现的另一处编辑。
 AssistantPreferences.test.tsx: 学习回顾单独保存。验证预测只在本机开关。校验偏好合并、编辑冲突和跨午夜安静时段。
@@ -167,5 +169,7 @@ BookNoteMarkdown.test.tsx: 验证从存笔记菜单多选并合并。覆盖换�
 SocialWechatTab.tsx: 用合成 RPC 挂载 SettingsSocialPanel。模拟登录过期、后台频控和自然到期。
 SocialWechatTab.test.tsx: 验证登录检测边界、冷却禁发、设置页同步恢复与配置保留。
 AssistantThinking.test.ts: 验证 9 位学习助理四语分拍思考文案、零 emoji、无名前缀、深夜彩蛋与回退逻辑。
+AssistantHandover.test.ts: 验证 9 位学习助理四语接班问候词库、零 emoji、无默认名硬编码、`{prev}` 插值、防连复环形缓冲、时段/历史门控、上下文话题按钮与长标题截断。
+StreamingReveal.test.ts: 验证流式平滑控制器在 URL 就地缩短与指令剥离时保留公共前缀（绝不从头重放），全替换时干净切换，以及 `assistantReplyPreview` 拦截全部 `[SIP_*]` 半截指令前缀并放行 `[SIP](url)` 链接。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

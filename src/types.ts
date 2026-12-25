@@ -2606,12 +2606,28 @@ export interface AssistantPersonaOverride {
   customPrompt?: string;
   replyLength?: AssistantReplyLength | "";
   styleTraits?: AssistantStyleTraitId[];
+  providerId?: string;
+  model?: string;
+}
+
+export interface AssistantCustomPersona {
+  id: string;
+  name: string;
+  avatar: string;
+  templateId?: string;
+  tag: string;
+  customPrompt: string;
+  replyLength?: AssistantReplyLength;
+  styleTraits?: AssistantStyleTraitId[];
+  providerId?: string;
+  model?: string;
 }
 
 export interface AssistantConfig {
   onboarded: boolean;
   activePersonaId: string;
   personas: Record<string, AssistantPersonaOverride>;
+  customPersonas?: AssistantCustomPersona[];
   heartbeatEnabled: boolean;
   learningHistoryEnabled?: boolean;
   quietHoursStart: number;
@@ -2632,6 +2648,9 @@ export interface AssistantActivePersona {
   avatar: string;
   tag: string;
   greeting: string;
+  templateId?: string;
+  providerId?: string;
+  model?: string;
 }
 
 export interface AssistantPracticeMaterial {
@@ -2780,6 +2799,7 @@ export interface AssistantStatePayload {
   config: AssistantConfig;
   activePersona: AssistantActivePersona;
   presets: AssistantPreset[];
+  templates?: AssistantPreset[];
   messages: AssistantMessage[];
   unreadCount: number;
   nextStep?: AssistantNextStep | null;
