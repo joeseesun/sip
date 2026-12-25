@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 用旧版自动检查偏好验证新版本只接受手动操作。depends on expect, open, test from "nsh/test"
- * [OUTPUT]: 校验窄窗设置搜索和双击查词的键盘路径与落点。验证侧栏就地编辑。verifies collapsible searchable AgentModelSelector, searchable ScenarioPicker, and left-rail instant Settings Search navigation
+ * [OUTPUT]: 核对锁定图标、刷新、选择与设置重进。校验窄窗设置搜索和双击查词的键盘路径与落点。验证侧栏就地编辑。verifies collapsible searchable AgentModelSelector, searchable ScenarioPicker, and left-rail instant Settings Search navigation
  * [POS]: Regression suite for redesigned Sip Settings architecture & large model catalog UX
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -300,4 +300,29 @@ test("Windows 启动与进入设置都不检查 CLI 更新，用户操作只在�
   await app.press("id:agent-manual-check");
   await app.waitFor("text:未发现可用更新");
   expect(app.storage()["fixture.checked"]).toBe("2");
+});
+
+test("图标图鉴 · 锁定项只展示进度，刷新后可切换，重新进入保留选择", async () => {
+  using app = await open("./SettingsRedesign.tsx", { platform:"macos", locale:"zh-CN", width:1180, height:800 });
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-search-input");
+  await app.type("id:settings-search-input", "图标");
+  await app.submit("id:settings-search-input");
+  await app.waitFor("id:app-icon-orange");
+  await app.waitFor("text:2 / 3");
+  await app.press("id:app-icon-apricot");
+  await app.waitFor("text:给小猫囤粮 · 收藏 3 篇文章或音视频，混搭也算。");
+  await app.press("id:app-icon-straw");
+  await app.waitFor("text:慢慢品 · 累计听播客或看视频 10 分钟。");
+  await app.press("id:app-icon-classic");
+  await app.waitFor("label:经典 S · 使用中");
+  await app.press("id:icons-refresh");
+  await app.waitFor("text:新解锁了 杏黄猫");
+  await app.press("id:app-icon-apricot");
+  await app.waitFor("label:杏黄猫 · 使用中");
+  await app.press("id:settings-nav-reading");
+  await app.press("id:settings-nav-appearance");
+  await app.waitFor("label:杏黄猫 · 使用中");
+  await app.press("id:app-icon-orange");
+  await app.waitFor("label:鲜橘猫 · 使用中");
 });
