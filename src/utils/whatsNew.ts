@@ -1,6 +1,6 @@
 /**
  * [INPUT]: i18n 提供四语说明。nsh/updater 提供运行包和外壳版本。updater 提供发布页地址。
- * [OUTPUT]: 0.5.6 记录图标图鉴与四项新挑战。changelogThrough 按版本筛选离线记录。安装提示和手动查看共用四语说明。
+ * [OUTPUT]: 0.5.6 记录图标图鉴与新图标提示。changelogThrough 按版本筛选离线记录。安装提示和手动查看共用四语说明。
  * [POS]: 设置页与 appStore 共用离线版本记录。热更缓存只覆盖匹配的更新提示。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */

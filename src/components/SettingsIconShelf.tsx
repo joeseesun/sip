@@ -1,7 +1,7 @@
 /**
  * [INPUT]: appIcons 提供挑战进度。textHighlights 提供同一套五色。
  * [OUTPUT]: 六款图标可点选。未解锁时展示足迹、色盘、计时和拼片。
- * [POS]: 外观设置的图标卡片。只在打开或刷新时查询统计。
+ * [POS]: 外观设置的图标卡片。复用图标奖励的选择和进度。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { Image, signal, Text, View } from "nsh";
