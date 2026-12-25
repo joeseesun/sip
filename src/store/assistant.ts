@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Sip API 提供助理对话、配置与下一步。appStore 提供导航与流式读取。
- * [OUTPUT]: 学习回顾和主动提醒开关独立。开始输入时取消自动提醒和迟到回执。主动消息沿用界面语言。输入、放弃与历史修改废弃本轮预测。指定划线按编号出题，核对后才进入助理。提问保留可见引文和作答。对读在等待、重试和回看时保持两段顺序。出处区分文章、划线和词条。历史消息从相邻短答恢复原句。问答携带界面语言。导读和练习使用当前模型与流式显示。限时选读与观点对照直接走本地选编。文章反馈携带展示的原句。写入阅读偏好后直接采用重排结果。隔离对话、配置、记忆和建议的回执。停止或断线保留已读片段。原句和作答重试沿用学习轮次。清空和回退废弃旧结果。
+ * [OUTPUT]: 学习回顾和主动提醒开关独立。开始输入时取消自动提醒和迟到回执。主动消息沿用界面语言。输入、放弃与历史修改废弃本轮预测。指定划线按编号出题，核对后才进入助理。提问保留可见引文和作答。对读在等待、重试和回看时保持两段顺序。出处区分文章、划线和词条。历史消息从相邻短答恢复原句。问答携带界面语言。导读和练习使用当前模型与流式显示。限时选读与观点对照直接走本地选编。文章反馈携带展示的原句。写入阅读偏好后直接采用重排结果。隔离对话、配置、记忆和建议的回执。停止或断线保留已读片段。原句和作答重试沿用学习轮次。清空和回退废弃旧结果。切换助理关闭弹窗后生成本机接班问候与话题按钮（临时展示、原地替换、发送或清空时自动收起）。
  * [POS]: 供助理页面、侧栏和设置弹窗共享。定时心跳独立于主动问答。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -18,12 +18,16 @@ import type {
 } from "../types";
 import {
   ASSISTANT_PRESETS,
+  ASSISTANT_TEMPLATES,
   resolveActivePersonaDisplay,
 } from "../utils/assistantPersonas";
 import {
+  activeArticle,
   activeChatModel,
   activeChatProviderId,
   activeChannel,
+  activeEpisodeDetail,
+  highlights,
   selectedArticleId,
   bootstrapApp,
   loadHighlights,
@@ -34,9 +38,13 @@ import {
   unifiedSettings,
 } from "./appStore";
 import { assistantReplyPreview } from "../utils/assistantNextStep";
+import {
+  createAssistantHandoverGreeting,
+  type AssistantHandoverGreeting,
+} from "../utils/assistantHandover";
 import { hydrateSipUiStates } from "./sipUiState";
 import { resolvedUiLocale, t } from "../utils/i18n";
-import { reloadBooks } from "./bookStore";
+import { books, reloadBooks } from "./bookStore";
 import {
   createThreadLedger,
   markLiveWrite,
@@ -65,6 +73,12 @@ const DEFAULT_CONFIG: AssistantConfig = {
 
 export const assistantConfig = signal<AssistantConfig>(DEFAULT_CONFIG);
 export const assistantPresets = signal<readonly AssistantPreset[]>(ASSISTANT_PRESETS);
+export const assistantTemplates = signal<readonly AssistantPreset[]>(ASSISTANT_TEMPLATES);
+export const assistantSessionModelOverride = signal<{
+  personaId: string;
+  providerId: string;
+  model: string;
+} | null>(null);
 // 聊天视图专用。原句保存在短答的出处卡里，不拼进问题。
 type AssistantIntent = "five" | "compare" | AssistantStudy;
 interface InterruptedTurn {
@@ -97,10 +111,80 @@ export const assistantPersonaModalOpen = signal(false);
 export const assistantMemoryModalOpen = signal(false);
 export const assistantNextStep = signal<AssistantNextStep | null>(null);
 export const assistantNextStepBusy = signal(false);
+export const assistantHandoverGreeting = signal<AssistantHandoverGreeting | null>(null);
+
+export function dismissAssistantHandover(): void {
+  if (assistantHandoverGreeting() !== null) {
+    assistantHandoverGreeting.set(null);
+  }
+}
+
+export function triggerAssistantHandover(opts?: {
+  previousPersonaName?: string;
+  previousPersonaId?: string;
+}): void {
+  const persona = activeAssistantPersona();
+  const messages = assistantMessages();
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const art = activeArticle();
+  const ep = activeEpisodeDetail();
+  const readingBooks = books()
+    .filter((b) => (b.status === "reading" || b.progressFraction > 0) && b.status !== "finished")
+    .sort((a, b) => (b.lastReadAt ?? 0) - (a.lastReadAt ?? 0));
+  const greeting = createAssistantHandoverGreeting({
+    personaId: persona.id,
+    templateId: persona.templateId,
+    personaName: persona.name,
+    personaTag: persona.tag,
+    previousPersonaName: opts?.previousPersonaName,
+    hasHistory: messages.length > 0,
+    lastUserSnippet: lastUser?.content?.trim().slice(0, 60) || undefined,
+    nextStep: assistantNextStep(),
+    activeArticleTitle: art ? (art.titleZh?.trim() || art.title?.trim() || undefined) : undefined,
+    activeEpisodeTitle: ep?.episode?.title?.trim() || undefined,
+    readingBookTitle: readingBooks[0]?.title?.trim() || undefined,
+    hasHighlights: highlights().length > 0,
+    locale: resolvedUiLocale(),
+  });
+  assistantHandoverGreeting.set(greeting);
+}
 
 export const activeAssistantPersona = computed(() =>
   resolveActivePersonaDisplay(assistantConfig())
 );
+
+export const resolvedAssistantModel = computed<{
+  providerId: string;
+  model: string;
+  source: "session" | "persona" | "global";
+}>(() => {
+  const persona = activeAssistantPersona();
+  const sess = assistantSessionModelOverride();
+  if (sess && sess.personaId === persona.id && sess.providerId) {
+    return { providerId: sess.providerId, model: sess.model, source: "session" };
+  }
+  if (persona.providerId) {
+    return { providerId: persona.providerId, model: persona.model || "", source: "persona" };
+  }
+  return {
+    providerId: activeChatProviderId() || "",
+    model: activeChatModel() || "",
+    source: "global",
+  };
+});
+
+export function setAssistantSessionModel(providerId: string, model: string): void {
+  const pid = providerId.trim();
+  if (!pid) {
+    assistantSessionModelOverride.set(null);
+    return;
+  }
+  assistantSessionModelOverride.set({
+    personaId: activeAssistantPersona().id,
+    providerId: pid,
+    model: model.trim(),
+  });
+}
 
 /** Sidebar display label: plain "学习助理" before onboarding, then the persona's name. */
 export const assistantSidebarLabel = computed(() => {
@@ -330,6 +414,7 @@ export function loadAssistantState(): Promise<void> {
   stateLoad = sipApi.getAssistantState().then((res: AssistantStatePayload) => {
     if (settings === configRevision && configWrites === 0) assistantConfig.set(res.config);
     if (Array.isArray(res.presets) && res.presets.length > 0) assistantPresets.set(res.presets);
+    if (Array.isArray(res.templates) && res.templates.length > 0) assistantTemplates.set(res.templates);
     if (history === historyRevision && !historyEdit && Array.isArray(res.messages)) {
       reconcileMessages(res.messages, requestedAt);
     }
@@ -407,6 +492,19 @@ export async function updateAssistantConfig(payload: {
   onboarded?: boolean;
   activePersonaId?: string;
   personaOverride?: { id?: string } & AssistantPersonaOverride;
+  createPersona?: {
+    templateId?: string;
+    name?: string;
+    avatar?: string;
+    tag?: string;
+    customPrompt?: string;
+    replyLength?: AssistantPersonaOverride["replyLength"];
+    styleTraits?: AssistantPersonaOverride["styleTraits"];
+    providerId?: string;
+    model?: string;
+    activate?: boolean;
+  };
+  deletePersonaId?: string;
   heartbeatEnabled?: boolean;
   learningHistoryEnabled?: boolean;
   quietHoursStart?: number;
@@ -457,12 +555,43 @@ export async function updateAssistantConfig(payload: {
 }
 
 export async function switchAssistantPersona(personaId: string): Promise<boolean> {
+  assistantSessionModelOverride.set(null);
   const ok = await updateAssistantConfig({
     activePersonaId: personaId,
     onboarded: true,
   });
   if (ok) {
     notify(t("assistant.partnerOnDuty", { name: activeAssistantPersona().name }));
+  }
+  return ok;
+}
+
+export async function createCustomAssistantPersona(payload: {
+  templateId?: string;
+  name?: string;
+  avatar?: string;
+  tag?: string;
+  customPrompt?: string;
+  replyLength?: AssistantPersonaOverride["replyLength"];
+  styleTraits?: AssistantPersonaOverride["styleTraits"];
+  providerId?: string;
+  model?: string;
+}): Promise<boolean> {
+  assistantSessionModelOverride.set(null);
+  const ok = await updateAssistantConfig({
+    createPersona: { ...payload, activate: true },
+  });
+  if (ok) {
+    notify(t("assistant.partnerCreated", { name: activeAssistantPersona().name }));
+  }
+  return ok;
+}
+
+export async function deleteCustomAssistantPersona(id: string): Promise<boolean> {
+  assistantSessionModelOverride.set(null);
+  const ok = await updateAssistantConfig({ deletePersonaId: id });
+  if (ok) {
+    notify(t("assistant.partnerDeleted"));
   }
   return ok;
 }
@@ -539,6 +668,7 @@ export async function askLearningAssistant(question: string, intent?: AssistantI
 }
 
 async function sendAssistantTurn(q: string, intent?: AssistantIntent, previous?: AssistantChatRow) {
+  dismissAssistantHandover();
   cancelHeartbeatReceipt();
   const now = Date.now();
   const id = `${now}-${++turnSequence}`;
@@ -588,8 +718,8 @@ async function sendAssistantTurn(q: string, intent?: AssistantIntent, previous?:
       ...(offline ? (intent === "five" ? { quickRead: true } : { compareRead: true }) : {
         study: intent, studyTurnId,
         composerPrediction: turn.predict && predictionEnabled(),
-        providerId: activeChatProviderId() || undefined,
-        model: activeChatModel() || undefined,
+        providerId: resolvedAssistantModel().providerId || undefined,
+        model: resolvedAssistantModel().model || undefined,
       }),
       streamKey: turn.key,
       personaId: persona.id,
@@ -634,6 +764,7 @@ export function stopLearningAssistant(): void {
 function changeHistory(write: () => Promise<{ ok: boolean; messages: AssistantMessage[] }>, errorLabel: string) {
   if (historyEdit) return historyEdit;
   ++historyRevision;
+  dismissAssistantHandover();
   dismissAssistantPrediction();
   stopActiveTurn();
   cancelHeartbeatReceipt();
@@ -667,6 +798,25 @@ function changeHistory(write: () => Promise<{ ok: boolean; messages: AssistantMe
     }
   })();
   return historyEdit;
+}
+
+export async function appendAssistantLocalTurn(payload: {
+  userContent: string;
+  assistantContent: string;
+  model?: string;
+  toolCalls?: AssistantMessage["toolCalls"];
+}): Promise<boolean> {
+  const requestedAt = Date.now();
+  try {
+    const res = await sipApi.appendAssistantTurn(payload);
+    if (res?.messages) {
+      mergeMessages(res.messages, undefined, requestedAt);
+    }
+    return true;
+  } catch (e) {
+    notify(String(e), "error");
+    return false;
+  }
 }
 
 export async function clearLearningAssistant(): Promise<void> {
@@ -728,6 +878,7 @@ export async function triggerAssistantHeartbeat(opts?: {
     const res = await sipApi.runAssistantHeartbeat({ ...opts, language: resolvedUiLocale() });
     if (heartbeat !== request) return false;
     if (res.spoke && res.message) {
+      dismissAssistantHandover();
       ++historyRevision;
       markLiveWrite(assistantLedger, res.message.id, Date.now());
       mergeMessages([res.message], undefined, Date.now());
@@ -755,7 +906,7 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export async function pickLocalAssistantAvatar(personaId?: string): Promise<string | null> {
+export async function uploadLocalAssistantAvatarFile(): Promise<string | null> {
   if (assistantAvatarPicking()) return null;
   assistantAvatarPicking.set(true);
   try {
@@ -772,11 +923,6 @@ export async function pickLocalAssistantAvatar(personaId?: string): Promise<stri
       fileName: item.file.name,
       base64,
     });
-    const targetId = personaId || assistantConfig().activePersonaId;
-    if (!await updateAssistantConfig({
-      personaOverride: { id: targetId, avatar: uploaded.fileUrl },
-    })) return null;
-    notify(t("assistant.avatarChanged"));
     return uploaded.fileUrl;
   } catch (e) {
     notify(t("assistant.avatarFailed", { error: String(e) }), "error");
@@ -784,6 +930,17 @@ export async function pickLocalAssistantAvatar(personaId?: string): Promise<stri
   } finally {
     assistantAvatarPicking.set(false);
   }
+}
+
+export async function pickLocalAssistantAvatar(personaId?: string): Promise<string | null> {
+  const fileUrl = await uploadLocalAssistantAvatarFile();
+  if (!fileUrl) return null;
+  const targetId = personaId || assistantConfig().activePersonaId;
+  if (!await updateAssistantConfig({
+    personaOverride: { id: targetId, avatar: fileUrl },
+  })) return null;
+  notify(t("assistant.avatarChanged"));
+  return fileUrl;
 }
 
 export async function resetLocalAssistantAvatar(personaId?: string): Promise<boolean> {

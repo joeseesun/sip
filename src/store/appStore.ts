@@ -1581,7 +1581,13 @@ export function startAiStreamPoll(
           if (res.reset) {
             acc = res.delta;
             offset = res.offset ?? acc.length;
-            if (acc) onText(acc);
+            if (acc) {
+              onText(acc);
+            } else if (nextStatus) {
+              // Backend explicitly cleared stream to enter a tool/synthesis status phase;
+              // clear stale pre-tool text so AiThinkingPill shows the live status immediately.
+              onText("");
+            }
           } else if (res.delta.length > 0) {
             acc += res.delta;
             offset = res.offset ?? offset + res.delta.length;

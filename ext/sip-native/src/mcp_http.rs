@@ -366,6 +366,7 @@ pub(super) fn requires_write(path: &str) -> bool {
                 | "/api/ext/pdf/import-url"
                 | "/api/ext/media/transcribe-url"
                 | "/api/ext/export/epub"
+                | "/api/ext/sync/push"
         )
 }
 

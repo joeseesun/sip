@@ -659,3 +659,156 @@ fn mcp_origin_guard_blocks_dns_rebinding_cross_port_and_extension_mcp() -> anyho
         Ok(())
     })
 }
+
+#[test]
+fn ext_offline_sync_push_and_pull_roundtrip() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = Arc::new(crate::test_state::make_test_state(dir.path()));
+    let endpoint = Arc::new(Endpoint {
+        activity: Arc::new(Activity::default()),
+        state: state.clone(),
+        tokens: PersistedMcpTokens {
+            write_token: "write".into(),
+            read_token: "read".into(),
+        },
+        legacy_token: String::new(),
+        port: AtomicU16::new(0),
+    });
+    state.rt.block_on(async move {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let port = listener.local_addr()?.port();
+        endpoint.port.store(port, Ordering::Relaxed);
+        let mut connections = tokio::task::JoinSet::new();
+        let checks = timeout(Duration::from_secs(15), async {
+            let base = format!("http://127.0.0.1:{port}");
+            let client = reqwest::Client::builder().no_proxy().build()?;
+
+            // 1. 握手包含 offlineSync 能力
+            let hs = client
+                .get(format!("{base}/api/ext/handshake"))
+                .bearer_auth("read")
+                .send()
+                .await?
+                .json::<Value>()
+                .await?;
+            let caps = hs["capabilities"].as_array().cloned().unwrap_or_default();
+            assert!(caps.iter().any(|c| c.as_str() == Some("offlineSync")));
+
+            // 2. 写权限校验：read token 不能 push
+            let denied = client
+                .post(format!("{base}/api/ext/sync/push"))
+                .bearer_auth("read")
+                .json(&json!({"highlights": []}))
+                .send()
+                .await?;
+            assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+
+            // 3. 首次推送离线划线与生词
+            let body = json!({
+                "highlights": [{
+                    "id": "hl_client_1",
+                    "externalId": "ext_hl_1",
+                    "quoteOrig": "Idempotent sync preserves reader notes.",
+                    "quoteZh": "幂等同步能保留读者笔记。",
+                    "note": "Offline thought",
+                    "sourceTitle": "Sync Spec",
+                    "sourceUrl": "https://example.com/sync-spec",
+                    "color": "amber"
+                }],
+                "vocab": [{
+                    "id": "vb_client_1",
+                    "word": "idempotent",
+                    "ipa": "/ˌaɪdəmˈpəʊtənt/",
+                    "meaning": "幂等的",
+                    "sentence": "Idempotent sync preserves reader notes.",
+                    "sourceUrl": "https://example.com/sync-spec",
+                    "familiarity": 2
+                }],
+                "clips": []
+            });
+            let push1 = client
+                .post(format!("{base}/api/ext/sync/push"))
+                .bearer_auth("write")
+                .json(&body)
+                .send()
+                .await?
+                .json::<Value>()
+                .await?;
+            assert_eq!(push1["ok"], true);
+            assert_eq!(push1["pushed"]["highlights"], 1);
+            assert_eq!(push1["pushed"]["vocab"], 1);
+            let server_id = push1["highlightIdMap"]["hl_client_1"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            assert!(!server_id.is_empty());
+
+            // 4. 重复推送保持幂等，不产生重复划线
+            let push2 = client
+                .post(format!("{base}/api/ext/sync/push"))
+                .bearer_auth("write")
+                .json(&body)
+                .send()
+                .await?
+                .json::<Value>()
+                .await?;
+            assert_eq!(push2["ok"], true);
+            assert_eq!(
+                push2["highlightIdMap"]["hl_client_1"].as_str(),
+                Some(server_id.as_str())
+            );
+
+            // 5. sync/pull 返回游标与该 URL 的唯一划线
+            let pulled = client
+                .get(format!("{base}/api/ext/sync/pull?url=https%3A%2F%2Fexample.com%2Fsync-spec"))
+                .bearer_auth("read")
+                .send()
+                .await?
+                .json::<Value>()
+                .await?;
+            assert_eq!(pulled["ok"], true);
+            assert!(pulled["cursor"].as_i64().unwrap_or(0) > 0);
+            assert_eq!(pulled["highlights"].as_array().map(Vec::len), Some(1));
+
+            // 6. 删除墓碑生效
+            let del = client
+                .post(format!("{base}/api/ext/sync/push"))
+                .bearer_auth("write")
+                .json(&json!({
+                    "highlights": [{
+                        "id": "hl_client_1",
+                        "serverId": server_id,
+                        "deletedAt": 1700000000000i64
+                    }]
+                }))
+                .send()
+                .await?
+                .json::<Value>()
+                .await?;
+            assert_eq!(del["ok"], true);
+            let pulled_after = client
+                .get(format!("{base}/api/ext/sync/pull?url=https%3A%2F%2Fexample.com%2Fsync-spec"))
+                .bearer_auth("read")
+                .send()
+                .await?
+                .json::<Value>()
+                .await?;
+            assert_eq!(pulled_after["highlights"].as_array().map(Vec::len), Some(0));
+
+            Ok::<(), anyhow::Error>(())
+        });
+        tokio::pin!(checks);
+        let result = loop {
+            tokio::select! {
+                done = &mut checks => break done,
+                incoming = listener.accept() => {
+                    let (socket, _) = incoming?;
+                    connections.spawn(Arc::clone(&endpoint).serve(socket));
+                }
+            }
+        };
+        connections.shutdown().await;
+        result??;
+        Ok(())
+    })
+}

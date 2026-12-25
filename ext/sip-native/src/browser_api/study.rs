@@ -297,3 +297,140 @@ pub(super) async fn study_word_tips(state: &Arc<SipState>, body_bytes: &[u8]) ->
         ),
     };
 }
+
+/// Aligns Chrome extension word pronunciation with Sip desktop WordCard::PronounceButton:
+/// 1) Word Atlas human US/UK MP3, 2) Sip local system English TTS (Samantha / Daniel).
+pub(super) async fn vocab_speak(state: &Arc<SipState>, body_bytes: &[u8]) -> Reply {
+    let Ok(v) = serde_json::from_slice::<Value>(body_bytes) else {
+        return json_reply(
+            StatusCode::BAD_REQUEST,
+            json!({ "ok": false, "error": "Invalid JSON" }),
+        );
+    };
+    let word = v
+        .get("word")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if word.is_empty() || word.chars().count() > 80 {
+        return json_reply(
+            StatusCode::BAD_REQUEST,
+            json!({ "ok": false, "error": "Invalid word" }),
+        );
+    }
+    let accent = if v
+        .get("accent")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.eq_ignore_ascii_case("uk"))
+    {
+        "uk"
+    } else {
+        "us"
+    };
+
+    // 1. Prefer Word Atlas human pronunciation when available
+    if let Ok(atlas) = crate::word_atlas::lookup_word(state, &word).await {
+        let found = atlas.get("found").and_then(Value::as_bool).unwrap_or(false);
+        let has_accent = if accent == "uk" {
+            atlas.get("hasUk").and_then(Value::as_bool).unwrap_or(false)
+        } else {
+            atlas.get("hasUs").and_then(Value::as_bool).unwrap_or(false)
+        };
+        if found && has_accent {
+            if let Some(id) = atlas.get("id").and_then(Value::as_str) {
+                if let Ok(audio) = crate::word_atlas::fetch_audio(state, id, accent).await {
+                    if let Some(fp) = audio.get("filePath").and_then(Value::as_str) {
+                        if let Ok(bytes) = std::fs::read(fp) {
+                            if !bytes.is_empty() {
+                                return json_reply(
+                                    StatusCode::OK,
+                                    json!({
+                                        "ok": true,
+                                        "source": "atlas",
+                                        "accent": accent,
+                                        "mime": "audio/mpeg",
+                                        "dataUrl": format!("data:audio/mpeg;base64,{}", BASE64_STANDARD.encode(bytes)),
+                                    }),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Fallback to Sip local system English TTS (explicitly selecting Samantha / Daniel on macOS)
+    let engine = if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "system"
+    };
+    let preferred_voice = if cfg!(target_os = "macos") {
+        if accent == "uk" { "Daniel" } else { "Samantha" }
+    } else {
+        ""
+    };
+    let mut tts_res = crate::book_tools::synthesize_book_tts(
+        state,
+        &json!({
+            "engine": engine,
+            "voice": preferred_voice,
+            "text": word,
+            "rate": 0.9,
+        }),
+    )
+    .await;
+    if tts_res.is_err() && !preferred_voice.is_empty() {
+        tts_res = crate::book_tools::synthesize_book_tts(
+            state,
+            &json!({
+                "engine": engine,
+                "voice": "",
+                "text": word,
+                "rate": 0.9,
+            }),
+        )
+        .await;
+    }
+
+    match tts_res {
+        Ok(val) => {
+            let Some(fp) = val.get("filePath").and_then(Value::as_str) else {
+                return json_reply(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({ "ok": false, "error": "No audio generated" }),
+                );
+            };
+            let mime = val
+                .get("mime")
+                .and_then(Value::as_str)
+                .unwrap_or("audio/mp4");
+            match std::fs::read(fp) {
+                Ok(bytes) if !bytes.is_empty() => json_reply(
+                    StatusCode::OK,
+                    json!({
+                        "ok": true,
+                        "source": "system-tts",
+                        "accent": accent,
+                        "mime": mime,
+                        "dataUrl": format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes)),
+                    }),
+                ),
+                Ok(_) => json_reply(
+                    StatusCode::NOT_FOUND,
+                    json!({ "ok": false, "error": "Audio empty" }),
+                ),
+                Err(e) => json_reply(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({ "ok": false, "error": e.to_string() }),
+                ),
+            }
+        }
+        Err(e) => json_reply(
+            StatusCode::BAD_REQUEST,
+            json!({ "ok": false, "error": e.to_string() }),
+        ),
+    }
+}
