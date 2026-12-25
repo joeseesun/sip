@@ -80,7 +80,7 @@ ReleaseNotice.tsx: 在最小桌面窗口挂载 0.5.5 说明卡片，不请求网
 WhatsNew.test.ts: 核对 0.5.5 五条说明与发布清单一致。验证四语离线说明与词典顺序一致。关于页隐藏后续版本。覆盖手动查看与关闭、静默首装、升级去重及热更缓存。
 AiMemory.test.ts: 验证记忆模板、表单回读与主题评分。覆盖四语标题、跨级继承和多行注释。
 Bilingual.tsx: 用合成长文挂载真实阅读器。记录逐批请求并控制首批响应。
-Bilingual.test.ts: 验证分批边界、漏译重试、预取缓存与切文后停止请求。
+Bilingual.test.ts: 覆盖并排图片、图后链接和未闭合地址。 验证分批边界、漏译重试、预取缓存与切文后停止请求。
 ArticleFulltext.test.ts: 验证纯图 RSS 载荷的可见文本长度判定、跨 `personal`/`newsletter_pool`/`qiaomu` 来源的自动全文补抓策略、截断摘要识别以及防正文降级保护。
 Ted.test.ts: 验证 TED 演讲/主题 URL 识别、剪贴板分类标签及官方 `auth.ted.com/session/new` 登录入口契约。
 ClipsHub.tsx: 在 SipShell 中打开剪藏混排的文章和单集。
