@@ -1,6 +1,6 @@
 /**
- * [INPUT]: appIcons 提供当前图标、解锁进度和切换动作。
- * [OUTPUT]: 六款图标可点选。未解锁时展示任务与进度。
+ * [INPUT]: appIcons 提供挑战进度。textHighlights 提供同一套五色。
+ * [OUTPUT]: 六款图标可点选。未解锁时展示足迹、色盘、计时和拼片。
  * [POS]: 外观设置的图标卡片。只在打开或刷新时查询统计。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -11,7 +11,8 @@ import { activeIcon, iconFailed, iconIds, marks, pendingIcon, shelf, updateIcons
 import { t } from "../utils/i18n";
 import { SIP_ACCENT } from "../utils/tokens";
 import { settingAnchor } from "./SettingsJump";
-import { Ico, RefreshCw } from "./Icons";
+import { HIGHLIGHT_PALETTE } from "../utils/textHighlights";
+import { Check, Ico, RefreshCw } from "./Icons";
 
 const label = (id: AppIconId) => t(`iconShelf.${id}`);
 const entry = (id: AppIconId) => shelf()?.items.find(item => item.id === id);
@@ -20,13 +21,80 @@ const usage = () => platform() === "macos" ? t("iconShelf.dock") : t("iconShelf.
 function progress(id: AppIconId) {
   const item = entry(id);
   if (!item) return "…";
-  if (id === "straw") return t("iconShelf.minutes", { n: Math.floor(item.value / 60), total: item.goal / 60 });
   return `${item.value} / ${item.goal}`;
+}
+
+// 七枚拼片沿 S 的笔画依次点亮。完成一天点亮一枚。
+const pieces = [
+  [16,0,7],[0,0,15],[0,8,7],[0,16,23],[16,24,7],[8,32,15],[0,32,7],
+];
+const slots = [0,1,2];
+const elapsed = (index:number) => shelf()?.tracks[index] ?? 0;
+const clock = (sec:number) => Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2,"0");
+
+function QuestMeter(props: { id: AppIconId }) {
+  const count = () => entry(props.id)?.value ?? 0;
+  return (
+    <View class="flex-row items-center justify-center shrink-0">
+      <If when={props.id === "porcelain"}>
+        <View class="flex-row gap-1 items-center" testID="quest-palette">
+          <Each of={HIGHLIGHT_PALETTE}>
+            {(color) => {
+              const found = () => !!shelf()?.colors.includes(color().id);
+              return (
+                <View class="rounded-full items-center justify-center border-2"
+                  style={{width:19,height:19,borderColor:color().dot,backgroundColor:found()?color().dot:"transparent"}}>
+                  <If when={found()}><Ico icon={Check} size={12} class="text-white" /></If>
+                </View>
+              );
+            }}
+          </Each>
+        </View>
+      </If>
+      <If when={props.id === "straw"}>
+        <View class="flex-row gap-2" testID="quest-drinks">
+          <Each of={slots}>
+            {(index) => (
+              <View class="gap-1 items-center">
+                <Text class="text-[11px] text-muted-foreground">{clock(elapsed(index()))}</Text>
+                <View class="bg-secondary rounded-full overflow-hidden" style={{width:38,height:5}}>
+                  <View class="bg-sip-dot rounded-full" style={{width:38 * elapsed(index()) / 300,height:5}} />
+                </View>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={props.id === "blocks"}>
+        <View class="relative" style={{width:23,height:39}} testID="quest-puzzle">
+          <Each of={pieces}>
+            {(piece,index) => (
+              <View class={index() < count() ? "absolute bg-sip-dot" : "absolute bg-muted-foreground/25"}
+                style={{left:piece()[0],top:piece()[1],width:piece()[2],height:7,borderRadius:2}} />
+            )}
+          </Each>
+        </View>
+      </If>
+      <If when={props.id === "apricot"}>
+        <View class="flex-row gap-1" testID="quest-visits">
+          <Each of={slots}>
+            {(index) => (
+              <View class={`items-center justify-center rounded-full h-6 w-6 ${index() < count() ? "bg-sip-dot" : "bg-secondary"}`}>
+                <Text class={`text-[12px] font-semibold ${index() < count() ? "text-white" : "text-muted-foreground"}`}>{index()+1}</Text>
+              </View>
+            )}
+          </Each>
+        </View>
+      </If>
+    </View>
+  );
 }
 
 export function SettingsIconShelf() {
   const inspecting = signal<AppIconId | null>(null);
   const focus = () => inspecting() ?? activeIcon();
+  const showQuest = () => !!inspecting() && !unlocked(focus()) && !pendingIcon() && !iconFailed();
+  const hint = () => focus() === "blocks" && shelf()?.today ? t("iconShelf.stamped") : t("iconShelf.since");
   const status = (id: AppIconId) => id === activeIcon() ? t("iconShelf.using")
     : !unlocked(id) ? progress(id) : shelf()?.newly.includes(id) ? t("iconShelf.new") : t("iconShelf.use");
   const message = () => {
@@ -71,7 +139,15 @@ export function SettingsIconShelf() {
           )}
         </Each>
       </View>
-      <Text testID="icon-shelf-detail" class="text-[12px] text-muted-foreground">{message()}</Text>
+      <View class="flex-row items-center gap-4">
+        <View class="flex-1 gap-1">
+          <Text testID="icon-shelf-detail" class={showQuest() ? "text-[13px] font-medium text-foreground" : "text-[12px] text-muted-foreground"}>{message()}</Text>
+          <If when={showQuest()}>
+            <Text class="text-[12px] text-muted-foreground">{hint()}</Text>
+          </If>
+        </View>
+        <If when={showQuest()}><QuestMeter id={focus()} /></If>
+      </View>
     </View>
   );
 }

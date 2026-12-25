@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 用合成收藏进度和模拟持久化验证选图。记录本机工具调用次数，不运行任何 CLI。真实启动接口与内存中模拟的本机 Agent（Claude Code 3 档 / OpenCode 30 档）及设置持久化。
+ * [INPUT]: 用合成收藏、色盘、分集秒数与拼块和模拟持久化验证选图。记录本机工具调用次数，不运行任何 CLI。真实启动接口与内存中模拟的本机 Agent（Claude Code 3 档 / OpenCode 30 档）及设置持久化。
  * [OUTPUT]: 为 SettingsRedesign.test.tsx 提供隔离的设置中心测试窗口。
  * [POS]: 验证大量模型折叠搜索、场景路由搜索与设置左栏全局搜索跳转。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -62,12 +62,13 @@ sipApi.appIcons = async action => {
   }
   return {
     selected: chosenIcon,
+    colors: ["rose"], tracks: [300, 129, 0], today: true,
     newly: action === "collection" && iconChecks === 2 ? ["apricot"] : [],
     items: [
       { id: "apricot", value: iconChecks >= 2 ? 3 : 2, goal: 3, unlocked: iconChecks >= 2 },
       { id: "porcelain", value: 1, goal: 5, unlocked: false },
-      { id: "straw", value: 180, goal: 600, unlocked: false },
-      { id: "blocks", value: iconChecks >= 2 ? 1 : 0, goal: 3, unlocked: false },
+      { id: "straw", value: 1, goal: 3, unlocked: false },
+      { id: "blocks", value: 4, goal: 7, unlocked: false },
     ],
   };
 };
