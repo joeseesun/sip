@@ -177,10 +177,17 @@
     "story_straw": "Three flavors, one perfect blend. Take a sip?",
     "story_blocks": "Seven pieces light up the S at night."
   },
+  "release057": {
+    "blogs": "Preview the BestBlogs AI Daily Brief, Cursor Blog and Obsidian Blog in Discover before subscribing.",
+    "wechat": "Find 京东零售技术 (JD Retail Tech) and 深焦DeepFocus in the WeChat directory. Your subscriptions stay unchanged.",
+    "media": "Search for Fresh Air or GitHub in Podcasts & Video to preview recent episodes. Turn on desktop captions in the podcast player to follow along while Sip is minimized. Hover over the captions to control playback or change the text color.",
+    "runtime": "The desktop app now uses NSH 0.11.1, which fixes how the native Markdown view handles nested quotes and streamed code blocks.",
+    "fluid": "Large subscription groups open faster. Articles, books and transcripts look up highlights by source. Long replies catch up with incoming text sooner."
+  },
   "release056": {
     "icons": "Meet Tangerine, the new default icon. Switch back to Classic S in Appearance or unlock four more icons by saving, highlighting and playing media.",
-    "chat": "Keep topics in separate chats. Search past conversations, trace a memory to its source and correct it. Turn a selection or the last reply into a diagram. Open images to zoom, browse and download them.",
-    "desktop": "Turn on desktop captions in the podcast player to follow along while Sip is minimized. Hover over the captions to control playback or change the text color.",
+    "chat": "Keep topics in separate chats. Search past conversations, trace a memory to its source and correct it.",
+    "image": "Turn a selection or the last reply into a diagram. Open images to zoom, browse and download them.",
     "feeds": "Drag an OPML file or feed list to the sidebar. New feeds refresh in the background.",
     "clips": "Fixed a freeze when opening a clipping with two images side by side or a link immediately after an image."
   },
