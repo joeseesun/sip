@@ -29,8 +29,8 @@ export default defineConfig({
       name: "Sip · 细品",
       short_name: "Sip",
       description: isSafari
-        ? "网页与视频双语沉浸式阅读学习助手：双语对照翻译、语境划词拆解、生词本高亮、YouTube/B站双语字幕、AI 伴读与一键剪藏（Safari）。"
-        : "网页与视频双语沉浸式阅读学习助手：双语对照翻译、语境划词拆解、生词本高亮、YouTube/B站双语字幕、AI 伴读与一键剪藏。",
+        ? "Bilingual web & video reader with contextual lookup, AI side panel & clipper. 网页与视频双语精读、语境划词、YouTube/B站字幕、AI 伴读与一键剪藏（Safari）。"
+        : "Bilingual web & video reader with contextual lookup, AI side panel & clipper. 网页与视频双语精读、语境划词、YouTube/B站字幕、AI 伴读与一键剪藏。",
       icons: {
         ...toolbarIcons,
         64: "icon/64.png",
