@@ -6535,7 +6535,7 @@ export async function importOpmlViaPicker(): Promise<boolean> {
 
 export async function importOpmlFromDrop(drop: {
   uris?: string[];
-  files?: Array<{ name: string; status: string; file?: { text(): Promise<string> } }>;
+  files?: Array<{ name: string; status: string; file?: { text(): Promise<string> } | null }>;
 }): Promise<boolean> {
   const matchesExt = (name: string) => /\.(?:opml|xml|txt)$/i.test(name.trim());
   const uris = (drop.uris ?? []).filter(matchesExt);
