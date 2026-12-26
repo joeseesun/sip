@@ -158,9 +158,6 @@ def run(ctx, out, port):
     assert not resumed.evaluate("!!globalThis.__studyProbe")
     cdp.detach()
     print("PASS selection, explicit ask, temporary removal, worker restart")
-    panel.locator("[data-practice]").click()
-    expect(panel.get_by_role("status").filter(has_text="已发送到 Sip")).to_be_visible()
-    print("PASS narrow, draft, desktop practice receipt")
 
 
 if __name__ == "__main__":

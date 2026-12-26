@@ -7,6 +7,7 @@
 import type { ClipDocument, ClipResult } from "./clipReceipt.ts";
 import { loadSettings, saveSettings } from "./storage.ts";
 import type {
+  AiCatalogResponse,
   AmbientResponse,
   BridgeStatus,
   EpubExportResponse,
@@ -15,6 +16,7 @@ import type {
   MediaTranscribeResponse,
   PageAskResponse,
   PageSummaryResponse,
+  QuickPromptItem,
   ScannedWordItem,
   SentenceAnalysisResponse,
   SpotlightSearchResponse,
@@ -22,6 +24,7 @@ import type {
   TranslatePersona,
   VisionExplainResponse,
   VocabIndexResponse,
+  VocabSpeakResponse,
   WebHighlightItem,
   WordAtlasData,
   WordMemoryTipsResponse,
@@ -213,6 +216,7 @@ export async function getBridgeStatus(): Promise<BridgeStatus> {
       app?: string;
       version?: string;
       protocolVersion?: number;
+      capabilities?: string[];
       vocabStats?: BridgeStatus["vocabStats"];
     }>("/api/ext/handshake", { method: "GET" }, true);
     return {
@@ -221,6 +225,7 @@ export async function getBridgeStatus(): Promise<BridgeStatus> {
       app: data.app,
       version: data.version,
       protocolVersion: data.protocolVersion,
+      capabilities: Array.isArray(data.capabilities) ? data.capabilities : [],
       vocabStats: data.vocabStats,
     };
   } catch (e) {
@@ -449,12 +454,29 @@ export async function fetchAmbientConnections(payload: {
   });
 }
 
+export async function fetchAiCatalog(): Promise<AiCatalogResponse> {
+  return await sipFetch("/api/ext/ai/catalog", { method: "GET" });
+}
+
+export async function speakVocabWord(
+  word: string,
+  accent: "us" | "uk" = "us",
+): Promise<VocabSpeakResponse> {
+  return await sipFetch("/api/ext/vocab/speak", {
+    method: "POST",
+    body: JSON.stringify({ word, accent }),
+  });
+}
+
 export async function summarizePage(payload: {
   title: string;
   url: string;
   text: string;
   kind?: string;
   force?: boolean;
+  providerId?: string;
+  model?: string;
+  effort?: string;
 }): Promise<PageSummaryResponse> {
   return await sipFetch("/api/ext/ai/summarize", {
     method: "POST",
@@ -468,11 +490,204 @@ export async function askPage(payload: {
   text: string;
   question: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
+  providerId?: string;
+  model?: string;
+  effort?: string;
+  personaPrompt?: string;
+  globalPrompt?: string;
+  extraContexts?: Array<{ label: string; quote: string }>;
 }): Promise<PageAskResponse> {
   return await sipFetch("/api/ext/ai/ask", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export interface AskStreamCallbacks {
+  signal?: AbortSignal;
+  onMeta?: (meta: { engineLabel?: string; isCli?: boolean }) => void;
+  onDelta?: (delta: string) => void;
+  onThink?: (delta: string) => void;
+}
+
+export async function askPageStream(
+  payload: {
+    title: string;
+    url: string;
+    text: string;
+    question: string;
+    history?: Array<{ role: "user" | "assistant"; content: string }>;
+    providerId?: string;
+    model?: string;
+    effort?: string;
+    personaPrompt?: string;
+    globalPrompt?: string;
+    extraContexts?: Array<{ label: string; quote: string }>;
+  },
+  callbacks?: AskStreamCallbacks,
+): Promise<PageAskResponse> {
+  let settings = await loadSettings();
+  if (!settings.token) {
+    const paired = await autoPair(settings.bridgeUrl);
+    if (paired.connected) settings = await loadSettings();
+    else throw new Error(paired.error || "未连接 Sip");
+  }
+  const doFetch = (token: string) =>
+    fetch(`${normalizeBridgeUrl(settings.bridgeUrl)}/api/ext/ai/ask/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+        Authorization: `Bearer ${token}`,
+        "X-Sip-Extension": "1",
+      },
+      body: JSON.stringify(payload),
+      signal: callbacks?.signal,
+    });
+
+  let res = await doFetch(settings.token);
+  if (res.status === 401) {
+    const paired = await autoPair(settings.bridgeUrl);
+    if (paired.connected) {
+      settings = await loadSettings();
+      res = await doFetch(settings.token);
+    }
+  }
+  if (res.status === 404 || res.status === 405) {
+    return await askPage(payload);
+  }
+  if (!res.ok) {
+    const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+    return { ok: false, error: errJson.error || `请求失败（HTTP ${res.status}）` };
+  }
+  const ctype = (res.headers.get("content-type") || "").toLowerCase();
+  if (!ctype.includes("text/event-stream") || !res.body) {
+    const json = (await res.json().catch(() => ({}))) as PageAskResponse;
+    return json;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let answer = "";
+  let engineLabel: string | undefined;
+  let isCli: boolean | undefined;
+  let providerId: string | undefined;
+  let model: string | undefined;
+  let durationMs: number | undefined;
+  let ttftMs: number | undefined;
+  let cached: boolean | undefined;
+  let finalResult: PageAskResponse | null = null;
+
+  const dispatchBlock = (block: string) => {
+    const lines = block.split("\n");
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const line of lines) {
+      if (line.startsWith("event:")) eventName = line.slice(6).trim();
+      else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+    }
+    const rawData = dataLines.join("\n").trim();
+    if (!rawData || rawData === "[DONE]") return;
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(rawData) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (eventName === "meta") {
+      engineLabel = typeof data.engineLabel === "string" ? data.engineLabel : engineLabel;
+      isCli = typeof data.isCli === "boolean" ? data.isCli : isCli;
+      providerId = typeof data.providerId === "string" ? data.providerId : providerId;
+      model = typeof data.model === "string" ? data.model : model;
+      callbacks?.onMeta?.({ engineLabel, isCli });
+    } else if (eventName === "think") {
+      const chunk = typeof data.delta === "string" ? data.delta : "";
+      if (chunk) callbacks?.onThink?.(chunk);
+    } else if (eventName === "delta") {
+      const chunk = typeof data.delta === "string" ? data.delta : "";
+      if (chunk) {
+        answer += chunk;
+        callbacks?.onDelta?.(chunk);
+      }
+    } else if (eventName === "done") {
+      const finalAnswer = typeof data.answer === "string" && data.answer.trim() ? data.answer : answer.trim();
+      durationMs = typeof data.durationMs === "number" ? data.durationMs : durationMs;
+      ttftMs = typeof data.ttftMs === "number" ? data.ttftMs : ttftMs;
+      cached = typeof data.cached === "boolean" ? data.cached : cached;
+      engineLabel = typeof data.engineLabel === "string" ? data.engineLabel : engineLabel;
+      isCli = typeof data.isCli === "boolean" ? data.isCli : isCli;
+      providerId = typeof data.providerId === "string" ? data.providerId : providerId;
+      model = typeof data.model === "string" ? data.model : model;
+      finalResult = {
+        ok: true,
+        answer: finalAnswer,
+        engineLabel,
+        isCli,
+        providerId,
+        model,
+        ttftMs,
+        cached,
+        durationMs,
+      };
+    } else if (eventName === "error") {
+      finalResult = {
+        ok: false,
+        error: typeof data.error === "string" ? data.error : "流式生成失败",
+        ...(answer.trim() ? { answer: answer.trim() } : {}),
+      };
+    }
+  };
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+    let sep = buffer.indexOf("\n\n");
+    while (sep >= 0) {
+      dispatchBlock(buffer.slice(0, sep));
+      buffer = buffer.slice(sep + 2);
+      sep = buffer.indexOf("\n\n");
+    }
+  }
+  buffer += decoder.decode().replace(/\r\n/g, "\n");
+  if (buffer.trim()) dispatchBlock(buffer);
+
+  if (finalResult) return finalResult;
+  if (answer.trim()) {
+    return { ok: true, answer: answer.trim(), engineLabel, isCli, providerId, model, ttftMs, cached, durationMs };
+  }
+  return { ok: false, error: "未收到有效流式回答" };
+}
+
+/** Fire-and-forget bridge pre-warm for CLI/ACP process pools and API TLS sockets. */
+export async function warmBridgeAi(payload?: {
+  providerId?: string;
+  model?: string;
+}): Promise<boolean> {
+  try {
+    const settings = await loadSettings();
+    if (!settings.token) return false;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 3000);
+    try {
+      const res = await fetch(`${normalizeBridgeUrl(settings.bridgeUrl)}/api/ext/ai/warm`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${settings.token}`,
+          "X-Sip-Extension": "1",
+        },
+        body: JSON.stringify(payload ?? {}),
+        signal: ac.signal,
+      });
+      return res.ok;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return false;
+  }
 }
 
 export async function importPdfUrl(
@@ -519,51 +734,6 @@ export async function updateHighlightTranslation(
   });
 }
 
-type PracticeReceipt = { ok: true; highlightId: string } | { ok: false; error: string };
-let practice: { id: string; controller: AbortController; reply: Promise<PracticeReceipt> } | undefined;
-
-// 所有标签共用一个桌面窗口。合并同一条请求，取消上一条尚未提交的练习。
-export function practiceHighlight(id: string): Promise<PracticeReceipt> {
-  if (practice?.id === id) return practice.reply;
-  practice?.controller.abort();
-  const controller = new AbortController();
-  const reply = sendPractice(id, controller).finally(() => {
-    if (practice?.controller === controller) practice = undefined;
-  });
-  practice = { id, controller, reply };
-  return reply;
-}
-
-// 协议 4 也包含只支持改译的旧版。仅在读者点击后核对练习能力。
-async function sendPractice(id: string, controller: AbortController): Promise<PracticeReceipt> {
-  const signal = controller.signal;
-  const timeout = setTimeout(() => controller.abort(), 6000);
-  const interrupted = (): PracticeReceipt => ({
-    ok: false, error: practice?.controller === controller ? "Sip 暂时没有回应，请重试。" : "已切换到另一条划线。",
-  });
-  try {
-    const info = await sipFetch<{ ok: boolean; capabilities?: string[] }>("/api/ext/handshake", { signal });
-    if (signal.aborted) return interrupted();
-    if (!info?.ok) return { ok: false, error: "请打开 Sip 后重试。" };
-    if (!Array.isArray(info.capabilities) || !info.capabilities.includes("highlightPractice")) {
-      return { ok: false, error: "请更新 Sip 桌面端后再试。" };
-    }
-    const reply = await sipFetch<{ ok: boolean; highlightId?: string }>("/api/ext/highlight/practice", {
-      method: "POST", body: JSON.stringify({ id }), signal,
-    });
-    if (signal.aborted) return interrupted();
-    if (reply?.ok === true && reply.highlightId === id) return { ok: true, highlightId: id };
-    return { ok: false, error: "未能确认这条划线，请重试。" };
-  } catch (error) {
-    if (signal.aborted) return interrupted();
-    if (error instanceof TypeError) return { ok: false, error: "请打开 Sip 后重试。" };
-    if (error instanceof SyntaxError) return { ok: false, error: "未能确认这条划线，请重试。" };
-    throw error;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 export async function deleteHighlight(id: string): Promise<{ ok: boolean }> {
   return await sipFetch("/api/ext/highlight/delete", {
     method: "POST",
@@ -604,6 +774,19 @@ export async function searchKnowledge(
   });
 }
 
+export async function openKnowledgeHitInSip(payload: {
+  kind: string;
+  id: string;
+  sourceKind?: string;
+  url?: string;
+  query?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  return await sipFetch("/api/ext/search/open", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function exportBilingualEpub(payload: {
   title: string;
   author?: string;
@@ -618,9 +801,94 @@ export async function exportBilingualEpub(payload: {
   });
 }
 
+export async function syncPushToSip(payload: {
+  highlights?: unknown[];
+  vocab?: unknown[];
+  clips?: unknown[];
+}): Promise<{
+  ok: boolean;
+  cursor?: number;
+  pushed?: { highlights: number; vocab: number; clips: number };
+  highlightIdMap?: Record<string, string>;
+  vocabIdMap?: Record<string, string>;
+  clipIdMap?: Record<string, string>;
+  error?: string;
+}> {
+  return await sipFetch("/api/ext/sync/push", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function syncPullFromSip(
+  since = 0,
+  url?: string,
+): Promise<{
+  ok: boolean;
+  cursor?: number;
+  highlights?: WebHighlightItem[];
+  vocabStats?: BridgeStatus["vocabStats"];
+  error?: string;
+}> {
+  const params = new URLSearchParams();
+  if (since > 0) params.set("since", String(since));
+  if (url) params.set("url", url);
+  const qs = params.toString();
+  return await sipFetch(`/api/ext/sync/pull${qs ? `?${qs}` : ""}`, { method: "GET" });
+}
+
 export function localVoice(action: string, data: unknown, fromPopup = false) {
   if (!["models", "start", "progress", "stop", "recognize", "speak"].includes(action) && !(action === "install" && fromPopup)) {
     throw new Error("无法执行此语音操作");
   }
   return sipFetch("/api/ext/voice/" + action, {method:"POST",body:JSON.stringify(data ?? {})});
+}
+
+function isNotFoundError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /\bHTTP 404\b/i.test(msg);
+}
+
+export async function fetchSipQuickPrompts(): Promise<{
+  ok: boolean;
+  initialized: boolean;
+  prompts: QuickPromptItem[] | null;
+  unsupported?: boolean;
+  error?: string;
+}> {
+  try {
+    return await sipFetch("/api/ext/quick-prompts", { method: "GET" });
+  } catch (err) {
+    if (isNotFoundError(err)) {
+      return { ok: false, initialized: false, prompts: null, unsupported: true };
+    }
+    return {
+      ok: false,
+      initialized: false,
+      prompts: null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function saveSipQuickPrompts(prompts: QuickPromptItem[]): Promise<{
+  ok: boolean;
+  prompts?: QuickPromptItem[];
+  unsupported?: boolean;
+  error?: string;
+}> {
+  try {
+    return await sipFetch("/api/ext/quick-prompts/save", {
+      method: "POST",
+      body: JSON.stringify({ prompts }),
+    });
+  } catch (err) {
+    if (isNotFoundError(err)) {
+      return { ok: false, unsupported: true };
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
