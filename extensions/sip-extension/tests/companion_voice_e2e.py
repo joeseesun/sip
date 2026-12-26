@@ -1,5 +1,5 @@
 """
-[INPUT]: 构建后的 Chrome 伴读侧栏。替换浏览器识别服务和网页消息。
+[INPUT]: 构建后的 Chrome 伴读侧栏。替换识别服务、网页消息与问答流式端口。
 [OUTPUT]: 验证可信点击、选区、识别预览、取消、切页与手动提问。
 [POS]: 在临时 Chromium 运行真实输入框。禁用真实音频设备和外网。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -24,6 +24,20 @@ window.browser = {
     sendMessage: async () => ({ title: source, text: '本页内容讲述光的散射。', url: 'https://example.invalid/' + source }),
   },
   runtime: {
+    connect: ({name}) => {
+      if (name !== "sip-ai-stream") throw new Error(name);
+      let receive;
+      return {
+        onMessage: { addListener: fn => { receive = fn; } },
+        onDisconnect: { addListener: () => {} },
+        disconnect: () => {},
+        postMessage: msg => {
+          if (msg.type !== "START") return;
+          questions.push(msg.payload.question);
+          queueMicrotask(() => receive({type:"DONE", requestId:msg.requestId, answer:"示例回答"}));
+        }
+      };
+    },
     sendMessage: async msg => {
       if (msg.type === "SIP_AI_ASK") questions.push(msg.question);
       return { ok: true, answer: "示例回答" };

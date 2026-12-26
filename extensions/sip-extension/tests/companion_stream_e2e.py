@@ -169,6 +169,13 @@ def check_reading(panel, worker, evidence, article, ext_id):
     panel.locator("[data-act=open-more]").click()
     slider = panel.locator("#cbFontSize")
     body = panel.locator("[data-stream-md] p").first
+    bounds = slider.bounding_box()
+    y = bounds["y"] + bounds["height"] / 2
+    panel.mouse.move(bounds["x"] + 9, y)
+    panel.mouse.down()
+    panel.mouse.move(bounds["x"] + bounds["width"] - 1, y, steps=14)
+    expect(body).to_have_css("font-size", "20px")
+    panel.mouse.up()
     slider.evaluate("""el => {
         window.originalSlider = el;
         el.value = "17.5";
