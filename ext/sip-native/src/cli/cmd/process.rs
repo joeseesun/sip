@@ -1,20 +1,20 @@
 /**
- * [INPUT]: content::{acquire_content_bundle, build_grounded_summary_prompt, smart_excerpt, SummaryStyle}, resolver::resolve_target, sip_native::{ambient_brain, daily_briefing, media, state::SipState}, subcast_core::{ai, db, llm, ops, settings}
+ * [INPUT]: content::{acquire_content_bundle, build_grounded_summary_prompt, smart_excerpt, SummaryStyle}, resolver::resolve_target, crate::{ambient_brain, daily_briefing, media, state::SipState}, subcast_core::{ai, db, llm, ops, settings}
  * [OUTPUT]: SummarizeArgs, AskArgs, TranslateArgs, TranscribeArgs, CardsArgs, BriefingArgs and streaming AI processing handlers
- * [POS]: Grounded, lightning-fast AI processing commands (summarize/ask/translate/transcribe/cards/briefing) for ext/sip-cli
+ * [POS]: Grounded, lightning-fast AI processing commands (summarize/ask/translate/transcribe/cards/briefing) for ext/sip-native/src/cli
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::content::{
+use crate::cli::content::{
     acquire_content_bundle, build_grounded_summary_prompt, smart_excerpt, AcquireOpts,
     SummaryStyle,
 };
-use crate::exit::CliError;
-use crate::output::{write_output_or_stdout, CliProgressSink, Out};
-use crate::resolver::ResolvedTarget;
-use crate::resolver::resolve_target;
+use crate::cli::exit::CliError;
+use crate::cli::output::{write_output_or_stdout, CliProgressSink, Out};
+use crate::cli::resolver::ResolvedTarget;
+use crate::cli::resolver::resolve_target;
 use clap::Args;
 use serde_json::json;
-use sip_native::{ambient_brain, daily_briefing, media, state::SipState};
+use crate::{ambient_brain, daily_briefing, media, state::SipState};
 use std::path::PathBuf;
 use std::sync::Arc;
 use subcast_core::{ai, ctx::ProgressSink, db, llm, ops, settings};

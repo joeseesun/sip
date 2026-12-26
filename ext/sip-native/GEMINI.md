@@ -2,6 +2,8 @@
 > L2 | Parent: ../../AGENTS.md
 
 src/macos_app_icon.m: 主队列绘制带透明边距的 Dock 图标。
+src/macos_safari.m: 检查当前应用包的内置扩展。通过 SafariServices 查询状态或打开设置。
+src/safari_extension.rs: 仅允许桌面查询状态和打开扩展设置。
 src/app_icons.rs: 首次启动划定新挑战起点。按来源、颜色、单集和本地日期结算图标。
 Member list
 src/ai_card_state.rs: 保存学习卡片状态和与原文的绑定。按内容版本批量读取。
@@ -16,7 +18,7 @@ src/macos_vision_ocr.m: 从 PDF 首页生成 JPEG。PDFKit 绘制书页。Vision
 src/macos_media_session.m: 把朗读状态送到系统媒体控制器。
 src/everyinfra.rs: 使用独立 45 秒客户端、断连重试与直连兜底查询内容和订阅，并返回中文错误原因。缓存结果十分钟。
 Cargo.toml: 三端通过 unicode-normalization 归一化助理检索文本。助理和阅读器共用 markdown-rs 1.0。三平台共用 unicode-segmentation 1.14 切分原句。macOS 用 objc2-app-kit 读取 NSEvent。macOS 用 read-fonts 解析打印字体。lopdf 与 unicode-normalization 修正系统字体检索。Hyper 提供本机 HTTP/1 服务。html-escape 解码已知 HTML 排版实体。Windows Shell 提供文件定位和回收站。libloading 加载本机引擎。tempfile 隔离临时目录。链接仓库内嵌的 `ext/subcast-core` 核心库，彻底摆脱外部兄弟目录依赖。 Native nshm crate manifest linking nsh-core 0.11.1, bundled subcast-core, SQLite, HTTP, XML, notify FSEvents watcher, and Tokio runtime.
-build.rs: 编译 Dock 图标桥接。会话检索链接 NaturalLanguage。macOS 链接 Vision、PDFKit 和 MediaPlayer。优先读取发布目标版本。仅在未指定时跟踪 nsh.json 中的版本。仅在 macOS 编译麦克风授权、Cookie、PDF、WebKit 视频和原生分镜桥。跟踪画布与角色头文件变化。链接 WebKit、AVFoundation、CoreText 等系统框架。
+build.rs: 链接 SafariServices。编译 Dock 图标桥接。会话检索链接 NaturalLanguage。macOS 链接 Vision、PDFKit 和 MediaPlayer。优先读取发布目标版本。仅在未指定时跟踪 nsh.json 中的版本。仅在 macOS 编译麦克风授权、Cookie、PDF、WebKit 视频和原生分镜桥。跟踪画布与角色头文件变化。链接 WebKit、AVFoundation、CoreText 等系统框架。
 assets/hackerbooks.bin: 由打包脚本生成，不提交。默认保留全量 15,362 本书目、榜单与话题索引；单本详情与封面首次浏览按需缓存。
 assets/starter-books/covers/catalog.json: 记录六张封面的来源、许可与哈希。
 src/hackerbooks.rs: 离线读取精简目录与榜单；单本详情（`fetch_detail`）与封面（`fetch_cover`）首次浏览按需拉取并永久缓存本地磁盘。
@@ -26,7 +28,8 @@ assets/qiaomu-source-descriptions.json: 201 Qiaomu Featured source descriptions 
 src/font_assets.rs: 内嵌压缩默认霞鹜文楷（`wenkai.ttf.gz`），并提供四套可选内置字体的按需镜像下载、SHA-256 校验与本地缓存，供原生界面与阅读器共用单副本。
 src/font_catalog.rs: 固定三款 ButTaiwan 字体的版本、大小和 SHA-256。单款预览只存一份已验字节。添加成功释放预览。
 src/book_fonts.rs: 本机文件与开源字体按内容入库。保留旧名。同名不同内容编号区分。按受管路径读取和移除。
-src/lib.rs: 图标接口只向桌面开放。注册伴读取图模块。注册 Pinterest 来源解析。/social/pinterest-boards 只向桌面返回候选画板。SipEngine.request 单独分发语音输入。通用路由不暴露麦克风输入。注册正文媒体解析与回归。注册选文偏好和隔离反馈测试。shortcutPointer 只向 NSH 返回屏幕坐标。注册 book_fonts 和 font_catalog。注册书籍入库模块。为诊断、MCP 与 CLI 提供 APP_VERSION。注册 rss_xml 和 rss_bookmarks。注册 rss_unsubscribe。声明 activity_history、card_ai、system_fonts、study、http_client、shadow_rpc、pdf_export 与 hn/hn_discussion/weibo/xiaohongshu/zhihu 模块。 转写子进程在窗口启动前分流至各自引擎。 NSH #[native_module("sip-native")] entry exporting SipEngine.request(route, body).
+src/cli/: 共享命令处理、输出、检索与 stdio MCP。macOS 默认编入。其他平台仅独立 CLI 通过 cli 特性启用。
+src/lib.rs: 在注册窗口前处理 --asr-worker 和 --sip-cli。Safari 与图标接口只向桌面开放。注册伴读取图模块。注册 Pinterest 来源解析。/social/pinterest-boards 只向桌面返回候选画板。SipEngine.request 单独分发语音输入。通用路由不暴露麦克风输入。注册正文媒体解析与回归。注册选文偏好和隔离反馈测试。shortcutPointer 只向 NSH 返回屏幕坐标。注册 book_fonts 和 font_catalog。注册书籍入库模块。为诊断、MCP 与 CLI 提供 APP_VERSION。注册 rss_xml 和 rss_bookmarks。注册 rss_unsubscribe。声明 activity_history、card_ai、system_fonts、study、http_client、shadow_rpc、pdf_export 与 hn/hn_discussion/weibo/xiaohongshu/zhihu 模块。 转写子进程在窗口启动前分流至各自引擎。 NSH #[native_module("sip-native")] entry exporting SipEngine.request(route, body).
 src/activity_history.rs: 清空任务只移除 PDF、下载和普通任务记录。使用本机文件管理器显示产出目录。SQLite 持久化后台任务和 AI 产出。`/activity/*` 提供历史、清理、回填和目录定位。按清理水位扫描 `generated-videos/` 与 `generated-images/`。跳过带 `.pending` 的视频目录。
 src/ai_notes.rs: /ai/refine-note 提炼三类伴读的勾选消息。完整保留原文引用。空消息或超出输入限制时拒绝请求。移除推理块，返回笔记标题与 Markdown。
 src/ai_memory.rs: 引导式 AI 阅读记忆生成器（`/ai/memory-generate`），采样本机订阅源、书架藏书、视听节目与近期金句足迹，结合用户勾选的话题/降权/风格偏好与旧版 `MEMORY.md`，由已配置模型生成兼容推荐引擎的规范中文 `MEMORY.md`。

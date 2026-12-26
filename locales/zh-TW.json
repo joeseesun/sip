@@ -178,11 +178,11 @@
     "story_blocks": "七塊拼齊，夜色裡的 S 亮了。"
   },
   "release057": {
-    "blogs": "「探索發現」新增 BestBlogs AI 早報、Cursor 和 Obsidian 等來源。可以先預覽，再決定是否訂閱。",
-    "wechat": "微信公眾號目錄新增京东零售技术、深焦等帳號。現有訂閱維持不變。",
-    "media": "在「Podcast 與影片」搜尋 Fresh Air 或 GitHub，查看最新節目。",
-    "runtime": "桌面版升級至 NSH 0.11.1，修正原生 Markdown 元件處理多層引文和串流輸出的程式碼區塊時的問題。",
-    "fluid": "大量訂閱群組展開更快。切換文章、電子書和字幕時，畫線依目前來源讀取。長回覆能更快跟上生成進度。"
+    "safari": "Mac 版內建 Safari 延伸功能。在「設定 → 外部連線」開啟 Safari 設定並啟用。圖片翻譯、選字和雙語摘錄的視窗都能拖曳和固定。",
+    "media": "播放有時間軸的 Podcast 時，點螢幕圖示開啟桌面字幕。縮小 Sip 也能跟讀，移入游標可調整速度和字色。感謝 @T-Programmer。",
+    "sources": "「探索發現」新增 BestBlogs AI 早報、Cursor、Obsidian、京東零售技術和 Fresh Air 等來源。可先預覽，原有訂閱不變。",
+    "fluid": "展開大型群組、切換畫線和閱讀 AI 長回覆更流暢。修正知識本空白提示，放大 Windows 圖示。NSH 0.11.1 改善多層引文和串流程式碼區塊的顯示。",
+    "cli": "Mac 命令列與 Sip 共用引擎，安裝檔更小。無需先開啟應用程式，原有指令與腳本仍可使用。感謝 @meritozh。"
   },
   "release056": {
     "icons": "預設圖示換成鮮橘貓。在「設定 → 外觀與介面」可換回經典 S，也能透過收藏、畫線和收聽或觀看節目解鎖四款新圖示。",
@@ -1245,6 +1245,21 @@
     "audioSubtitles": "播放器下方字幕",
     "showAudioSubs": "顯示隨聽字幕",
     "hideAudioSubs": "隱藏隨聽字幕",
+    "desktopSubtitles": "桌面字幕",
+    "showDesktopSubs": "顯示桌面字幕",
+    "hideDesktopSubs": "隱藏桌面字幕",
+    "startPlayback": "開始播放",
+    "pausePlayback": "暫停播放",
+    "skipBack": "倒轉 15 秒",
+    "skipForward": "快轉 30 秒",
+    "mute": "靜音",
+    "unmute": "取消靜音",
+    "playbackRate": "播放速度",
+    "playbackControls": "返回播放控制",
+    "captionColor": "字幕顏色",
+    "hue": "色相",
+    "saturationBrightness": "飽和度與亮度",
+    "colorSaveFailed": "無法儲存桌面字幕顏色",
     "replaySentence": "重聽這句",
     "nextSentence": "下一句",
     "videoOverlayToggle": "畫面疊加雙語字幕",
@@ -1269,6 +1284,16 @@
   "ai": {
     "companionTitle": "AI 伴讀問答",
     "shufflePrompts": "換一批"
+  },
+  "safariExtension": {
+    "title": "Sip · Safari 延伸功能",
+    "enabled": "已啟用",
+    "disabled": "未啟用",
+    "guide": "已隨 Sip 安裝。在 Safari 中勾選「Sip · 细品」，按需允許存取網站。",
+    "ready": "在獲准的網站使用雙語翻譯、圖片翻譯和 AI 伴讀。按下圖釘即可固定浮動視窗。",
+    "open": "開啟 Safari 設定",
+    "manual": "請在 Safari 的「設定 → 延伸功能」中找到「Sip · 细品」。",
+    "missing": "請安裝完整版 Mac 版 Sip，從「應用程式」開啟 Sip 後再啟用延伸功能。"
   },
   "browserExtension": {
     "title": "喬木剪藏 · Chrome 延伸功能",

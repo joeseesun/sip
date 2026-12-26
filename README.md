@@ -78,6 +78,19 @@
 2. 在扩展设置中找到「Sip · 细品」，确认已配对，开启 X 书签同步。
 3. 在 X 点击收藏，看到保存提示后，在 Sip 中查看书签。也可以把网页和划线送入 Sip。关闭同步可停止后续自动保存。
 
+## 在 Safari 阅读网页
+
+从 Mac 版 Sip 0.5.7 起，Safari 扩展随应用安装。打开 Sip 的**设置 → 外部连接 → Sip · Safari 扩展**，点「打开 Safari 设置」。勾选「Sip · 细品」，再为想读的网站授权。已打开的网页请刷新一次。
+
+点 Safari 工具栏里的小猫，可以双语翻译当前页、收藏文章或打开 AI 伴读。译图、划词和双语摘录的弹窗都能拖动标题栏。点图钉后，滚动网页或点别处也能保留结果。点六个小点可以左右换边。
+
+<details>
+<summary>查看 Safari 工具栏里的翻译和伴读入口</summary>
+
+<img src="docs/images/safari-popup.png" width="340" alt="Safari 工具栏中的 Sip 弹窗，提供双语翻译、收藏、网页伴读和独立窗口">
+
+</details>
+
 <a id="features"></a>
 
 ## 核心能力全景
@@ -121,6 +134,7 @@ Sip 是一款基于 **Native Shell（NSH 0.11.1）+ Rust** 的原生桌面 AI �
 - **多平台与本地视听**：原生接入 Apple Podcasts、YouTube（官方无边框播放器 + 三级流容灾）、B 站（扫码登录、关注导入、官方/AI 字幕与原声转写）、TED（官方英中双语字幕直取与片单导入），以及直接拖入本地音视频文件托管转写。
 - **离线与云端双轨转写**：默认集成 Qwen3-ASR，支持 Apple Silicon Mac 与 Windows x64 按需启用 Cohere 离线转写（Windows 提供 Vulkan / CPU 加速与自动回退，可暂停与继续）、云端转写及社区共享字幕，字幕覆盖前自动保留上一版快照。
 - **画面内字幕与跟读教练**：视频画面内叠加可点词双语字幕（3 套场景预设、中/英 6 色独立配色），点词查词自动冻结当前句并暂停播放；内置行内跟读教练条（Shadowing），结合本地或云端 ASR 实时声纹与逐词评分。
+- **桌面字幕**　播放有时间轴字幕的播客时，点播放栏的显示器图标。最小化 Sip 后也能看当前句。拖动字幕调整位置，悬停可暂停、前后跳转、静音、调倍速和[字色](docs/images/desktop-captions.png)。
 - **听播客时跟读**　左右分栏时，有时间轴的音频会在播放器下方显示当前句。点当前句重听，点「下一句」跳转。空间不足时优先保留当前句。用倍速旁的字幕按钮可单独开关。
 - **伴读标签**　字幕和问答固定。点标签旁的箭头，自选精读、卡片和导读。按 `T` 切换时间戳，也可以进入专注模式或按句朗读。
 
@@ -356,6 +370,8 @@ sha256sum -c Sip-*-linux-x86_64.tar.gz.sha256 &&
 <a id="thanks"></a>
 ## 致谢
 
+- 感谢 [@meritozh](https://github.com/meritozh) 让[Mac 命令行与 Sip 共用同一套引擎](https://github.com/joeseesun/sip/pull/75)，减小安装包，保留独立命令行构建。
+- 感谢 [@T-Programmer](https://github.com/T-Programmer) 贡献[播客桌面字幕与悬停播放控制](https://github.com/joeseesun/sip/pull/69)。
 - 感谢 [@power3000](https://github.com/power3000) 贡献 Windows 适配和多引擎翻译改进，也感谢[所有贡献者](https://github.com/joeseesun/sip/graphs/contributors)和提交复现步骤、订阅样本的读者。
 - 感谢 [BestBlogs](https://github.com/ginobefun/BestBlogs) 公开维护 OPML 订阅包，感谢 [中文独立博客列表](https://github.com/timqian/chinese-independent-blogs)、[TelaRead](https://telaread.com/discover/blogs) 和持续提供 RSS 的作者们。Sip 从这些目录中筛选订阅地址，文章由各站点提供。
 - [Native Shell](https://github.com/longbridge/nsh) 提供桌面窗口与原生控件，[Foliate.js](https://github.com/johnfactotum/foliate-js) 和 [PDF.js](https://github.com/mozilla/pdf.js) 负责书页渲染，[SubCast](https://github.com/joeseesun/subcast) 提供音视频和转写能力。更多项目与许可见[第三方声明](NOTICE.md)。
@@ -375,6 +391,10 @@ Sip 自有代码使用 [AGPL-3.0-only](LICENSE)。第三方组件、字体、书
 **Install.** On macOS 14+, run `brew install --cask joeseesun/tap/sip`. For [Windows x64](https://sip.qiaomu.ai/en/download/#windows) and [Ubuntu 24.04 x64 preview](https://sip.qiaomu.ai/en/download/#linux), verify SHA-256 and extract the archive. Run `Sip.exe` or `./Sip`. Download updates manually on these platforms. Since v0.4.7, Windows users can check for a new ZIP in Settings. Quit Sip and extract the entire archive to a new folder before launching the updated executable.
 
 **Export an A4 PDF on Windows or macOS.** Choose **Export as A4 PDF** from the article menu or export a Deep Read, Guide, Q&A, or transcript. Deep Read and Guide share a font. Q&A uses its own font. Articles and transcripts use their respective fonts and your English font preference. Code stays monospaced. Sip numbers duplicate titles in Downloads. On Windows, PDF export and explainer videos use [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+**Keep captions on your desktop.** For a podcast with timed captions, click the monitor icon on the player. Drag the current lines to move them. Hover to control playback, change the speed, or pick a color.
+
+**Read in Safari.** Sip for Mac 0.5.7 and later includes the Safari extension. In Sip, go to Settings → Integrations → Sip for Safari and open Safari Settings. Enable Sip, grant access to the sites you choose, then reload any open pages. Drag a translation card by its header, click the dots to switch sides, or pin it to keep it visible while you scroll.
 
 **Clip from Chrome.** Open Sip 0.4.1 or later and pair [Qiaomu Clipper](https://chromewebstore.google.com/detail/jniolfihillilkoajpnonlbkhfkiicoo) 1.20.0 or later in extension settings. Enable X bookmark sync to save new bookmarks locally. If the store lists an earlier version, wait for the update.
 

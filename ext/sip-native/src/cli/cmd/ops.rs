@@ -1,16 +1,16 @@
 /**
- * [INPUT]: sip_native::{APP_VERSION, capabilities, diagnostics, router, state::SipState}, content, resolver
+ * [INPUT]: crate::{APP_VERSION, capabilities, diagnostics, router, state::SipState}, content, resolver
  * [OUTPUT]: Off-runtime safe bridges (`run_capability_off_rt`, `run_rpc_off_rt`), `sip cap list/run`, `print_skill_doc`, deduplicated stdio `sip mcp` (40 official capabilities + `sip_fetch_content`), `sip rpc`, `sip doctor`
- * [POS]: Single-source-of-truth MCP ↔ CLI convergence layer for ext/sip-cli
+ * [POS]: Single-source-of-truth MCP ↔ CLI convergence layer for ext/sip-native/src/cli
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::content::{acquire_content_bundle, AcquireOpts};
-use crate::exit::CliError;
-use crate::output::Out;
-use crate::resolver::resolve_target;
+use crate::cli::content::{acquire_content_bundle, AcquireOpts};
+use crate::cli::exit::CliError;
+use crate::cli::output::Out;
+use crate::cli::resolver::resolve_target;
 use clap::{Args, Subcommand};
 use serde_json::{json, Value};
-use sip_native::{capabilities, diagnostics, router, state::SipState};
+use crate::{capabilities, diagnostics, router, state::SipState};
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 use subcast_core::{ctx::NoopSink, settings};
@@ -71,7 +71,7 @@ pub async fn run_capability_off_rt(
     match rx.await {
         Ok(Ok(val)) => Ok(val),
         Ok(Err(e)) => Err(CliError::from_anyhow(e)),
-        Err(_) => Err(CliError::new(crate::exit::ERR, "runtime", "capability worker thread exited unexpectedly")),
+        Err(_) => Err(CliError::new(crate::cli::exit::ERR, "runtime", "capability worker thread exited unexpectedly")),
     }
 }
 
@@ -85,7 +85,7 @@ pub async fn run_rpc_off_rt(route: String, body: String) -> Result<Value, CliErr
     match rx.await {
         Ok(Ok(raw)) => Ok(serde_json::from_str(&raw).unwrap_or(Value::String(raw))),
         Ok(Err(e)) => Err(CliError::from_anyhow(e)),
-        Err(_) => Err(CliError::new(crate::exit::ERR, "runtime", "rpc worker thread exited unexpectedly")),
+        Err(_) => Err(CliError::new(crate::cli::exit::ERR, "runtime", "rpc worker thread exited unexpectedly")),
     }
 }
 
@@ -102,9 +102,9 @@ pub fn run_doctor(state: &Arc<SipState>, _args: DoctorArgs, out: Out) -> Result<
         .unwrap_or(0);
     let cap_count = capabilities::all_capabilities().len();
     let payload = json!({
-        "version": sip_native::APP_VERSION,
+        "version": crate::APP_VERSION,
         "dataDir": state.data_dir,
-        "headless": sip_native::state::is_headless_cli_mode(),
+        "headless": crate::state::is_headless_cli_mode(),
         "aiReady": ai_ready,
         "aiModel": ai_model,
         "showsCount": shows_count,
@@ -112,7 +112,7 @@ pub fn run_doctor(state: &Arc<SipState>, _args: DoctorArgs, out: Out) -> Result<
         "diagnostics": report,
     });
     out.ok(&payload, || {
-        println!("Sip CLI v{}", sip_native::APP_VERSION);
+        println!("Sip CLI v{}", crate::APP_VERSION);
         println!("  dataDir      : {}", state.data_dir.display());
         println!("  shows        : {shows_count}");
         println!("  capabilities : {cap_count}");
@@ -302,7 +302,7 @@ pub async fn run_mcp(state: &Arc<SipState>, args: McpArgs) -> Result<(), CliErro
                     "protocolVersion": "2025-03-26",
                     "serverInfo": {
                         "name": "sip-cli",
-                        "version": sip_native::APP_VERSION,
+                        "version": crate::APP_VERSION,
                     },
                     "capabilities": { "tools": {} }
                 }

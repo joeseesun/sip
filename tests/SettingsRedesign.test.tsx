@@ -1,6 +1,6 @@
 /**
  * [INPUT]: AssistantStudyChecks 保存图鉴与奖励截图。用旧版自动检查偏好验证新版本只接受手动操作。depends on expect, open, test from "nsh/test"
- * [OUTPUT]: 区分前台补查与手动刷新。在 macOS 和 Windows 验证原生窗口并截图。核对四种挑战进度、前后台切换、新图标提示队列、稍后、选用与重试。校验窄窗设置搜索和双击查词的键盘路径与落点。验证侧栏就地编辑。verifies collapsible searchable AgentModelSelector, searchable ScenarioPicker, and left-rail instant Settings Search navigation
+ * [OUTPUT]: 检查 Safari 搜索、用户授权和返回刷新。区分前台补查与手动刷新。在 macOS 和 Windows 验证原生窗口并截图。核对四种挑战进度、前后台切换、新图标提示队列、稍后、选用与重试。校验窄窗设置搜索和双击查词的键盘路径与落点。验证侧栏就地编辑。verifies collapsible searchable AgentModelSelector, searchable ScenarioPicker, and left-rail instant Settings Search navigation
  * [POS]: Regression suite for redesigned Sip Settings architecture & large model catalog UX
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -374,4 +374,62 @@ test("图标图鉴 · 回到前台补查，切到后台保留提示，稍后不�
   await app.waitFor("text:新图标解锁 · 骨瓷猫");
   await app.waitFor("label:杏黄猫 · 选用");
   expect(app.shows("text:新图标解锁 · 杏黄猫")).toBe(false);
+});
+
+test("Safari · 只在用户点击后打开设置，回到 Sip 刷新启用状态", async () => {
+  using app = await open("./SettingsRedesign.tsx", {
+    platform: "macos", locale: "zh-CN", width: 1120, height: 820,
+  });
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-search-input");
+  expect(app.storage()["fixture.safariChecked"]).toBeUndefined();
+  await app.type("id:settings-search-input", "Safari");
+  await app.waitFor("id:settings-search-hit-0");
+  await app.submit("id:settings-search-input");
+  await app.waitFor("id:settings-safari-open");
+  await app.waitFor("text:未启用");
+  expect(app.storage()["fixture.safariOpened"]).toBeUndefined();
+  expect(app.shows("id:settings-clipper-card")).toBe(true);
+  const native = await shot(app, "safari-before");
+  await app.press("id:settings-safari-open");
+  await app.waitUntil(() => app.storage()["fixture.safariOpened"] === "1");
+  if (native) {
+    // 平台窗口由系统驱动生命周期。重新进入面板复验启用状态。
+    await app.press("id:settings-nav-reading");
+    await app.press("id:settings-nav-integrations");
+  } else {
+    await app.setLifecycle("inactive");
+    await app.setLifecycle("active");
+  }
+  await app.waitFor("text:已启用");
+  await shot(app, "safari-after");
+  expect(app.storage()["fixture.safariOpened"]).toBe("1");
+});
+
+test("Safari · 系统设置打开失败时展示手动路径", async () => {
+  using app = await open("./SettingsRedesign.tsx", {
+    platform: "macos", locale: "zh-CN", width: 960, height: 740, colorScheme: "dark",
+    storage: { "fixture.safariFailure": "yes" },
+  });
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-nav-integrations");
+  await app.press("id:settings-nav-integrations");
+  await app.waitFor("id:settings-safari-open");
+  await app.press("id:settings-safari-open");
+  await app.waitFor("text:请在 Safari 的「设置 → 扩展」中找到「Sip · 细品」。");
+  await shot(app, "safari-manual");
+});
+
+test("Safari · Windows 不显示 Safari 或调用 macOS 接口", async () => {
+  using app = await open("./SettingsRedesign.tsx", {
+    platform: "windows", locale: "zh-CN", width: 1220, height: 840,
+  });
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-nav-integrations");
+  await app.press("id:settings-nav-integrations");
+  await app.waitFor("id:settings-clipper-card");
+  expect(app.shows("id:settings-safari-card")).toBe(false);
+  await app.type("id:settings-search-input", "Safari");
+  expect(app.shows("id:settings-search-hit-0")).toBe(false);
+  expect(app.storage()["fixture.safariChecked"]).toBeUndefined();
 });

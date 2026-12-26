@@ -178,11 +178,11 @@
     "story_blocks": "Seven pieces light up the S at night."
   },
   "release057": {
-    "blogs": "Preview the BestBlogs AI Daily Brief, Cursor Blog and Obsidian Blog in Discover before subscribing.",
-    "wechat": "Find 京东零售技术 (JD Retail Tech) and 深焦DeepFocus in the WeChat directory. Your subscriptions stay unchanged.",
-    "media": "Search for Fresh Air or GitHub in Podcasts & Video to preview recent episodes.",
-    "runtime": "The desktop app now uses NSH 0.11.1, which fixes how the native Markdown view handles nested quotes and streamed code blocks.",
-    "fluid": "Large subscription groups open faster. Articles, books and transcripts look up highlights by source. Long replies catch up with incoming text sooner."
+    "safari": "Sip for Mac now includes the Safari extension. Open Safari Settings from Settings → Integrations to enable it. Drag or pin image translations, text lookups and bilingual excerpts.",
+    "media": "Click the monitor icon on a podcast with timed captions to follow along while Sip is minimized. Hover to change the speed or text color. Thanks to @T-Programmer.",
+    "sources": "Preview new sources in Discover, including BestBlogs AI Daily Brief, Cursor, Obsidian, JD Retail Tech and Fresh Air. Your subscriptions stay unchanged.",
+    "fluid": "Large groups open faster, highlights follow the current item and long AI replies scroll more smoothly. Fixed empty tooltips and enlarged the Windows icon. NSH 0.11.1 improves nested quotes and streamed code blocks.",
+    "cli": "The Mac installer is smaller because the CLI shares Sip’s engine. Your scripts still work with the desktop app closed. Thanks to @meritozh."
   },
   "release056": {
     "icons": "Meet Tangerine, the new default icon. Switch back to Classic S in Appearance or unlock four more icons by saving, highlighting and playing media.",
@@ -1245,6 +1245,21 @@
     "audioSubtitles": "Captions below player",
     "showAudioSubs": "Show audio captions",
     "hideAudioSubs": "Hide audio captions",
+    "desktopSubtitles": "Desktop captions",
+    "showDesktopSubs": "Show desktop captions",
+    "hideDesktopSubs": "Hide desktop captions",
+    "startPlayback": "Play",
+    "pausePlayback": "Pause",
+    "skipBack": "Back 15 seconds",
+    "skipForward": "Forward 30 seconds",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "playbackRate": "Playback speed",
+    "playbackControls": "Back to playback controls",
+    "captionColor": "Caption color",
+    "hue": "Hue",
+    "saturationBrightness": "Saturation and brightness",
+    "colorSaveFailed": "Could not save the desktop caption color.",
     "replaySentence": "Replay this line",
     "nextSentence": "Next line",
     "videoOverlayToggle": "In-Video Bilingual Subtitles",
@@ -1269,6 +1284,16 @@
   "ai": {
     "companionTitle": "AI Companion Q&A",
     "shufflePrompts": "More Ideas"
+  },
+  "safariExtension": {
+    "title": "Sip for Safari",
+    "enabled": "Enabled",
+    "disabled": "Off",
+    "guide": "Included with Sip. Select “Sip · 细品” in Safari and allow access to the sites you choose.",
+    "ready": "Use bilingual translation, image translation and AI reading on allowed sites. Click the pin to keep a card in place.",
+    "open": "Open Safari Settings",
+    "manual": "Find “Sip · 细品” in Safari → Settings → Extensions.",
+    "missing": "Install the full Mac app and open Sip from Applications to enable the extension."
   },
   "browserExtension": {
     "title": "Qiaomu Clipper · Chrome Extension",

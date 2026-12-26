@@ -1,11 +1,11 @@
 /**
- * [INPUT]: sip_native::{ambient_brain, hn, social, state::SipState}, subcast_core::{db, feeds, resolver}, std::io::Read
+ * [INPUT]: crate::{ambient_brain, hn, social, state::SipState}, subcast_core::{db, feeds, resolver}, std::io::Read
  * [OUTPUT]: ResolvedTarget enum and universal resolve_target() covering stdin, local files, explicit prefixes, URLs (HN/Media/Social/Web), Show:selector, IDs, and fuzzy hybrid search
  * [POS]: Single fast target resolver for fetch, summarize, ask, translate, transcribe, cards, pipe, and export
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::exit::CliError;
-use sip_native::{ambient_brain, hn, social, state::SipState};
+use crate::cli::exit::CliError;
+use crate::{ambient_brain, hn, social, state::SipState};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use subcast_core::{db, feeds, model::Episode, resolver as sc_resolver};
@@ -223,7 +223,7 @@ pub async fn resolve_target(
         let mut buf = String::new();
         std::io::stdin()
             .read_to_string(&mut buf)
-            .map_err(|e| CliError::new(crate::exit::ERR, "io", format!("读取 stdin 失败：{e}")))?;
+            .map_err(|e| CliError::new(crate::cli::exit::ERR, "io", format!("读取 stdin 失败：{e}")))?;
         return Ok(ResolvedTarget::Stdin(buf));
     }
 

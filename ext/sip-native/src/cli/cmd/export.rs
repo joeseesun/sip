@@ -1,16 +1,16 @@
 /**
- * [INPUT]: cmd::ops::{run_capability_off_rt, run_rpc_off_rt}, sip_native::{knowledge, rss_api, state::SipState}, subcast_core::{db, subexport}, resolver::resolve_target
+ * [INPUT]: cmd::ops::{run_capability_off_rt, run_rpc_off_rt}, crate::{knowledge, rss_api, state::SipState}, subcast_core::{db, subexport}, resolver::resolve_target
  * [OUTPUT]: EpubArgs, ExportArgs (caption/highlights/obsidian/kindle/anki/opml/vocab-csv/vocab-anki/backup-zip), upgraded HighlightCommand (`edit`), upgraded VocabCommand (`due`/`rate`/`delete`/`--filter`/`--query`)
- * [POS]: Publishing, export, highlight, and FSRS vocabulary commands for ext/sip-cli
+ * [POS]: Publishing, export, highlight, and FSRS vocabulary commands for ext/sip-native/src/cli
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::cmd::ops::{run_capability_off_rt, run_rpc_off_rt};
-use crate::exit::CliError;
-use crate::output::{truncate, write_output_or_stdout, Out};
-use crate::resolver::{resolve_target, ResolvedTarget};
+use crate::cli::cmd::ops::{run_capability_off_rt, run_rpc_off_rt};
+use crate::cli::exit::CliError;
+use crate::cli::output::{truncate, write_output_or_stdout, Out};
+use crate::cli::resolver::{resolve_target, ResolvedTarget};
 use clap::{Args, Subcommand};
 use serde_json::{json, Value};
-use sip_native::{knowledge, rss_api, state::SipState};
+use crate::{knowledge, rss_api, state::SipState};
 use std::path::PathBuf;
 use std::sync::Arc;
 use subcast_core::{db, subexport};

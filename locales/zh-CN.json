@@ -178,11 +178,11 @@
     "story_blocks": "七块拼齐，夜色里的 S 亮了。"
   },
   "release057": {
-    "blogs": "「探索发现」新增 BestBlogs AI 早报、Cursor 和 Obsidian 等来源。可以先预览，再决定是否订阅。",
-    "wechat": "微信公众号目录新增京东零售技术、深焦等账号。已有订阅保持不变。",
-    "media": "在「播客与视频」搜索 Fresh Air 或 GitHub，查看最近的节目。",
-    "runtime": "桌面版升级至 NSH 0.11.1，修复了原生 Markdown 组件处理多层引用和流式输出的代码块时的问题。",
-    "fluid": "大量订阅分组展开更快。切换文章、电子书和字幕时，划线按当前来源读取。长回复能更快跟上生成进度。"
+    "safari": "Mac 版内置 Safari 扩展。在「设置 → 外部连接」打开 Safari 设置并启用。译图、划词和双语摘录都能拖动和固定。",
+    "media": "播放有时间轴的播客时，点显示器图标开启桌面字幕。最小化 Sip 也能跟读，悬停可调倍速和字色。感谢 @T-Programmer。",
+    "sources": "「探索发现」新增 BestBlogs AI 早报、Cursor、Obsidian、京东零售技术与 Fresh Air 等可选来源。可先预览，已有订阅不变。",
+    "fluid": "展开大分组、切换划线和阅读 AI 长回复更流畅。修复知识本空白提示，调大 Windows 图标。NSH 0.11.1 改善多层引用和流式代码块显示。",
+    "cli": "Mac 命令行与 Sip 共用同一套引擎，安装包更小。无需先打开应用，原有命令和脚本仍可使用。感谢 @meritozh。"
   },
   "release056": {
     "icons": "默认图标换成鲜橘猫。在「设置 → 外观与界面」可换回经典 S，还能通过收藏、划线和听看解锁四款新图标。",
@@ -1245,6 +1245,21 @@
     "audioSubtitles": "播放器下方字幕",
     "showAudioSubs": "显示随听字幕",
     "hideAudioSubs": "隐藏随听字幕",
+    "desktopSubtitles": "桌面字幕",
+    "showDesktopSubs": "显示桌面字幕",
+    "hideDesktopSubs": "隐藏桌面字幕",
+    "startPlayback": "开始播放",
+    "pausePlayback": "暂停播放",
+    "skipBack": "后退 15 秒",
+    "skipForward": "前进 30 秒",
+    "mute": "静音",
+    "unmute": "取消静音",
+    "playbackRate": "播放速度",
+    "playbackControls": "返回播放控制",
+    "captionColor": "字幕颜色",
+    "hue": "色相",
+    "saturationBrightness": "饱和度和亮度",
+    "colorSaveFailed": "未能保存桌面字幕颜色",
     "replaySentence": "重听这句",
     "nextSentence": "下一句",
     "videoOverlayToggle": "画面叠加双语字幕",
@@ -1269,6 +1284,16 @@
   "ai": {
     "companionTitle": "AI 伴读问答",
     "shufflePrompts": "换一批"
+  },
+  "safariExtension": {
+    "title": "Sip · Safari 扩展",
+    "enabled": "已启用",
+    "disabled": "未启用",
+    "guide": "扩展已随 Sip 安装。在 Safari 中勾选「Sip · 细品」，按需允许访问网站。",
+    "ready": "在获准的网站使用双语翻译、译图和 AI 伴读。点击浮窗上的图钉即可固定。",
+    "open": "打开 Safari 设置",
+    "manual": "请在 Safari 的「设置 → 扩展」中找到「Sip · 细品」。",
+    "missing": "请安装完整的 Mac 版 Sip，打开「应用程序」中的 Sip 后再启用扩展。"
   },
   "browserExtension": {
     "title": "乔木剪藏 · Chrome 扩展",

@@ -1,5 +1,5 @@
 /**
- * [INPUT]: NSH 0.10 的签名清单、包、更新公钥、双架构归档和上一版归档。
+ * [INPUT]: NSH 0.11.1 的签名清单、包、更新公钥、双架构归档和上一版归档。
  * [OUTPUT]: 只恢复验签通过且与本轮输入相同的整套清单、差分包、热更新包与多语言说明。
  * [POS]: release.sh 的本地复用检查。此模块不签名。未命中时仍由 nsh update-manifest 生成。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -40,13 +40,17 @@ function checkedPackage (path, roots) {
   assert(roots.length > 0)
   execFileSync('nsh', ['verify', path, ...roots.flatMap(key => ['--root', key])], { stdio: 'pipe' })
   const bytes = readFileSync(path)
-  assert.equal(bytes.subarray(0, 8).toString('hex'), '4e53485001000000')
+  // NSH 0.11.1 的第二版包头带压缩标志。复用时连同存储格式一起比较。
+  assert.equal(bytes.subarray(0, 4).toString('ascii'), 'NSHP')
+  assert.equal(bytes.readUInt16LE(4), 2)
+  const flags = bytes.readUInt16LE(6)
+  assert(flags === 0 || flags === 1, '未知 NSH 包压缩标志')
   const end = 12 + bytes.readUInt32LE(8)
   assert(end < bytes.length - 64)
   const meta = JSON.parse(bytes.subarray(12, end))
   assert(Number.isSafeInteger(meta.createdAt))
   delete meta.createdAt
-  return { meta, payload: bytes.subarray(end, -64) }
+  return { meta: { flags, header: meta }, payload: bytes.subarray(end, -64) }
 }
 
 function checkedFiles (config, tmp) {
@@ -99,7 +103,7 @@ function main () {
   assert(action === 'save' || action === 'restore')
   const config = JSON.parse(read(entry))
   const version = execFileSync('nsh', ['--version'], { encoding: 'utf8' }).trim()
-  assert.match(version, /^nsh 0\.10\./)
+  assert.match(version, /^nsh 0\.11\.1(?:\s|$)/)
   const previous = files(archives, /^Sip-.*-macos-.*\.(tar\.gz|zip)$/)
     .filter(name => !name.startsWith('Sip-' + config.version + '-'))
     .map(name => [name, hash(join(archives, name))])

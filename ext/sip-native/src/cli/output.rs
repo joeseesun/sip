@@ -1,7 +1,7 @@
 /**
  * [INPUT]: subcast_core::ctx::{ProgressEvent, ProgressSink}, serde::Serialize, regex
  * [OUTPUT]: Output Mode (`Human`/`Json`/`Jsonl`/`Quiet`), Out helper, streaming CliProgressSink, HTML→text & formatting utilities
- * [POS]: Terminal output & stderr progress formatting layer for ext/sip-cli
+ * [POS]: Terminal output & stderr progress formatting layer for ext/sip-native/src/cli
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 use regex::Regex;

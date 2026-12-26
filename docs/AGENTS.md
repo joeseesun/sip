@@ -4,10 +4,12 @@
 ASSISTANT-CONTEXT.md: 对照 Cindy 的摘要、历史检索、记忆回执与灯箱。说明数据边界和复验入口。
 BOOK-PLUGINS.md: 说明 OPDS 目录、插件清单、授权与测试。
 perf/: 记录 SQLite 合成数据基准。
-RELEASING.md: 主干混合 CI 安装、预传、复验、公开与恢复。记录 Homebrew 双架构同步。Sip 发布、Apple 公证与 Windows 成品验证手册。说明 Windows 四语剪藏、窄窗听写与深色开关的截图验收、四语更新日志、三端并行构建、候选包预备、公证与差分缓存验收、草稿复制、续跑和官网同步。
+RELEASING.md: 记录轻量 CLI 与 Intel 镜像验收。记录内置 Safari 扩展的构建、签名与验收。主干混合 CI 安装、预传、复验、公开与恢复。记录 Homebrew 双架构同步。Sip 发布、Apple 公证与 Windows 成品验证手册。说明 Windows 窄屏桌面字幕、四语剪藏、窄窗听写与深色开关的截图验收、四语更新日志、三端并行构建、候选包预备、公证与差分缓存验收、草稿复制、续跑和官网同步。
 UX_REVIEW_RUBRIC.md: Sip 屏幕与交互 UX 审查清单（按耗时分层反馈、静默退场、折叠箭头居左、Modal×Toast 层级、文案零夸大与直达补齐）。
 images/hero-workspace.webp: README 主图，三栏双语精读 + AI 对话内嵌可缩放思维导图 Artifact（2400×1543）。
 images/daily-briefing.webp: 「今日细品」每日 3+10 杂志简报截图（2400×1543）。
+images/safari-popup.png: WebKit 加载 Safari 产物。示例域名和测试设置展示 376 点工具栏弹窗。
+images/desktop-captions.png: macOS 原生播客字幕浮窗。320 点宽度下展示调色、返回与关闭。
 images/media-studio.webp: 播客与视频精听工作台截图，含画面内双语字幕与右侧时间戳逐字稿（2400×1543）。
 images/discover.webp: 书店式「探索发现」截图，含 TED 最新演讲、乔木精选栏目与主题订阅包（2400×1543）。
 images/ebook-reader.webp: 电子书 EPUB 内联双语精读与 AI 伴读栏截图（2400×1543）。

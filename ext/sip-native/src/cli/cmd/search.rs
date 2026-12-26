@@ -1,17 +1,17 @@
 /**
- * [INPUT]: sip_native::{ambient_brain, bilibili, discovery, media, social, social_discover, state::SipState, ted, wechat_mp, youtube}, subcast_core::db
+ * [INPUT]: crate::{ambient_brain, bilibili, discovery, media, social, social_discover, state::SipState, ted, wechat_mp, youtube}, subcast_core::db
  * [OUTPUT]: Unified SearchArgs/LsArgs/AmbientArgs with parallel multi-platform fan-out (`--on`), kind/sort/subreddit filters, and one-shot `--clip-top` / `--sub-top` / `--summarize-top` chaining
- * [POS]: Omnichannel search & discovery engine for ext/sip-cli
+ * [POS]: Omnichannel search & discovery engine for ext/sip-native/src/cli
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::cmd::fetch::{clip_single_target, subscribe_one_target, ClipOpts};
-use crate::cmd::process::{run_summarize, SummarizeArgs};
-use crate::exit::CliError;
-use crate::output::{format_duration, format_timestamp_ms, truncate, Out};
+use crate::cli::cmd::fetch::{clip_single_target, subscribe_one_target, ClipOpts};
+use crate::cli::cmd::process::{run_summarize, SummarizeArgs};
+use crate::cli::exit::CliError;
+use crate::cli::output::{format_duration, format_timestamp_ms, truncate, Out};
 use clap::Args;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sip_native::{
+use crate::{
     ambient_brain, bilibili, discovery, media, social, social_discover, state::SipState, ted,
     wechat_mp, youtube,
 };
@@ -618,7 +618,7 @@ pub async fn query_single_platform(
                 let mut hits = Vec::new();
                 if want_posts
                     && platform != "jike"
-                    && sip_native::everyinfra::is_configured(&state)
+                    && crate::everyinfra::is_configured(&state)
                 {
                     let norm_p = if platform == "xhs" { "xiaohongshu" } else { platform.as_str() };
                     if let Ok(v) = social_discover::search_platform_content(&state, norm_p, &query, limit).await {
@@ -680,7 +680,7 @@ pub async fn query_single_platform(
             }
             "books" => {
                 let mut hits = Vec::new();
-                if let Ok(g) = sip_native::book_discovery::gutenberg_search(&state, &query).await {
+                if let Ok(g) = crate::book_discovery::gutenberg_search(&state, &query).await {
                     for b in g["books"].as_array().or_else(|| g["results"].as_array()).cloned().unwrap_or_default().into_iter().take(limit) {
                         hits.push(UnifiedHit {
                             platform: "gutenberg".into(),
@@ -1008,7 +1008,7 @@ pub async fn run_ls(state: &Arc<SipState>, args: LsArgs, out: Out) -> Result<(),
         }
         "articles" | "art" => {
             if args.sort.eq_ignore_ascii_case("recommended") {
-                let val = crate::cmd::ops::run_capability_off_rt(
+                let val = crate::cli::cmd::ops::run_capability_off_rt(
                     state,
                     "sip_list_articles",
                     json!({
@@ -1099,7 +1099,7 @@ pub async fn run_ls(state: &Arc<SipState>, args: LsArgs, out: Out) -> Result<(),
             Ok(())
         }
         "vocab" => {
-            let val = sip_native::knowledge::get_vocab_book(state).map_err(CliError::from_anyhow)?;
+            let val = crate::knowledge::get_vocab_book(state).map_err(CliError::from_anyhow)?;
             out.ok(&val, || {
                 let words = val["words"].as_array().cloned().unwrap_or_default();
                 for w in words.iter().take(limit) {

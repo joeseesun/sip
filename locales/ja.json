@@ -178,11 +178,11 @@
     "story_blocks": "7 ピースが揃い、夜の S が光りました。"
   },
   "release057": {
-    "blogs": "「見つける」に BestBlogs AI 早報、Cursor Blog、Obsidian Blog などを追加しました。購読前に記事をプレビューできます。",
-    "wechat": "WeChat 公式アカウント一覧に京东零售技术や深焦などを追加しました。既存の購読は変わりません。",
-    "media": "「ポッドキャスト・動画」で Fresh Air や GitHub を検索して、最近の配信を確認できます。",
-    "runtime": "デスクトップ版を NSH 0.11.1 に更新しました。標準の Markdown 表示で、入れ子の引用やストリーミング中のコードブロックを扱う際の問題が修正されました。",
-    "fluid": "購読グループが多い場合も、一覧がより速く開きます。記事、電子書籍、字幕のハイライトを表示中の項目ごとに取得し、長い回答の表示遅れも抑えました。"
+    "safari": "Mac 版に Safari 機能拡張を同梱しました。「設定 → 外部連携」から Safari の設定を開いて有効にできます。画像翻訳、選択した語句、対訳の抜粋のカードを移動・固定できます。",
+    "media": "時間付き字幕のあるポッドキャストでモニターのアイコンを押すと、Sip を最小化しても字幕が残ります。カーソルを合わせて速度や文字色を変更できます。@T-Programmer さんに感謝します。",
+    "sources": "BestBlogs AI 早報、Cursor、Obsidian、京東零售技術、Fresh Air などを追加しました。登録前に内容を確認でき、既存の購読は変わりません。",
+    "fluid": "大きなグループの展開、ハイライトの切り替え、AI の長い回答の表示がスムーズになりました。空のツールチップを修正し、Windows のアイコンを拡大しました。NSH 0.11.1 で引用やコードブロックの表示も改善しました。",
+    "cli": "Mac 版の CLI とアプリでエンジンを共有し、インストーラを小さくしました。アプリを閉じたまま従来のコマンドやスクリプトを使えます。@meritozh さんに感謝します。"
   },
   "release056": {
     "icons": "標準アイコンがみかん猫になりました。外観設定で初代 S に戻せます。お気に入り、ハイライト、視聴でさらに 4 種類を獲得できます。",
@@ -1245,6 +1245,21 @@
     "audioSubtitles": "プレーヤー下の字幕",
     "showAudioSubs": "音声字幕を表示",
     "hideAudioSubs": "音声字幕を隠す",
+    "desktopSubtitles": "デスクトップ字幕",
+    "showDesktopSubs": "デスクトップ字幕を表示",
+    "hideDesktopSubs": "デスクトップ字幕を隠す",
+    "startPlayback": "再生",
+    "pausePlayback": "一時停止",
+    "skipBack": "15秒戻す",
+    "skipForward": "30秒進める",
+    "mute": "消音",
+    "unmute": "消音を解除",
+    "playbackRate": "再生速度",
+    "playbackControls": "再生コントロールに戻る",
+    "captionColor": "字幕の文字色",
+    "hue": "色相",
+    "saturationBrightness": "彩度と明度",
+    "colorSaveFailed": "デスクトップ字幕の文字色を保存できませんでした。",
     "replaySentence": "もう一度聞く",
     "nextSentence": "次の文",
     "videoOverlayToggle": "動画内バイリンガル字幕",
@@ -1269,6 +1284,16 @@
   "ai": {
     "companionTitle": "AI 伴読 Q&A",
     "shufflePrompts": "別の候補"
+  },
+  "safariExtension": {
+    "title": "Sip · Safari 拡張機能",
+    "enabled": "有効",
+    "disabled": "無効",
+    "guide": "Sip に付属しています。Safari で「Sip · 细品」を選択し、必要なサイトだけアクセスを許可してください。",
+    "ready": "許可したサイトで対訳、画像翻訳、AI 読書支援を使えます。ピンを押すとカードを固定できます。",
+    "open": "Safari の設定を開く",
+    "manual": "Safari の「設定 → 機能拡張」で「Sip · 细品」を選んでください。",
+    "missing": "Mac 版 Sip をインストールし、「アプリケーション」から開いて拡張機能を有効にしてください。"
   },
   "browserExtension": {
     "title": "乔木剪藏 · Chrome 拡張機能",
