@@ -1,5 +1,5 @@
 //! [INPUT]: 助理状态文件、读者档案、提醒与本机设置。
-//! [OUTPUT]: 首次读取时核实旧短聊出处。提供偏好读写（含角色性格覆盖、自定义助理增删、模板创建、回复篇幅、表达倾向与默认模型校验）、消息撤回与已读、头像保存。重算下一步建议。
+//! [OUTPUT]: 返回当前会话及历史标题。首次读取时核实旧短聊出处。提供偏好读写（含角色性格覆盖、自定义助理增删、模板创建、回复篇幅、表达倾向与默认模型校验）、消息撤回与已读、头像保存。重算下一步建议。
 //! [POS]: 路由的同步入口。关闭跨期回顾时清除旧摘录并取消在途回答。配置变更使主动提醒失效。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{
@@ -73,7 +73,7 @@ fn active_persona_json(active: &super::ResolvedPersona) -> Value {
 }
 
 pub fn get_state(state: &SipState) -> Result<Value> {
-    let (cfg, messages) = {
+    let (cfg, messages, sessions) = {
         let activity = assistant_activity(&state.data_dir);
         let _guard = activity.lock();
         let cfg = load_config(&state.data_dir);
@@ -81,7 +81,7 @@ pub fn get_state(state: &SipState) -> Result<Value> {
         if super::continuity::outreach::restore_latest(state, &cfg, &mut messages) {
             save_messages(&state.data_dir, &messages)?;
         }
-        (cfg, messages)
+        (cfg, messages, super::sessions::read(&state.data_dir)?)
     };
     let unread = unread_count(&messages);
     let active = resolve_persona(&cfg, None);
@@ -92,6 +92,7 @@ pub fn get_state(state: &SipState) -> Result<Value> {
         "activePersona": active_persona_json(&active),
         "presets": serialize_specs(PRESETS),
         "templates": serialize_specs(TEMPLATES),
+        "sessions": sessions,
         "messages": hydrated_msgs,
         "unreadCount": unread,
         "nextStep": next_step,
@@ -261,7 +262,7 @@ pub fn update_config(state: &SipState, payload: &Value) -> Result<Value> {
         .and_then(Value::as_bool)
     {
         if !enabled {
-            super::continuity::erase(&state.data_dir)?;
+            super::sessions::erase_history(&state.data_dir)?;
             cfg.last_learning_attempt_date.clear();
             cfg.last_learning_attempt_key.clear();
             activity.stop_chat();
@@ -509,6 +510,9 @@ pub fn append_turn(state: &SipState, payload: &Value) -> Result<Value> {
 
     let activity = assistant_activity(&state.data_dir);
     let _guard = activity.lock();
+    if let Some(session) = payload["sessionId"].as_str() {
+        anyhow::ensure!(session == super::sessions::read(&state.data_dir)?.active, "Stale assistant session");
+    }
     let cfg = load_config(&state.data_dir);
     let persona = super::resolve_persona(&cfg, None);
     let mut messages = load_messages(&state.data_dir);
@@ -549,10 +553,6 @@ pub fn append_turn(state: &SipState, payload: &Value) -> Result<Value> {
         memory_diff: None,
         unread: false,
     });
-    if messages.len() > super::MAX_MESSAGES {
-        let drop_n = messages.len() - super::MAX_MESSAGES;
-        messages.drain(0..drop_n);
-    }
     save_messages(&state.data_dir, &messages)?;
     let hydrated_msgs = super::refs::hydrate_messages_for_client(state, &messages);
     Ok(json!({ "ok": true, "messages": hydrated_msgs }))

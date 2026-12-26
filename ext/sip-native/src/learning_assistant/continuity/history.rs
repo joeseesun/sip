@@ -1,8 +1,8 @@
-//! [INPUT]: 聊天窗口和将要移出窗口的消息。dialogue 排除寒暄与临时选择。写入方持有会话锁。
+//! [INPUT]: 当前会话目录、聊天窗口和将要移出窗口的消息。dialogue 排除寒暄与临时选择。写入方持有会话锁。
 //! [OUTPUT]: 带时间与角色的问答摘录。保留一年内最近 480 轮。
 //! [POS]: 提供超出可见窗口的原话。只记录读者说过的话和同轮回复，不保存推断。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
-use super::super::{assistant_dir, atomic_write};
+use super::super::{atomic_write, sessions};
 use super::{AssistantMessage, clean, local_day};
 use anyhow::Result;
 use chrono::{Local, NaiveDate};
@@ -23,19 +23,19 @@ pub(super) struct Turn {
     pub reply: String,
 }
 
-fn path(dir: &Path) -> PathBuf {
-    assistant_dir(dir).join("learning_turns.json")
+fn path(dir: &Path) -> Result<PathBuf> {
+    Ok(sessions::current_dir(dir)?.join("learning_turns.json"))
 }
 
 pub(in super::super) fn erase(dir: &Path) -> Result<()> {
-    match fs::remove_file(path(dir)) {
+    match fs::remove_file(path(dir)?) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
         _ => Ok(()),
     }
 }
 
 fn read(dir: &Path, today: NaiveDate) -> Vec<Turn> {
-    let p = path(dir);
+    let Ok(p) = path(dir) else { return Vec::new() };
     if !fs::metadata(&p).is_ok_and(|m| m.len() <= MAX_FILE) {
         return Vec::new();
     }
@@ -80,7 +80,8 @@ fn reminder(raw: &str) -> String {
 fn pairs(messages: &[AssistantMessage]) -> impl Iterator<Item = Turn> + '_ {
     messages.windows(2).filter_map(|pair| {
         let (ask, reply) = (&pair[0], &pair[1]);
-        if ask.role != "user"
+        if reply.content.trim_start().starts_with("```sip-image")
+            || ask.role != "user"
             || reply.role != "assistant"
             || ask.id.starts_with("u-study")
             || [ask, reply]
@@ -124,7 +125,7 @@ pub(in super::super) fn roll_off(
     if turns.is_empty() {
         return erase(dir);
     }
-    atomic_write(&path(dir), &serde_json::to_string(&turns)?)
+    atomic_write(&path(dir)?, &serde_json::to_string(&turns)?)
 }
 
 pub(super) fn turns(dir: &Path, messages: &[AssistantMessage], day: NaiveDate) -> Vec<Turn> {

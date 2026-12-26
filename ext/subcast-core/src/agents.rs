@@ -1,6 +1,6 @@
 //! [INPUT]: 本轮 JPEG 附件透传给 OAR。调试版设置 SUBCAST_TEST_AGENT_DIR 时只认测试目录内的程序。其余读取用户路径、系统代理、语言和并发设置。
 //! [OUTPUT]: installed 只查安装路径，detect 另查版本与登录状态。提供本机工具目录、登录状态、模型查询、流式问答、独立生图和退出清理。
-//! [POS]: 桌面端与命令行共用此入口。OAR 负责进程池和协议。
+//! [POS]: Claude 每轮使用独立进程，历史仅由调用方提供。桌面端与命令行共用此入口。OAR 负责进程池和协议。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 
 use anyhow::{Result, anyhow};
@@ -132,8 +132,8 @@ static POOL: LazyLock<Pool> = LazyLock::new(|| {
         client_name: "subcast".into(),
         client_version: env!("CARGO_PKG_VERSION").into(),
         max_parallel: 4,
-        // Preserve Sip's bounded history for matching Claude instructions and model.
-        claude_turns: 6,
+        // 相同指令和模型可来自不同会话。历史已随本轮请求发送。
+        claude_turns: 1,
         ..PoolOptions::default()
     })
 });

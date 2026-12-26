@@ -1,6 +1,6 @@
 /**
  * [INPUT]: appStore 提供排版偏好。voiceInputActive 标明听写占用。输入框用当前会话标识隔离听写。assistantStudySession 提供指定题和草稿。对话与选读共用原文导航和滚动控制器。
- * [OUTPUT]: 顶栏可调整字体、字号和宽度。支持 /画图、画图模式、自然语言直出生图与内联进度/重画弹窗。切换助理关闭弹窗后在对话流底部呈现接班问候与 2 个可点话题按钮。支持选中 AI 回复弹出引用追问 / 存笔记 / 复制浮条。仅在读者发起后插入练习。听写、编辑和题卡作答时取消在途自动提醒。原文往返恢复聊天位置和作答。Tab 填入建议，发送前可编辑。用户气泡支持复制、填回输入框和重新发送。
+ * [OUTPUT]: 新建和恢复独立对话。绘图追问优先取选文或上一条回答。顶栏可调整字体、字号和宽度。支持 /画图、画图模式、自然语言直出生图与内联进度/重画弹窗。切换助理关闭弹窗后在对话流底部呈现接班问候与 2 个可点话题按钮。支持选中 AI 回复弹出引用追问 / 存笔记 / 复制浮条。仅在读者发起后插入练习。听写、编辑和题卡作答时取消在途自动提醒。原文往返恢复聊天位置和作答。Tab 填入建议，发送前可编辑。用户气泡支持复制、填回输入框和重新发送。
  * [POS]: SipShell 的学习助理页面。角色、偏好和输入框独立于对话滚动区。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -8,7 +8,7 @@ import { cleanup, Clipboard, computed, effect, Image, openUrl, Scroll, signal, T
 import { sipApi } from "../api/client";
 import {
   activeAssistantPersona, actOnAssistantNextStep, assistantNextStep, refreshAssistantNextStep,
-  appendAssistantLocalTurn,
+  appendAssistantLocalTurn, assistantSessionId, switchAssistantSession, switchingSession,
   askLearningAssistant, assistantPrediction, dismissAssistantPrediction,
   type AssistantChatRow,
   retryAssistantStudy,
@@ -100,6 +100,8 @@ import {
   PanelLeftOpen,
   X,
 } from "./Icons";
+import { assistantImageSource } from "../utils/assistantImage";
+import { AssistantSessionsMenu } from "./AssistantSessionsMenu";
 import { SipButton } from "./SipButton";
 import { SipSegmentedControl } from "./SipChrome";
 import { SipTooltip } from "./SipTooltip";
@@ -108,6 +110,7 @@ import { PreviewDrawer } from "./PreviewDrawer";
 type StudyPosition = { messageId: string; offset: number };
 let pendingStudyPosition: StudyPosition | null = null;
 let retainedDraft = "";
+const sessionDrafts = new Map<string, string>();
 const studySession = createAssistantStudySession();
 const relatedSession = createAssistantRelatedPassageSession();
 
@@ -128,6 +131,7 @@ export function resetAssistantChatScrollForTest(): void {
   singletonAssistantScroll = null;
   pendingStudyPosition = null;
   retainedDraft = "";
+  sessionDrafts.clear();
   studySession.reset();
   relatedSession.reset();
 }
@@ -142,7 +146,7 @@ export function LearningAssistantView() {
   const assistantAnswerSelection = createAiAnswerSelectionState();
   const assistantAttachedQuote = signal<string | null>(null);
   let composerInputRef: InputRef | null = null;
-  const assistantImageGen = useChatImageGen(() => "assistant:main");
+  const assistantImageGen = useChatImageGen(() => "assistant:" + assistantSessionId());
   const redrawImageTarget = signal<AiImageArtifactData | null>(null);
   const findOpen = signal(false);
   const aaAnchor = popupAnchor();
@@ -179,7 +183,7 @@ export function LearningAssistantView() {
   });
 
   const chatScroll = getAssistantChatScroll();
-  chatScroll.syncScope("assistant:main");
+  effect(() => chatScroll.syncScope("assistant:" + assistantSessionId()));
   let viewport: ScrollRef | null = null;
   let offsetY = 0;
   const messagePositions = new Map<string, number>();
@@ -395,13 +399,46 @@ export function LearningAssistantView() {
     );
   }
 
+  async function selectSession(target: string) {
+    if (voiceInputActive() || assistantImageGen.busy() || openingStep() || practiceLoading()
+        || studySession.hasAnswerDraft(studyStep()) || (!assistantMessages().length && draft().trim())) {
+      notify(t("assistant.sessionBusy"));
+      return;
+    }
+    const from = assistantSessionId();
+    if (!await switchAssistantSession(target) || from === assistantSessionId()) return;
+    if (draft()) sessionDrafts.set(from, draft());
+    else sessionDrafts.delete(from);
+    retainedDraft = sessionDrafts.get(assistantSessionId()) ?? "";
+    draft.set(retainedDraft);
+    assistantAttachedQuote.set(null);
+    assistantAnswerSelection.dismiss();
+    studySession.reset();
+    relatedSession.reset();
+    practiceNotice.set("");
+    findOpen.set(false);
+    findQuery.set("");
+    findMessageId.set(null);
+    resumePosition = null;
+    messagePositions.clear();
+    composerMode.set("ask");
+    if (mounted) chatScroll.jumpToBottom(false);
+  }
+
   async function submitPrompt(override?: string, intent?: "five" | "compare" | AssistantStudy) {
     const rawQ = (override ?? draft()).trim();
-    if (!rawQ || assistantBusy()) return;
+    if (!rawQ || assistantBusy() || switchingSession()) return;
     const attached = override ? null : assistantAttachedQuote();
     const q = attached ? formatQuotedFollowUp(attached, rawQ) : rawQ;
+    const imageSource = intent ? undefined : assistantImageSource(
+      parseImageCommand(rawQ) || rawQ, attached, assistantMessages(), composerMode() === "draw",
+    );
+    if (imageSource === null) {
+      notify(t("assistant.imageNeedsSource"));
+      return;
+    }
     if (!override) {
-      const request = attached ? undefined : localStudyRequest(rawQ);
+      const request = attached || imageSource ? undefined : localStudyRequest(rawQ);
       if (request && (openingStep() || practiceLoading())) return;
       draft.set("");
       assistantAttachedQuote.set(null);
@@ -418,33 +455,35 @@ export function LearningAssistantView() {
       intent = request;
     }
     if (!intent) {
-      const imgIntent = detectImageIntent(q);
-      const explicitImageRequest =
+      const imgIntent = detectImageIntent(rawQ);
+      const explicitImageRequest = imageSource ||
         composerMode() === "draw" ||
         imgIntent.mode === "direct" ||
         Boolean(parseImageCommand(q));
       if (explicitImageRequest) {
-        const promptText = imgIntent.mode === "direct" ? imgIntent.prompt : (parseImageCommand(q) || q);
+        const promptText = imageSource || (imgIntent.mode === "direct" ? imgIntent.prompt : q);
+        const sessionId = assistantSessionId();
         dismissAssistantPrediction();
         revealStudy = false;
         chatScroll.anchorNewTurn();
         void assistantImageGen.start({
           prompt: promptText,
-          rawPrompt: q,
+          rawPrompt: rawQ,
+          isInfographic: Boolean(imageSource),
           title: activeAssistantPersona().name,
           isDrawMode: composerMode() === "draw",
           skipContextEnrich: true,
           onOpen: () => void selectChannel({ mode: "assistant", label: activeAssistantPersona().name }),
           onSuccess: (markdown, modelLabel) => {
             void appendAssistantLocalTurn({
-              userContent: q,
+              sessionId, userContent: q,
               assistantContent: markdown,
               model: modelLabel,
             }).then(() => chatScroll.jumpToBottom(true));
           },
           onError: (errorMarkdown) => {
             void appendAssistantLocalTurn({
-              userContent: q,
+              sessionId, userContent: q,
               assistantContent: errorMarkdown,
             }).then(() => chatScroll.jumpToBottom(true));
           },
@@ -845,6 +884,7 @@ export function LearningAssistantView() {
         </View>
 
         <View class="flex-row items-center gap-1.5">
+          <AssistantSessionsMenu compact={compact} select={selectSession} />
           <View
             ref={aaAnchor.ref}
             testID="assistant-typography-btn"
@@ -1203,7 +1243,7 @@ export function LearningAssistantView() {
             inputRef={(r) => { composerInputRef = r; }}
             attachedQuote={() => assistantAttachedQuote()}
             onClearQuote={() => assistantAttachedQuote.set(null)}
-            voiceTarget={() => needsOnboarding() || findOpen() || assistantMemoryModalOpen() || assistantPersonaModalOpen() || previewTarget() ? "" : activeAssistantPersona().id}
+            voiceTarget={() => needsOnboarding() || findOpen() || assistantMemoryModalOpen() || assistantPersonaModalOpen() || previewTarget() ? "" : assistantSessionId() + ":" + activeAssistantPersona().id}
             scope="all"
             value={() => draft()}
             onChange={(v) => {
@@ -1219,7 +1259,7 @@ export function LearningAssistantView() {
                 || previewTarget() ? "" : assistantPrediction(),
               dismiss: dismissAssistantPrediction,
             }}
-            busy={() => assistantBusy()}
+            busy={() => assistantBusy() || switchingSession()}
             mode={() => composerMode()}
             onModeChange={(m) => composerMode.set(m)}
             ratio={() => assistantImageGen.ratio()}
@@ -1227,6 +1267,9 @@ export function LearningAssistantView() {
             hasTurns={() => assistantMessages().length > 0}
             onOpenFind={() => findOpen.set(true)}
             onClear={async () => {
+              if (switchingSession()) return;
+              await assistantImageGen.cancel();
+              assistantImageGen.dismissError();
               assistantAttachedQuote.set(null);
               assistantAnswerSelection.dismiss();
               await clearLearningAssistant();
@@ -1258,7 +1301,8 @@ export function LearningAssistantView() {
             assistantImageGen.setRatio(ratio);
           }
           const styleLabel = getImageStylePreset(style).label;
-          const basePrompt = target.rawPrompt || target.prompt;
+          const sessionId = assistantSessionId();
+          const basePrompt = target.prompt || target.rawPrompt || "";
           const finalPrompt = extraInstruction
             ? `${basePrompt}\n\n补充要求：${extraInstruction}`
             : basePrompt;
@@ -1274,14 +1318,14 @@ export function LearningAssistantView() {
             onOpen: () => void selectChannel({ mode: "assistant", label: activeAssistantPersona().name }),
             onSuccess: (markdown, modelLabel) => {
               void appendAssistantLocalTurn({
-                userContent: userLabel,
+                sessionId, userContent: userLabel,
                 assistantContent: markdown,
                 model: modelLabel,
               }).then(() => chatScroll.jumpToBottom(true));
             },
             onError: (errorMarkdown) => {
               void appendAssistantLocalTurn({
-                userContent: userLabel,
+                sessionId, userContent: userLabel,
                 assistantContent: errorMarkdown,
               }).then(() => chatScroll.jumpToBottom(true));
             },

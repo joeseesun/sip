@@ -101,6 +101,11 @@
     "loadFailed": "无法打开 Pinterest，请重试或使用浏览器。",
     "logoutFailed": "本机退出失败，请重试。"
   },
+  "release056": {
+    "chat": "新建对话可以换个话题。之前的聊天保存在历史对话中，阅读偏好继续沿用。",
+    "image": "对助理说「做成一张图」，就能把上一条回答或选中的文字画成图解。",
+    "voice": "首次允许麦克风访问后，回到 Sip 即开始录音。完成后可编辑转写文字。"
+  },
   "release055": {
     "markup": "在 PDF 上直接框选、写字和涂画，点击图表引用跳到对应页面。",
     "study": "为每本书设置翻译术语，导出 PDF 表格为 CSV，或将读书笔记写入 Markdown。",
@@ -1200,6 +1205,12 @@
     "store": "前往 Chrome 商店安装"
   },
   "assistant": {
+    "newChat": "新对话",
+    "chatHistory": "历史对话",
+    "noHistory": "新建对话后，可以在这里回到之前的话题。",
+    "sessionBusy": "请先完成当前操作或处理未提交的草稿。",
+    "sessionFailed": "切换对话失败",
+    "imageNeedsSource": "请先选中要画的文字，或说明图片主题。",
     "nudgeSources": "参考资料",
     "refHighlight": "划线",
     "refCopyOriginal": "复制原链接",
@@ -1511,7 +1522,7 @@
   "assistantPreferences": {
     "title": "偏好与提醒",
     "historyToggle": "联系以前学过的内容",
-    "historyDescription": "助理会从近一年的对话、阅读、播放、划线和笔记里挑出相关片段，交给当前模型。关闭后清除额外保存的问答摘录，原记录保留。",
+    "historyDescription": "助理会从当前对话及近一年的问答摘录、阅读、播放、划线和笔记里挑出相关片段，交给当前模型。关闭后清除额外保存的问答摘录，原记录保留。",
     "predictionToggle": "预测下一句",
     "predictionDescription": "助理回复后，在空输入框里提示一句追问。按 Tab 填入，按 Esc 忽略。",
     "predictionError": "未能保存输入框偏好，请重试。",

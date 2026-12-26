@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SipState 提供本地资料、模型和流式取消。feedback_topics 索引反馈原句。passages 从 HTML 或 Markdown 提取原句。links 生成站内入口。
- * [OUTPUT]: 汇合问答、同主题续读、对读、划线练习与主动提醒。出处保留原句和核对后的邻句。角色支持性格、篇幅、表达倾向和称呼。
+ * [OUTPUT]: 按会话保存问答。汇合问答、同主题续读、对读、划线练习与主动提醒。出处保留原句和核对后的邻句。角色支持性格、篇幅、表达倾向和称呼。
  * [POS]: 三位默认助理与六套创建模板、自定义助理共用 dialogue 与 continuity。按日期核对问答与学习行为。区分自动和手动心跳。统一会话取消与本地文件写入。对话与主动提醒复用消息协议。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -20,6 +20,8 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use subcast_core::{agents, settings};
 
+mod sessions;
+pub use sessions::switch_session;
 mod chat;
 mod continuity;
 mod dialogue;
@@ -760,8 +762,9 @@ fn state_path(data_dir: &Path) -> PathBuf {
     assistant_dir(data_dir).join("state.json")
 }
 
+#[cfg(test)]
 fn messages_path(data_dir: &Path) -> PathBuf {
-    assistant_dir(data_dir).join("messages.json")
+    sessions::current_dir(data_dir).unwrap().join("messages.json")
 }
 
 fn assistant_md_path(data_dir: &Path) -> PathBuf {
@@ -876,18 +879,25 @@ fn unwrap_json_reply(raw: &str) -> String {
 }
 
 fn load_messages(data_dir: &Path) -> Vec<AssistantMessage> {
-    let p = messages_path(data_dir);
-    let Ok(raw) = fs::read_to_string(p) else {
-        return Vec::new();
+    sessions::current_dir(data_dir)
+        .and_then(|dir| read_messages(&dir.join("messages.json")))
+        .unwrap_or_default()
+}
+
+fn read_messages(path: &Path) -> Result<Vec<AssistantMessage>> {
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
     };
-    let mut msgs = serde_json::from_str::<Vec<AssistantMessage>>(&raw).unwrap_or_default();
+    let mut msgs = serde_json::from_str::<Vec<AssistantMessage>>(&raw)?;
     for m in &mut msgs {
         if m.role == "assistant" {
             let unwrapped = unwrap_json_reply(&m.content);
             m.content = normalize_assistant_markdown_links(&unwrapped);
         }
     }
-    msgs
+    Ok(msgs)
 }
 
 fn save_messages(data_dir: &Path, messages: &[AssistantMessage]) -> Result<()> {
@@ -900,7 +910,7 @@ fn save_messages(data_dir: &Path, messages: &[AssistantMessage]) -> Result<()> {
     }
     let trimmed = &messages[start..];
     let body = serde_json::to_string_pretty(trimmed)?;
-    atomic_write(&messages_path(data_dir), &body)
+    atomic_write(&sessions::current_dir(data_dir)?.join("messages.json"), &body)
 }
 
 fn unread_count(messages: &[AssistantMessage]) -> usize {
