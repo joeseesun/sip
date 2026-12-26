@@ -93,6 +93,27 @@ pub(crate) fn open_highlight_practice(state: &SipState, id: &str) -> Result<bool
     Ok(true)
 }
 
+pub(crate) fn open_knowledge_item(
+    kind: &str,
+    id: &str,
+    source_kind: &str,
+    url: &str,
+    query: &str,
+) -> Value {
+    open_in_sip(json!({
+        "openInSip": true,
+        "spotlightOpen": {
+            "kind": kind,
+            "id": id,
+            "sourceKind": source_kind,
+            "url": url,
+            "query": query,
+        },
+        "ts": chrono::Utc::now().timestamp_millis(),
+    }));
+    json!({ "ok": true, "kind": kind, "id": id })
+}
+
 pub fn clip_folder_display_name(state: &SipState) -> (PathBuf, String) {
     let (dir, is_default) = resolve_clip_folder(state);
     let name = if is_default {
@@ -1493,6 +1514,18 @@ mod tests {
         assert_eq!(arrival["articleId"], saved["articleId"]);
         assert!(take_pending_clip_arrival().is_none());
         Ok(())
+    }
+
+    #[test]
+    fn open_knowledge_item_enqueues_pending_open_payload() {
+        while take_pending_clip_arrival().is_some() {}
+        let res = open_knowledge_item("book", "book-42", "book", "sip://book/book-42", "鳄鱼");
+        assert_eq!(res["ok"], true);
+        let pending = take_pending_open().expect("spotlight open queued");
+        assert_eq!(pending["openInSip"], true);
+        assert_eq!(pending["spotlightOpen"]["kind"], "book");
+        assert_eq!(pending["spotlightOpen"]["id"], "book-42");
+        assert_eq!(pending["spotlightOpen"]["query"], "鳄鱼");
     }
 }
 

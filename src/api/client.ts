@@ -305,6 +305,9 @@ export const sipApi = {
   cancelAiJob: (payload: { requestId?: string; taskId?: string }) =>
     rpc<{ ok: boolean }>("/ai/cancel", payload),
 
+  warmAi: (payload?: { providerId?: string; model?: string }) =>
+    rpc<{ ok: boolean; kind?: string; providerId?: string }>("/ai/warm", payload ?? {}),
+
   // ── RSS & Readwise Triage ─────────────────────────────────────────────────
   syncQiaomu: (
     opts: {
@@ -1145,6 +1148,7 @@ export const sipApi = {
   // ── Conversational Image Generation ────────────────────────────────────────
   generateChatImage: (payload: {
     visualBrief?: boolean;
+    directPrompt?: boolean;
     prompt: string;
     requestId?: string;
     providerId?: string;
@@ -2261,7 +2265,20 @@ export const sipApi = {
   getObsidianRevision: (openOnly = false) =>
     rpc<{
       revision: number;
-      pendingClip?: { openInSip: true; practiceHighlightId: string; ts?: number } | {
+      pendingClip?:
+        | { openInSip: true; practiceHighlightId: string; ts?: number }
+        | {
+            openInSip: true;
+            spotlightOpen: {
+              kind: string;
+              id: string;
+              sourceKind?: string;
+              url?: string;
+              query?: string;
+            };
+            ts?: number;
+          }
+        | {
         sourceId: string;
         sourceName: string;
         title: string;
@@ -2876,6 +2893,19 @@ export const sipApi = {
     onboarded?: boolean;
     activePersonaId?: string;
     personaOverride?: { id?: string } & AssistantPersonaOverride;
+    createPersona?: {
+      templateId?: string;
+      name?: string;
+      avatar?: string;
+      tag?: string;
+      customPrompt?: string;
+      replyLength?: AssistantPersonaOverride["replyLength"];
+      styleTraits?: AssistantPersonaOverride["styleTraits"];
+      providerId?: string;
+      model?: string;
+      activate?: boolean;
+    };
+    deletePersonaId?: string;
     heartbeatEnabled?: boolean;
     learningHistoryEnabled?: boolean;
     quietHoursStart?: number;
@@ -2970,6 +3000,14 @@ export const sipApi = {
 
   clearAssistantChat: () =>
     rpc<{ ok: boolean; messages: AssistantMessage[] }>("/assistant/clear"),
+
+  appendAssistantTurn: (payload: {
+    userContent: string;
+    assistantContent: string;
+    model?: string;
+    toolCalls?: AssistantMessage["toolCalls"];
+  }) =>
+    rpc<{ ok: boolean; messages: AssistantMessage[] }>("/assistant/append-turn", payload),
 
   rewindAssistantChat: (keepCount: number) =>
     rpc<{ ok: boolean; messages: AssistantMessage[] }>("/assistant/rewind", { keepCount }),

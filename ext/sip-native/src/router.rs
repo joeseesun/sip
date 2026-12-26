@@ -187,6 +187,9 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
             let task_id = payload.get("taskId").and_then(Value::as_str);
             media::cancel_ai_job(&state, request_id, task_id)
         }
+        "/ai/warm" => {
+            state.rt.block_on(crate::english_study::warm_ai_backend(&state, &payload))
+        }
 
         // ── Qiaomu RSS & Personal RSS ────────────────────────────────────────
         "/rss/qiaomu/sync" => {
@@ -3109,6 +3112,7 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
             .rt
             .block_on(crate::learning_assistant::enrich_external_refs(&state, &payload))?,
         "/assistant/clear" => crate::learning_assistant::clear_chat(&state)?,
+        "/assistant/append-turn" => crate::learning_assistant::append_turn(&state, &payload)?,
         "/assistant/rewind" => {
             let keep = payload
                 .get("keepCount")

@@ -138,7 +138,7 @@ import {
   syncCustomFontsToNative,
 } from "../utils/fonts";
 import { inferSocialAuthPlatform, parseSocialMeta } from "../utils/socialMeta";
-import { books, hydrateBooksFromBootstrap } from "./bookStore";
+import { books, hydrateBooksFromBootstrap, openBookReader } from "./bookStore";
 import {
   refreshXStatus,
   startXBookmarksWatcher,
@@ -1554,18 +1554,40 @@ export const episodeChatPrep = signal<EpisodeChatPrepState | null>(null);
 export const episodeDeepStream = signal<{ episodeId: string; text: string } | null>(null);
 export const episodeGuideStream = signal<{ episodeId: string; text: string } | null>(null);
 
+let lastDesktopWarmAt = 0;
+let lastDesktopWarmKey = "";
+
+/** Fire-and-forget pre-warm for CLI/ACP process pools and API TLS sockets (5s per-target debounce). */
+export function warmDesktopAi(providerId?: string, model?: string): void {
+  const key = `${providerId ?? ""}|${model ?? ""}`;
+  const now = Date.now();
+  if (key === lastDesktopWarmKey && now - lastDesktopWarmAt < 5000) return;
+  lastDesktopWarmKey = key;
+  lastDesktopWarmAt = now;
+  void sipApi.warmAi(providerId || model ? { providerId, model } : undefined).catch(() => {});
+}
+
 export function startAiStreamPoll(
   key: string,
   onText: (text: string) => void,
   onStatus?: (status: string) => void,
-  intervalMs = 100
+  intervalMs = 35
 ): () => void {
   let stopped = false;
   let inflight = false;
   let offset = 0;
   let acc = "";
   let lastStatus = "";
-  const timer = setInterval(() => {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const preTtftMs = Math.min(20, intervalMs);
+  const schedule = (delayMs: number) => {
+    if (stopped) return;
+    timer = setTimeout(() => {
+      timer = null;
+      tick();
+    }, delayMs);
+  };
+  const tick = () => {
     if (stopped || inflight) return;
     inflight = true;
     void sipApi
@@ -1581,7 +1603,13 @@ export function startAiStreamPoll(
           if (res.reset) {
             acc = res.delta;
             offset = res.offset ?? acc.length;
-            if (acc) onText(acc);
+            if (acc) {
+              onText(acc);
+            } else if (nextStatus) {
+              // Backend explicitly cleared stream to enter a tool/synthesis status phase;
+              // clear stale pre-tool text so AiThinkingPill shows the live status immediately.
+              onText("");
+            }
           } else if (res.delta.length > 0) {
             acc += res.delta;
             offset = res.offset ?? offset + res.delta.length;
@@ -1597,11 +1625,16 @@ export function startAiStreamPoll(
       .catch(() => {})
       .finally(() => {
         inflight = false;
+        schedule(acc.length === 0 ? preTtftMs : intervalMs);
       });
-  }, intervalMs);
+  };
+  schedule(16);
   return () => {
     stopped = true;
-    clearInterval(timer);
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
   };
 }
 
@@ -1812,6 +1845,27 @@ export async function openArrivedClip(clip: Arrival) {
     }
     return practiceHandler(clip.practiceHighlightId);
   }
+  if ("spotlightOpen" in clip) {
+    try { Window.get("main")?.focus(); } catch { /* ignore */ }
+    const { kind, id, sourceKind, query } = clip.spotlightOpen;
+    if (kind === "highlight") {
+      await openHighlightFromCommand(id, query ?? "");
+      return;
+    }
+    if (kind === "episode" || kind === "media") {
+      await openEpisodeFromCommand(id);
+      return;
+    }
+    if (kind === "book") {
+      await openBookReader(id);
+      return;
+    }
+    await openArticleFromCommand(
+      id,
+      sourceKind || (kind === "obsidian" ? "obsidian" : undefined),
+    );
+    return;
+  }
   const channel: ChannelSelection = { mode: "obsidian", sourceId: clip.sourceId, label: clip.sourceName };
   const id = clip.articleId;
   if (!id) {
@@ -1838,8 +1892,8 @@ export function startTaskPolling() {
       .getObsidianRevision(openOnly)
       .then(async ({ revision, pendingClip }) => {
         if (openOnly && !pendingClip) return;
-        if (pendingClip && "practiceHighlightId" in pendingClip) {
-          // 未消费的书库版本留给下一次轮询。练习不等待文件夹重载。
+        if (pendingClip && ("practiceHighlightId" in pendingClip || "spotlightOpen" in pendingClip)) {
+          // 未消费的书库版本留给下一次轮询。练习与检索直达不等待文件夹重载。
           if (pendingClip.openInSip) await openArrivedClip(pendingClip);
           return;
         }
