@@ -51,8 +51,9 @@ export const READING_BODY_CSS = `
   }
   .cb-turn-quote { font-size:calc(.93 * var(--cb-chat-size)); }
   .cb-chat-ai { gap:0; }
-  .cb-chat-ai > :not(:empty) + :not(:empty),.cb-chat-ai > .cb-md:not(:empty) { margin-top:.55em; }
+  .cb-chat-ai > :not(:empty) + :not(:empty) { margin-top:.55em; }
   .cb-chat-ai > .cb-row { margin-top:.8em; }
+  .cb-chat-ai > [data-stream-trace]:not(:empty) { margin-top: 2px; }
   .cb-chat-ai > [data-stream-status]:empty,.cb-chat-ai > [data-stream-think]:empty,.cb-chat-ai > [data-stream-trace]:empty { display:none; }
   .cb-chat-ai > .cb-md:first-child { margin:0; }
   .cb-chat-ai .cb-think-body { font-size:.92em; line-height:var(--cb-leading); color:var(--cb-ink-2); }

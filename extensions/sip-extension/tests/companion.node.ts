@@ -230,7 +230,8 @@ test("同步 Sip 本机 CLI Agent 与云端模型并在提问时透传 providerI
   assert.equal(askCalls[0].providerId, "cli-codex");
   assert.equal(askCalls[0].model, "gpt-5.6-codex");
   assert.equal(askCalls[0].effort, "medium");
-  assert.match(root.textContent ?? "", /CLI · gpt-5\.6-codex/);
+  assert.equal(root.querySelector(".cb-trace summary")?.textContent?.trim(), "gpt-5.6-codex");
+  assert.doesNotMatch(root.querySelector(".cb-trace summary")?.textContent ?? "", /CLI\s*·/);
 });
 
 test("网页划线自动切到笔记 Tab、带入输入框并发布到 Sip", async (t) => {
@@ -791,4 +792,58 @@ test("createStreamPacer 首包零延迟直出，且 cached 回答在 trace 显�
   await settle();
   await settle();
   assert.match(root.querySelector("[data-stream-trace]")?.textContent ?? "", /秒出/);
+});
+
+test("待响应态使用温和文案且无边框来源框，完成后来源信息降级到回答底部", async (t) => {
+  let resolveAsk!: (value: Record<string, unknown>) => void;
+  const { root, element, window } = fixtures(t, (message) => {
+    if (message.type === "SIP_AI_ASK") {
+      return new Promise((resolve) => {
+        resolveAsk = resolve;
+      });
+    }
+    return { ok: true };
+  });
+  const ui = mountCompanionBrainUI({ root, getPageContext: async () => source("calm-trace") });
+  t.after(ui.dispose);
+  await settle();
+  await settle();
+
+  const input = element<HTMLTextAreaElement>("textarea[name='q']");
+  input.value = "这段话核心意思是什么";
+  input.dispatchEvent(new window.Event("input"));
+  element<HTMLFormElement>("form[data-form='ask']").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle();
+
+  const statusText = root.querySelector("[data-stream-status]")?.textContent ?? "";
+  assert.equal(statusText.trim(), "思考中…");
+  assert.doesNotMatch(statusText, /连接模型中/);
+  assert.equal(root.querySelector("[data-stream-trace]")?.textContent?.trim() ?? "", "");
+
+  resolveAsk({
+    ok: true,
+    answer: "核心意思是保持简洁。",
+    engineLabel: "CLI · gemini-helium-medium",
+    isCli: true,
+    ttftMs: 1200,
+    durationMs: 2400,
+  });
+  await settle();
+  await settle();
+
+  const turn = root.querySelector(".cb-chat-ai");
+  assert.ok(turn);
+  const children = Array.from(turn.children);
+  const mdIdx = children.findIndex((el) => el.hasAttribute("data-stream-md"));
+  const traceIdx = children.findIndex((el) => el.hasAttribute("data-stream-trace"));
+  assert.ok(mdIdx >= 0 && traceIdx > mdIdx, "expected trace caption after markdown answer");
+
+  const summaryText = root.querySelector(".cb-trace summary")?.textContent?.trim() ?? "";
+  assert.equal(summaryText, "gemini-helium-medium");
+  assert.doesNotMatch(summaryText, /CLI\s*·|首字|共|字/);
+
+  const detailText = root.querySelector(".cb-trace-body")?.textContent ?? "";
+  assert.match(detailText, /首字 1\.2s/);
+  assert.match(detailText, /共 2\.4s/);
+  assert.doesNotMatch(detailText, /本机 CLI Agent|Sip 托管模型接口|经 Sip 桥接/);
 });

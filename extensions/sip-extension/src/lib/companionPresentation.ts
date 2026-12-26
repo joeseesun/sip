@@ -777,8 +777,8 @@ export const COMPANION_STYLES = `
     .cb-stream-caret, .cb-think-dot { animation: none; opacity: 0.9; }
   }
   .cb-stream-status {
-    display: inline-flex; align-items: center; gap: 6px;
-    font-size: 11.5px; color: var(--cb-muted); min-height: 20px;
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12px; color: var(--cb-muted); min-height: 22px;
   }
   .cb-stopped-badge {
     display: inline-flex; align-items: center; gap: 4px;
@@ -803,19 +803,26 @@ export const COMPANION_STYLES = `
   .cb-jump-bottom:hover { background: var(--cb-hover); }
   .cb-jump-bottom:active { opacity: 0.78; }
   .cb-trace {
-    border: 1px solid var(--cb-border); border-radius: 8px;
-    background: var(--cb-list); overflow: hidden;
+    border: 0; background: transparent; margin-top: 2px;
   }
-  .cb-trace summary {
-    list-style: none; cursor: pointer; padding: 5px 8px;
-    font-size: 11px; color: var(--cb-muted);
-    display: flex; align-items: center; gap: 5px;
+  .cb-trace summary, .cb-trace-plain {
+    list-style: none; padding: 2px 0;
+    font-size: 11px; line-height: 1.4; color: var(--cb-muted);
+    opacity: 0.72; max-width: 100%;
+    display: inline-flex; align-items: center; gap: 4px;
+    transition: color 0.12s ease, opacity 0.12s ease;
   }
+  .cb-trace summary { cursor: pointer; }
+  .cb-trace summary span, .cb-trace-plain {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .cb-trace summary:hover { opacity: 1; color: var(--cb-ink-2); }
   .cb-trace summary::-webkit-details-marker { display: none; }
   .cb-trace-body {
-    border-top: 1px solid var(--cb-border); padding: 6px 9px;
-    font-size: 10.5px; color: var(--cb-muted);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    margin-top: 4px; padding: 6px 9px; border-radius: 8px;
+    background: var(--cb-list); border: 1px solid var(--cb-border);
+    font-size: 11px; line-height: 1.55; color: var(--cb-muted);
+    font-family: inherit;
   }
 
   /* Codex / Claude Code / Cindy 风格输入舱 */

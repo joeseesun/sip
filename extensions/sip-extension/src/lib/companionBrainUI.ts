@@ -361,11 +361,23 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     streamLastStatusText = "";
   }
 
-  function formatTraceSummary(item: CompanionQuestion): string {
-    if (!item.engineLabel) return "";
-    const parts = [escapeHtml(item.engineLabel)];
+  function shortEngineLabel(label?: string): string {
+    return (label ?? "").trim().replace(/^(?:CLI|AI)\s*·\s*/i, "");
+  }
+
+  function formatTraceCaption(item: CompanionQuestion): string {
+    const parts: string[] = [];
+    const modelLabel = shortEngineLabel(item.engineLabel);
+    if (modelLabel) parts.push(modelLabel);
+    if (item.stopped) parts.push("已停止生成");
+    else if (item.cached) parts.push("秒出");
+    return parts.join(" · ");
+  }
+
+  function formatTraceMetrics(item: CompanionQuestion): string {
+    const parts: string[] = [];
     if (item.cached) {
-      parts.push("秒出");
+      parts.push("缓存秒出");
     } else if (typeof item.ttftMs === "number" && item.ttftMs > 0) {
       parts.push(`首字 ${(item.ttftMs / 1000).toFixed(1)}s`);
     }
@@ -376,6 +388,29 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
       parts.push(`${item.answer.length} 字`);
     }
     return parts.join(" · ");
+  }
+
+  function renderTraceHtml(item: CompanionQuestion): string {
+    if (item.pending || (!item.engineLabel && !item.stopped)) return "";
+    const caption = formatTraceCaption(item);
+    if (!caption) return "";
+    const detailLines: string[] = [];
+    const metrics = formatTraceMetrics(item);
+    if (metrics) detailLines.push(`<div>${escapeHtml(metrics)}</div>`);
+    const pageTitle = cleanPageTitle(item.source.title, item.source.url);
+    if (pageTitle) detailLines.push(`<div>页面：${escapeHtml(pageTitle)}</div>`);
+    if (!detailLines.length) {
+      return `<div class="cb-trace-plain">${escapeHtml(caption)}</div>`;
+    }
+    return `<details class="cb-trace"><summary><span>${escapeHtml(caption)}</span></summary><div class="cb-trace-body">${detailLines.join("")}</div></details>`;
+  }
+
+  function pendingStatusCopy(item: CompanionQuestion): string {
+    return item.quote ? "正在细读这段内容…" : "思考中…";
+  }
+
+  function renderPendingStatusHtml(item: CompanionQuestion): string {
+    return `<div class="cb-stream-status"><span class="cb-think-dot"></span><span>${escapeHtml(pendingStatusCopy(item))}</span></div>`;
   }
 
   let lastExtWarmKey = "";
@@ -511,11 +546,11 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     }
 
     const traceEl = turnEl.querySelector<HTMLElement>("[data-stream-trace]");
-    if (traceEl && item.engineLabel) {
-      const traceSummary = formatTraceSummary(item);
-      if (traceSummary !== streamLastTraceHtml) {
-        streamLastTraceHtml = traceSummary;
-        traceEl.innerHTML = `<details class="cb-trace"><summary>${item.isCli ? cbIcon("terminal", 11) : cbIcon("cpu", 11)}<span>${traceSummary}</span><span style="margin-left:auto;">${cbIcon("chevronDown", 11)}</span></summary><div class="cb-trace-body"><div>来源：${escapeHtml(cleanPageTitle(item.source.title, item.source.url))}</div><div>执行：${item.isCli ? "本机 CLI Agent（经 Sip 桥接）" : "Sip 托管模型接口"}</div></div></details>`;
+    if (traceEl) {
+      const nextTraceHtml = renderTraceHtml(item);
+      if (nextTraceHtml !== streamLastTraceHtml) {
+        streamLastTraceHtml = nextTraceHtml;
+        traceEl.innerHTML = nextTraceHtml;
       }
     }
 
@@ -572,12 +607,10 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
         ? ""
         : thinkInfo.active
           ? ""
-          : "连接模型中…";
+          : pendingStatusCopy(item);
       if (nextStatus !== streamLastStatusText || (nextStatus === "" && statusEl.childNodes.length > 0)) {
         streamLastStatusText = nextStatus;
-        statusEl.innerHTML = nextStatus
-          ? `<div class="cb-stream-status"><span class="cb-spinner"></span><span>${escapeHtml(nextStatus)}</span></div>`
-          : "";
+        statusEl.innerHTML = nextStatus ? renderPendingStatusHtml(item) : "";
       }
     }
 
@@ -1174,21 +1207,6 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
       ${
         item.answer || item.pending || item.thinking
           ? `<div class="cb-chat-ai" data-turn-index="${i}">
-              <div data-stream-trace>${
-                item.engineLabel
-                  ? `<details class="cb-trace">
-                      <summary>
-                        ${item.isCli ? cbIcon("terminal", 11) : cbIcon("cpu", 11)}
-                        <span>${formatTraceSummary(item)}${item.stopped ? " · 已停止生成" : ""}</span>
-                        <span style="margin-left:auto;">${cbIcon("chevronDown", 11)}</span>
-                      </summary>
-                      <div class="cb-trace-body">
-                        <div>来源：${escapeHtml(cleanPageTitle(item.source.title, item.source.url))}</div>
-                        <div>执行：${item.isCli ? "本机 CLI Agent（经 Sip 桥接）" : "Sip 托管模型接口"}</div>
-                      </div>
-                    </details>`
-                  : ""
-              }</div>
               <div data-stream-think>${buildThinkHtmlForItem(item).html}</div>
               <div class="cb-md" data-stream-md>${
                 item.answer
@@ -1200,7 +1218,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
               }</div>
               <div data-stream-status>${
                 item.pending && !splitThinkContent(item.answer ?? "").answer && !buildThinkHtmlForItem(item).active
-                  ? `<div class="cb-stream-status"><span class="cb-spinner"></span><span>连接模型中…</span></div>`
+                  ? renderPendingStatusHtml(item)
                   : ""
               }</div>
               ${
@@ -1216,6 +1234,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
                     ${item.saveError ? `<div class="cb-foot-note err" style="text-align:left;">${escapeHtml(item.saveError)}</div>` : ""}`
                   : ""
               }
+              <div data-stream-trace>${renderTraceHtml(item)}</div>
             </div>`
           : ""
       }

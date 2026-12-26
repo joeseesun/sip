@@ -351,11 +351,14 @@ def run(extension: Path, evidence: Path):
             panel.screenshot(path=evidence / "02-stopped.png")
             print("PASS mid-stream thinking auto-collapse, live caret, Stop preserves partial output")
 
-            # 4. Run full stream via Regenerate & verify completed TTFT trace + Jump pill on upward scroll
+            # 4. Run full stream via Regenerate & verify quiet footer trace + Jump pill on upward scroll
             panel.get_by_role("button", name="重答").click()
             expect(panel.locator(".cb-md")).to_contain_text("补充说明七")
             expect(panel.get_by_role("button", name="发送")).to_be_visible()
-            expect(panel.locator(".cb-trace")).to_contain_text("首字")
+            trace_summary = panel.locator(".cb-trace summary")
+            expect(trace_summary).to_be_visible()
+            expect(trace_summary).not_to_contain_text("首字")
+            expect(trace_summary).not_to_contain_text("CLI ·")
             expect(panel.locator(".cb-md pre code")).to_be_visible()
             # Ensure scrollable beyond idle threshold (140px) and past programmatic guard (260ms)
             scrollable = panel.locator(".cb-body").evaluate("el => el.scrollHeight - el.clientHeight > 160")
@@ -365,8 +368,11 @@ def run(extension: Path, evidence: Path):
             expect(panel.locator("[data-act='jump-bottom']")).to_have_class("cb-jump-bottom visible")
             panel.wait_for_timeout(180)
             panel.screenshot(path=evidence / "03-completed.png")
+            trace_summary.click()
+            expect(panel.locator(".cb-trace-body")).to_contain_text("首字")
+            expect(panel.locator(".cb-trace-body")).not_to_contain_text("经 Sip 桥接")
             check_reading(panel, worker, evidence, article, ext_id)
-            print("PASS full stream completed with TTFT trace, code block, and jump-to-bottom pill")
+            print("PASS full stream completed with quiet footer trace, code block, and jump-to-bottom pill")
         finally:
             state["release_tail"].set()
             context.close()
