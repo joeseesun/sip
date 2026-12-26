@@ -26,7 +26,8 @@ assets/qiaomu-source-descriptions.json: 201 Qiaomu Featured source descriptions 
 src/font_assets.rs: 内嵌压缩默认霞鹜文楷（`wenkai.ttf.gz`），并提供四套可选内置字体的按需镜像下载、SHA-256 校验与本地缓存，供原生界面与阅读器共用单副本。
 src/font_catalog.rs: 固定三款 ButTaiwan 字体的版本、大小和 SHA-256。单款预览只存一份已验字节。添加成功释放预览。
 src/book_fonts.rs: 本机文件与开源字体按内容入库。保留旧名。同名不同内容编号区分。按受管路径读取和移除。
-src/lib.rs: 图标接口只向桌面开放。注册伴读取图模块。注册 Pinterest 来源解析。/social/pinterest-boards 只向桌面返回候选画板。SipEngine.request 单独分发语音输入。通用路由不暴露麦克风输入。注册正文媒体解析与回归。注册选文偏好和隔离反馈测试。shortcutPointer 只向 NSH 返回屏幕坐标。注册 book_fonts 和 font_catalog。注册书籍入库模块。为诊断、MCP 与 CLI 提供 APP_VERSION。注册 rss_xml 和 rss_bookmarks。注册 rss_unsubscribe。声明 activity_history、card_ai、system_fonts、study、http_client、shadow_rpc、pdf_export 与 hn/hn_discussion/weibo/xiaohongshu/zhihu 模块。 转写子进程在窗口启动前分流至各自引擎。 NSH #[native_module("sip-native")] entry exporting SipEngine.request(route, body).
+src/cli/: 共享命令处理、输出、检索与 stdio MCP。macOS 默认编入。其他平台仅独立 CLI 通过 cli 特性启用。
+src/lib.rs: 在注册窗口前处理 --asr-worker 和 --sip-cli。图标接口只向桌面开放。注册伴读取图模块。注册 Pinterest 来源解析。/social/pinterest-boards 只向桌面返回候选画板。SipEngine.request 单独分发语音输入。通用路由不暴露麦克风输入。注册正文媒体解析与回归。注册选文偏好和隔离反馈测试。shortcutPointer 只向 NSH 返回屏幕坐标。注册 book_fonts 和 font_catalog。注册书籍入库模块。为诊断、MCP 与 CLI 提供 APP_VERSION。注册 rss_xml 和 rss_bookmarks。注册 rss_unsubscribe。声明 activity_history、card_ai、system_fonts、study、http_client、shadow_rpc、pdf_export 与 hn/hn_discussion/weibo/xiaohongshu/zhihu 模块。 转写子进程在窗口启动前分流至各自引擎。 NSH #[native_module("sip-native")] entry exporting SipEngine.request(route, body).
 src/activity_history.rs: 清空任务只移除 PDF、下载和普通任务记录。使用本机文件管理器显示产出目录。SQLite 持久化后台任务和 AI 产出。`/activity/*` 提供历史、清理、回填和目录定位。按清理水位扫描 `generated-videos/` 与 `generated-images/`。跳过带 `.pending` 的视频目录。
 src/ai_notes.rs: /ai/refine-note 提炼三类伴读的勾选消息。完整保留原文引用。空消息或超出输入限制时拒绝请求。移除推理块，返回笔记标题与 Markdown。
 src/ai_memory.rs: 引导式 AI 阅读记忆生成器（`/ai/memory-generate`），采样本机订阅源、书架藏书、视听节目与近期金句足迹，结合用户勾选的话题/降权/风格偏好与旧版 `MEMORY.md`，由已配置模型生成兼容推荐引擎的规范中文 `MEMORY.md`。

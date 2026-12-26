@@ -1,16 +1,16 @@
 /**
- * [INPUT]: cmd::ops::run_capability_off_rt, resolver::resolve_target, sip_native::state::SipState
+ * [INPUT]: cmd::ops::run_capability_off_rt, resolver::resolve_target, crate::state::SipState
  * [OUTPUT]: MarkArgs (`sip mark` / `triage`), EpCommand (`sip ep show|update`), RecommendArgs (`sip recommend` / `for-you`)
  * [POS]: Reading stream triage, episode playback/status, and personalized recommendation commands merged from Sip MCP
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::cmd::ops::run_capability_off_rt;
-use crate::exit::CliError;
-use crate::output::Out;
-use crate::resolver::{resolve_target, ResolvedTarget};
+use crate::cli::cmd::ops::run_capability_off_rt;
+use crate::cli::exit::CliError;
+use crate::cli::output::Out;
+use crate::cli::resolver::{resolve_target, ResolvedTarget};
 use clap::{Args, Subcommand};
 use serde_json::json;
-use sip_native::state::SipState;
+use crate::state::SipState;
 use std::sync::Arc;
 
 #[derive(Args)]

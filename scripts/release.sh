@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# [INPUT]: release-macos.sh 为符号工具定位 LLVM。check-build-cache.py 统一图标与宿主依赖。NSH、gh、ci_candidate.py、macos_sign.py、desktop_release.py、release_transfer.py、notarized_cache.py、manifest-cache.mjs、本机签名与 Apple 公证凭证。
+# [INPUT]: release-macos.sh 构建 CLI 启动器并为符号工具定位 LLVM。check-build-cache.py 统一图标与宿主依赖。NSH、gh、ci_candidate.py、macos_sign.py、desktop_release.py、release_transfer.py、notarized_cache.py、manifest-cache.mjs、本机签名与 Apple 公证凭证。
 # [OUTPUT]: 两种架构都交给 Cargo 核对目标版本。清单可附英文、繁体中文和日文说明。全平台正式发布包含已验证的 AppImage。SIP_RELEASE_APP_VERSION 指定 MCP 和 CLI 包版本。builds signed NSH OTA hot-update packages (.nshpkg) or full notarized macOS releases (.tar.gz + zstd binary diff patches + notarized DMG installer), writes signed latest.json + latest.json.sig, and publishes to GitHub Releases (joeseesun/sip)
 # [POS]: 并行构建三端。--stage-ci 只写入未公开草稿。--from-ci 复核后直接采用同一批产物。正式发布复核产物后同步官网和 README。
 # [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -495,17 +495,8 @@ if [[ "$MODE" == "app" ]]; then
       arm64) RUST_TARGET="aarch64-apple-darwin" ;;
       x86_64) RUST_TARGET="x86_64-apple-darwin" ;;
     esac
-    CLI_TARGET_DIR="$ROOT_DIR/ext/sip-cli/target"
-    echo "    ↳ [arch=$arch] 构建内嵌 sip-cli ($RUST_TARGET)..."
-    cargo build --release --manifest-path "$ROOT_DIR/ext/sip-cli/Cargo.toml" --target "$RUST_TARGET" --target-dir "$CLI_TARGET_DIR"
-    CLI_BUILT="$CLI_TARGET_DIR/$RUST_TARGET/release/sip-cli"
-    if [[ ! -x "$CLI_BUILT" ]]; then
-      echo "❌ [arch=$arch] 缺少 sip-cli 构建产物：$CLI_BUILT" >&2
-      exit 1
-    fi
-    cp -f "$CLI_BUILT" "$APP_BUNDLE/Contents/MacOS/sip-cli"
-    chmod +x "$APP_BUNDLE/Contents/MacOS/sip-cli"
-    strip "$APP_BUNDLE/Contents/MacOS/sip-cli"
+    echo "    ↳ [arch=$arch] 构建 sip-cli 启动器 ($RUST_TARGET)..."
+    sip_build_cli_launcher "$APP_BUNDLE" "$RUST_TARGET"
     echo "    ↳ [arch=$arch] 剥离本地调试符号 (strip -x) 并重新签名..."
     strip -x "$APP_BUNDLE/Contents/MacOS/Sip"
     python3 -B scripts/macos_sign.py sign "$APP_BUNDLE" --identity "$SIGN_ID"

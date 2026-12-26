@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# [INPUT]: rustup 所选的工具链。release.sh 的签名应用、架构、归档路径和 Apple 公证配置。
+# [INPUT]: rustup 所选的工具链与 ext/sip-cli/launcher.rs。release.sh 的签名应用、架构、归档路径和 Apple 公证配置。
 # [OUTPUT]: 本次构建使用原生 Cargo 和同版 LLVM。应用和镜像逐步验收。失败时停止该架构，保留首个错误。仅缓存和移交通过公证的产物。
 # [POS]: 本机安装和发布共用工具链选择。仅 release.sh 调用公证。每个子任务只写所属架构的文件。
 # [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -13,6 +13,16 @@ sip_use_macos_rust() {
   if [[ -f "$lib_dir/libLLVM.dylib" ]]; then
     export DYLD_FALLBACK_LIBRARY_PATH="$lib_dir:${DYLD_FALLBACK_LIBRARY_PATH:-/usr/local/lib:/usr/lib}"
   fi
+}
+
+# 只编译一个小型启动器。命令处理和数据库、媒体引擎由同目录的 Sip 提供。
+sip_build_cli_launcher() {
+  local app="$1" target="${2:-}"
+  local -a flags=(--edition=2024 -C opt-level=s -C panic=abort -C strip=symbols)
+  if [[ -n "$target" ]]; then
+    flags+=(--target "$target")
+  fi
+  rustc "${flags[@]}" "$ROOT_DIR/ext/sip-cli/launcher.rs" -o "$app/Contents/MacOS/sip-cli"
 }
 
 notarize() {

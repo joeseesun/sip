@@ -1,18 +1,18 @@
 /**
- * [INPUT]: cmd::search::query_single_platform, cmd::fetch::clip_single_target, cmd::process::resolve_ai, sip_native::{book_ai, book_discovery, discovery, obsidian_source, router, rss_api, social, social_discover, state::SipState, stats, weread_sync}
+ * [INPUT]: cmd::search::query_single_platform, cmd::fetch::clip_single_target, cmd::process::resolve_ai, crate::{book_ai, book_discovery, discovery, obsidian_source, router, rss_api, social, social_discover, state::SipState, stats, weread_sync}
  * [OUTPUT]: ResearchArgs, DiscoverArgs, HnArgs, SyncArgs, BooksCommand, StatsArgs and flagship omnichannel knowledge hub handlers
- * [POS]: High-leverage cross-platform intelligence & library hub commands for ext/sip-cli
+ * [POS]: High-leverage cross-platform intelligence & library hub commands for ext/sip-native/src/cli
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::cmd::fetch::{clip_single_target, ClipOpts};
-use crate::cmd::process::resolve_ai;
-use crate::cmd::search::{query_single_platform, UnifiedHit};
-use crate::content::smart_excerpt;
-use crate::exit::CliError;
-use crate::output::{html_to_clean_text, truncate, write_output_or_stdout, CliProgressSink, Out};
+use crate::cli::cmd::fetch::{clip_single_target, ClipOpts};
+use crate::cli::cmd::process::resolve_ai;
+use crate::cli::cmd::search::{query_single_platform, UnifiedHit};
+use crate::cli::content::smart_excerpt;
+use crate::cli::exit::CliError;
+use crate::cli::output::{html_to_clean_text, truncate, write_output_or_stdout, CliProgressSink, Out};
 use clap::{Args, Subcommand};
 use serde_json::{json, Value};
-use sip_native::{
+use crate::{
     book_ai, book_discovery, discovery, hn_discussion, obsidian_source, router, rss_api, social,
     social_discover, state::SipState, stats, weread_sync,
 };
@@ -206,7 +206,7 @@ pub async fn run_research(
                 Some((idx, extra))
             });
         } else if hit.platform == "hn" {
-            if let Some(hn_id) = sip_native::hn::extract_hn_id_from_url(&hit.snippet) {
+            if let Some(hn_id) = crate::hn::extract_hn_id_from_url(&hit.snippet) {
                 let st = Arc::clone(state);
                 enrich_set.spawn(async move {
                     let disc = tokio::time::timeout(
@@ -504,7 +504,7 @@ pub async fn run_books(state: &Arc<SipState>, cmd: BooksCommand, out: Out) -> Re
         }
         BooksCommand::Detail { book_id } => {
             let id = book_id.strip_prefix("book:").unwrap_or(&book_id);
-            let val = crate::cmd::ops::run_capability_off_rt(
+            let val = crate::cli::cmd::ops::run_capability_off_rt(
                 state,
                 "sip_get_book",
                 json!({ "id": id }),
@@ -522,10 +522,10 @@ pub async fn run_books(state: &Arc<SipState>, cmd: BooksCommand, out: Out) -> Re
             };
             if let Some(t) = title { payload["title"] = json!(t); }
             if let Some(a) = author { payload["author"] = json!(a); }
-            let mut val = crate::cmd::ops::run_capability_off_rt(state, "sip_download_book", payload, true).await?;
+            let mut val = crate::cli::cmd::ops::run_capability_off_rt(state, "sip_download_book", payload, true).await?;
             if kindle {
                 if let Some(bid) = val["book"]["id"].as_str().or_else(|| val["id"].as_str()) {
-                    let kr = crate::cmd::ops::run_capability_off_rt(
+                    let kr = crate::cli::cmd::ops::run_capability_off_rt(
                         state,
                         "sip_export_knowledge",
                         json!({ "target": "kindle_book", "book_id": bid }),
@@ -549,7 +549,7 @@ pub async fn run_digest(state: &Arc<SipState>, args: DigestArgs, out: Out) -> Re
 
     match src.as_str() {
         "unread" => {
-            let val = crate::cmd::ops::run_capability_off_rt(
+            let val = crate::cli::cmd::ops::run_capability_off_rt(
                 state,
                 "sip_list_articles",
                 json!({ "only_unread": true, "sort": "latest", "limit": lim }),
@@ -563,7 +563,7 @@ pub async fn run_digest(state: &Arc<SipState>, args: DigestArgs, out: Out) -> Re
             }
         }
         "briefing" => {
-            let val = crate::cmd::ops::run_capability_off_rt(
+            let val = crate::cli::cmd::ops::run_capability_off_rt(
                 state,
                 "sip_get_daily_briefing",
                 json!({ "force": false }),
@@ -580,7 +580,7 @@ pub async fn run_digest(state: &Arc<SipState>, args: DigestArgs, out: Out) -> Re
             }
         }
         _ => {
-            let val = crate::cmd::ops::run_capability_off_rt(
+            let val = crate::cli::cmd::ops::run_capability_off_rt(
                 state,
                 "sip_get_recommendations",
                 json!({ "limit": lim }),
@@ -625,9 +625,9 @@ pub async fn run_digest(state: &Arc<SipState>, args: DigestArgs, out: Out) -> Re
         payload["output_dir"] = json!(d);
     }
 
-    let mut res = crate::cmd::ops::run_capability_off_rt(state, "sip_export_epub", payload, true).await?;
+    let mut res = crate::cli::cmd::ops::run_capability_off_rt(state, "sip_export_epub", payload, true).await?;
     if args.obsidian {
-        if let Ok(ob) = crate::cmd::ops::run_capability_off_rt(
+        if let Ok(ob) = crate::cli::cmd::ops::run_capability_off_rt(
             state,
             "sip_export_knowledge",
             json!({ "target": "obsidian", "query_dsl": "has:highlights", "mode": "full" }),

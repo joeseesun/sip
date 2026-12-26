@@ -1,7 +1,7 @@
 /**
  * [INPUT]: subcast_core::agents::runtime_exit_reason, anyhow::Error, std::io::Error, serde_json::Error
  * [OUTPUT]: Local agent exits and semantic CLI exit codes (0/1/2/3/4/5/130) and CliError classification
- * [POS]: Shared error type for all ext/sip-cli subcommands
+ * [POS]: Shared error type for all ext/sip-native/src/cli subcommands
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 use std::fmt;

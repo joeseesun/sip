@@ -24,6 +24,17 @@ cargo test --locked --manifest-path ext/sip-native/Cargo.toml
 
 准备脚本只在缺少快照时写入示例数据。示例必须与当前打包脚本的输出逐字节相同。`python3 scripts/assets-manifest.py --verify` 严格核对正式快照。持有授权数据时，可用 `python3 scripts/pack-hackerbooks.py /path/to/site` 将 data 和 covers 目录打包，需安装 cwebp。生成的快照留在本地。
 
+## 命令行打包 / CLI packaging
+
+macOS 包内的 `sip-cli` 调用同目录的 `Sip --sip-cli`。主程序在创建窗口前执行命令。无需先打开桌面应用。独立编译 `ext/sip-cli` 仍可得到不依赖应用包的完整命令行程序。
+
+The macOS launcher runs the adjacent `Sip` executable in headless mode. It works while the desktop app is closed. The standalone Cargo build remains available for use without the app. Both use the commands in `ext/sip-native/src/cli/`.
+
+```sh
+cargo test --locked --manifest-path ext/sip-cli/Cargo.toml
+cargo test --locked --manifest-path ext/sip-native/Cargo.toml --features cli --lib -- cli::
+```
+
 ## 本机 CLI Agent
 
 `ext/subcast-core` 在 `vendor/oar` 内嵌 [OAR 的 Rust 本机客户端](https://github.com/botiverse/oar-rs/tree/b031cf7fa07dbc8342b21dfe6f4a868e39ec7970/src/local)。Sip 关闭 OAR 的默认功能，启用 `local`。它包含 `text`，用 `tempfile` 隔离工作目录，用 `semver` 比较版本。无需启动 OAR 服务或安装 Node.js 版 SDK。各厂商 CLI 仍有各自的运行环境要求。
