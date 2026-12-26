@@ -1,5 +1,7 @@
-//! Exercise the real launcher and NSH registration hook without opening a window.
-//! The test executable doubles as the app so the Rust test harness must be off.
+//! [INPUT]: release-macos.sh 的启动器、独立 CLI 和真实的模块注册入口。
+//! [OUTPUT]: 比对输出、错误码、代理脱敏、隔离书库、转写和 MCP。覆盖启动器自指。
+//! [POS]: 用无测试框架的可执行文件模拟宿主。注册返回后用专用退出码表示进入图形界面。
+//! [PROTOCOL]: Update this header on change, then check AGENTS.md
 #[cfg(unix)]
 fn main() {
     use std::{
@@ -72,6 +74,19 @@ fn main() {
         assert!(expected.status.success());
         assert_eq!(actual, expected, "launcher changed {args:?}");
     }
+    // 帮助保留可设置的变量名。不得把代理值带入输出或错误信息。
+    for flag in ["--help", "-h"] {
+        let help = command()
+            .env("SIP_PROXY", "http://example:sip-test-proxy@127.0.0.1:8080")
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert!(help.status.success());
+        let text = String::from_utf8(help.stdout).unwrap();
+        assert!(text.contains("SIP_PROXY"));
+        assert!(!text.contains("sip-test-proxy"));
+        assert!(help.stderr.is_empty());
+    }
     assert!(!data.exists(), "fast paths should not open the database");
 
     let library = home.join("Test 书库");
@@ -110,6 +125,15 @@ fn main() {
         reply,
         serde_json::json!({"id": 42, "jsonrpc": "2.0", "result": {}})
     );
+
+    // 在大小写敏感的测试磁盘上，也用同一 inode 覆盖手动复制成 sip 的情况。
+    let moved = home.join("tools");
+    fs::create_dir(&moved).unwrap();
+    let single = moved.join("Sip");
+    fs::copy(bin.join("sip-cli"), &single).unwrap();
+    let bad = isolated(&single).arg("--version").output().unwrap();
+    assert!(!bad.status.success() && bad.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("cannot launch itself"));
 }
 
 #[cfg(not(unix))]

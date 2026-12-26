@@ -5,7 +5,7 @@ build-windows.yml: 验证 320 点宽的桌面字幕和调色控件。校验 Wind
 build-linux.yml: 恢复缓存后，从原生锁文件统一图标库和宿主的 nsh-core。在本机目标验证导读分句。分步安装 GTK 和固定摘要的 NSH。分别记录耗时。无发布候选同次打包生成 AppImage。无 FUSE 启动并比对实际程序与压缩包后独立上传。验证书架拖入与回读。在独立 XDG 目录回收、核对并还原文章。运行本机 AI 离线测试。为 nsh check 恢复依赖缓存。原生程序按源码单独校验。构建 GTK 包并启动验证。仅有正式标签时上传到 Release。
 
 prepare-main.yml: 所有者推送 main 后按 Git 树判断是否备包。并行派发两个候选并回执准确任务编号。过时的自动候选按提交取消。
-copy-release-assets.yml: 检查任务来源和文件摘要。audit 只读。copy 只向指定草稿写入八个副本。预传锁定下个补丁和原主干。含同次 Linux 构建的 AppImage 与校验文件。
+copy-release-assets.yml: intel 在原生 Intel Mac 核对镜像、签名、公证和命令行。检查任务来源和文件摘要。audit 只读。copy 只向指定草稿写入八个副本。预传锁定下个补丁和原主干。含同次 Linux 构建的 AppImage 与校验文件。
 
 两端只为 runner 分配 16 个代码生成单元。保留优化等级与符号剥离。
 恢复程序后核对摘要。NSH 校验编译输入后再决定是否复用。

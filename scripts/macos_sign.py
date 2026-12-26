@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-[INPUT]: NSH 生成的 Sip.app、内嵌的 sip-cli、macos_safari 和可选的 Developer ID。
-[OUTPUT]: 内置 Safari 扩展并从内到外签名。写入四语麦克风用途说明。只为主程序签入音频输入权限。
+[INPUT]: NSH 生成的 Sip.app、内嵌的 sip-cli、macos_cli、macos_safari 和可选的 Developer ID。
+[OUTPUT]: 内置 Safari 扩展并从内到外签名。新签名包运行 CLI 验收。写入四语麦克风用途说明。只为主程序签入音频输入权限。
 [POS]: 本机安装和双架构发版共用签名顺序。公证缓存复用同一校验。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
@@ -11,6 +11,7 @@ import plistlib
 import subprocess
 import tempfile
 
+import macos_cli
 import macos_safari
 from release_api import require
 
@@ -39,6 +40,7 @@ def entitlements(target):
 
 def verify_app(app):
     subprocess.run(["codesign", "--verify", "--deep", "--strict", app], check=True)
+    macos_cli.architectures(app)
     plugin = macos_safari.inspect(app)
     subprocess.run(["codesign", "--verify", "--strict", "--all-architectures", plugin], check=True)
     require(entitlements(plugin) == plistlib.loads(macos_safari.ENTITLEMENTS.read_bytes()),
@@ -81,5 +83,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.action == "sign":
         sign_app(args.app, args.identity)
+        macos_cli.verify_cli(args.app)
     else:
         verify_app(args.app)

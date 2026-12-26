@@ -1,6 +1,6 @@
 /**
  * [INPUT]: crate::APP_VERSION 提供命令行版本。clap::Parser, crate::state::{set_headless_cli_mode, SipState}, subcast_core::agents, cmd::Commands
- * [OUTPUT]: Shared CLI entry point with instant completions, headless SipState boot, Ctrl+C cancel, warm agent cleanup and semantic exit codes
+ * [OUTPUT]: 帮助只展示代理变量名。Shared CLI entry point with instant completions, headless SipState boot, Ctrl+C cancel, warm agent cleanup and semantic exit codes
  * [POS]: Headless commands for packaged Sip and the standalone sip-cli binary
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -48,7 +48,7 @@ pub struct Cli {
     pub data_dir: Option<PathBuf>,
 
     /// Override HTTP/SOCKS proxy URL (or empty string for direct)
-    #[arg(long, env = "SIP_PROXY", global = true)]
+    #[arg(long, env = "SIP_PROXY", hide_env_values = true, global = true)]
     pub proxy: Option<String>,
 
     /// Enable OS Keychain reads for API keys

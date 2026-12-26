@@ -1,5 +1,5 @@
 # [INPUT]: release.sh 给出的固定提交、草稿编号、已通过的 Actions 任务和八份本地摘要。
-# [OUTPUT]: 默认只读验收。copy 只向原草稿补齐两份镜像别名和六个桌面文件。
+# [OUTPUT]: intel 仅验收指定签名镜像。默认只读验收。copy 只向原草稿补齐两份镜像别名和六个桌面文件。
 # [POS]: 仓库所有者从 main 派发。预传只使用下个候选版本。工作流不能公开草稿，也不持有签名凭证。
 # [PROTOCOL]: Update this header on change, then check AGENTS.md
 name: Verify or copy Sip draft assets
@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Verify an existing release or copy eight verified assets to a draft
+        description: Audit a release, copy draft assets or test a signed Intel image
         required: true
         type: choice
         default: audit
-        options: [audit, copy]
+        options: [audit, copy, intel]
       plan:
-        description: JSON from release.sh with artifact IDs and digests
+        description: Release plan or Intel image JSON with source, asset and sha256
         required: true
         type: string
 
@@ -51,3 +51,46 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps: *transfer
+
+  intel:
+    if: >-
+      inputs.mode == 'intel' && github.repository == 'joeseesun/sip' &&
+      github.ref == 'refs/heads/main' && github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    permissions:
+      contents: read
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download the exact Intel disk image by asset ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIP_PLAN: ${{ inputs.plan }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test "$(jq -er .source <<<"$SIP_PLAN")" = "$GITHUB_SHA"
+          asset=$(jq -er '.asset | tostring | select(test("^[1-9][0-9]*$"))' <<<"$SIP_PLAN")
+          sha=$(jq -er '.sha256 | select(test("^[a-f0-9]{64}$"))' <<<"$SIP_PLAN")
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H 'Accept: application/octet-stream' > Sip.dmg
+          printf '%s  Sip.dmg\n' "$sha" | shasum -a 256 -c -
+      - name: Verify Developer ID, notarization, Safari and CLI on native Intel
+        run: |
+          set -euo pipefail
+          dmg="$RUNNER_TEMP/Sip.dmg"
+          codesign --verify --strict "$dmg"
+          xcrun stapler validate "$dmg"
+          mount="$RUNNER_TEMP/sip-volume"
+          mkdir "$mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/Sip.app"
+          codesign --verify --deep --strict -R='identifier "ai.qiaomu.sip" and anchor apple generic and certificate leaf[subject.OU] = "BRCU3DPFH4"' "$app"
+          xcrun stapler validate "$app"
+          spctl -a -t exec -vv "$app"
+          python3 -B scripts/macos_sign.py verify "$app"
+          python3 -B scripts/macos_cli.py "$app"

@@ -1,6 +1,6 @@
 """
 [INPUT]: 独立目录、模拟的 Rust 工具链、GitHub 任务和 Apple 工具、NSH 编译记录、微型安装包和 macOS 签名工具。
-[OUTPUT]: 核对 NSH 的精确版本。隔离不同候选版本的原生程序。核查 macOS 符号工具的动态库路径。验证 NSH 首次解析和热缓存的版本一致。用 Bash 验证制镜、签名和公证失败立即停止。核验麦克风权限与本地化、缓存、临时下载隔离、版本、源码提交和跨进程续跑。
+[OUTPUT]: 核对嵌入的 Safari 身份、构建号和权限。核对 NSH 的精确版本。隔离不同候选版本的原生程序。核查 macOS 符号工具的动态库路径。验证 NSH 首次解析和热缓存的版本一致。用 Bash 验证制镜、签名和公证失败立即停止。核验麦克风权限与本地化、缓存、临时下载隔离、版本、源码提交和跨进程续跑。
 [POS]: 与 test-sync-release.py 分别覆盖公开之前和之后的发布流程。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
@@ -398,6 +398,22 @@ class MicrophoneTests(unittest.TestCase):
             cli.chmod(0o755)
             signing.sign_app(app, "")
             self.assertEqual(len(notarized.identity(app)), 64)
+            plugin = signing.macos_safari.inspect(app)
+            self.assertNotIn(signing.AUDIO_INPUT, signing.entitlements(plugin))
+            # 在独立副本构造过期构建号。不得跳过正式应用的验签。
+            with tempfile.TemporaryDirectory() as scratch:
+                other = Path(scratch) / "Sip.app"
+                shutil.copytree(app, other)
+                info = other / signing.macos_safari.PLUGIN / "Contents/Info.plist"
+                stale = plistlib.loads(info.read_bytes())
+                stale["CFBundleVersion"] = "0"
+                info.write_bytes(plistlib.dumps(stale))
+                with self.assertRaisesRegex(ValueError, "Safari 扩展版本不符"):
+                    signing.macos_safari.inspect(other)
+                stale["CFBundleIdentifier"] = "invalid.example.Extension"
+                info.write_bytes(plistlib.dumps(stale))
+                with self.assertRaisesRegex(ValueError, "标识不符"):
+                    signing.macos_safari.inspect(other)
             for lang, locale in (("zh-Hans", "zh-CN"), ("zh-Hant", "zh-TW"), ("en", "en"), ("ja", "ja")):
                 text = subprocess.check_output([binary, "-AppleLanguages", f"({lang})"], text=True)
                 self.assertEqual(text.strip(), signing.DESCRIPTIONS[locale])

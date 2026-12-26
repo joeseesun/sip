@@ -152,6 +152,12 @@ Release Notes 会直接展示在更新卡片和升级后的右下角「Sip 已�
 
 ## 四、环境与凭据前提
 
+### macOS 命令行验收
+
+Mac 整包只放 `Sip` 与轻量 `sip-cli`。两者须同架构。签名后用临时软链接调用本机架构的启动器。核验版本、用法错误、独立书库、MCP 回执与音频解码。交叉编译时先核对另一架构和签名。
+
+需在 Intel Mac 核验时，由所有者从 main 手动派发 `copy-release-assets.yml` 的 `intel` 模式。将本机验过的主干完整提交、Intel 版本镜像的资产编号与本机 SHA-256 依次填入计划 JSON 的 `source`、`asset` 和 `sha256`。只读任务在挂载镜像前比对摘要。它复验签名身份、公证、内置扩展，再运行相同的 CLI 测试。此任务不修改草稿。
+
 ### macOS 内置 Safari 扩展
 
 - Mac 构建机需安装完整 Xcode、Node.js 和 npm。先确认 `xcodebuild -version` 可用。构建机应能用锁文件安装扩展依赖。

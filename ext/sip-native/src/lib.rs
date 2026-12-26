@@ -207,7 +207,7 @@ impl SipEngine {
     }
 }
 
-// Both entry points spawn the current executable for isolated audio decoding.
+// 两个入口均以当前程序隔离音频解码，先识别转写子进程。
 fn run_worker_if_requested() {
     let mut args = std::env::args_os().skip(1);
     if args.next().as_deref() == Some(std::ffi::OsStr::new("--asr-worker")) {
@@ -225,7 +225,7 @@ fn run_worker_if_requested() {
     }
 }
 
-// Standalone Cargo build, including platforms that ship only the desktop app.
+// 独立 Cargo 入口。仅在打包桌面应用的平台也可单独编译。
 #[cfg(feature = "cli")]
 pub fn run_cli() -> ! {
     run_worker_if_requested();
