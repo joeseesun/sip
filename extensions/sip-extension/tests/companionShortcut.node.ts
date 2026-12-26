@@ -78,3 +78,118 @@ test("伴读保留命令的用户手势，并把抽屉回退送给触发标签",
   assert.deepEqual(queries, [{ active: true, windowId: 42 }]);
   assert.equal(drawers.at(-1), 99);
 });
+
+test("Alt+T 优先翻译选区，Alt+Q 保留侧栏手势并在失败时回退抽屉引用", async (t) => {
+  type Tab = { id?: number; windowId?: number; url?: string };
+  type Message = Record<string, unknown>;
+  let command!: (name: string, source?: Tab) => void;
+  let message!: (request: Message, sender: { tab?: Tab }) => Promise<unknown>;
+  const targets: Array<{ tabId: number } | { windowId: number }> = [];
+  const sentToTabs: Array<{ id: number; request: Message }> = [];
+  const runtimeMessages: Message[] = [];
+  const source: Tab = { id: 51, windowId: 52, url: "https://example.invalid/read" };
+  let denyPanel = false;
+  const sidePanel = {
+    async open(target: (typeof targets)[number]) {
+      targets.push(target);
+      if (denyPanel) throw new Error("side panel unavailable");
+    },
+  };
+  const chrome = { sidePanel: sidePanel as typeof sidePanel | undefined };
+  const browser = {
+    runtime: {
+      onMessage: { addListener: (handler: typeof message) => { message = handler; } },
+      async sendMessage(request: Message) {
+        runtimeMessages.push(request);
+        return undefined;
+      },
+    },
+    commands: { onCommand: { addListener: (handler: typeof command) => { command = handler; } } },
+    tabs: {
+      async query() {
+        return [source];
+      },
+      async sendMessage(id: number, request: Message) {
+        sentToTabs.push({ id, request });
+        if (request.type === "READ_SELECTION_FOR_ASK") {
+          return { ok: true, text: "Selected quote", url: source.url };
+        }
+        return { ok: true, open: true };
+      },
+    },
+  };
+  for (const [name, value] of Object.entries({ chrome, browser, defineBackground: (main: () => void) => main() })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+  await import(`../src/entrypoints/background.ts?case=ask-selection-${Date.now()}`);
+
+  command("toggle-bilingual", source);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(sentToTabs[0], { id: 51, request: { type: "TOGGLE_BILINGUAL", preferSelection: true } });
+
+  command("ask-selection", source);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(targets, [{ tabId: 51 }]);
+  assert.deepEqual(sentToTabs[1], { id: 51, request: { type: "READ_SELECTION_FOR_ASK" } });
+  assert.deepEqual(runtimeMessages.at(-1), {
+    type: "SIP_SIDE_QUOTE_SELECTION",
+    tabId: 51,
+    url: source.url,
+    quote: "Selected quote",
+  });
+  const pending = await message({ type: "SIP_TAKE_PENDING_QUOTE", tabId: 51 }, {});
+  assert.deepEqual(pending, { ok: true, url: source.url, quote: "Selected quote" });
+
+  denyPanel = true;
+  await message({
+    type: "SIP_ASK_SELECTION",
+    text: "Drawer quote",
+    url: source.url,
+    translation: "抽屉译文",
+    engineLabel: "Google 翻译",
+    question: "啥意思",
+  }, { tab: source });
+  assert.deepEqual(sentToTabs.at(-1), {
+    id: 51,
+    request: {
+      type: "OPEN_COMPANION_ASK_SELECTION",
+      text: "Drawer quote",
+      translation: "抽屉译文",
+      engineLabel: "Google 翻译",
+      question: "啥意思",
+    },
+  });
+
+  denyPanel = false;
+  await message({
+    type: "SIP_ASK_SELECTION",
+    text: "Panel quote",
+    url: source.url,
+    translation: "侧栏译文",
+    engineLabel: "微软翻译",
+    question: "展开说说",
+  }, { tab: source });
+  assert.deepEqual(runtimeMessages.at(-1), {
+    type: "SIP_SIDE_QUOTE_SELECTION",
+    tabId: 51,
+    url: source.url,
+    quote: "Panel quote",
+    translation: "侧栏译文",
+    engineLabel: "微软翻译",
+    question: "展开说说",
+  });
+  const handedOff = await message({ type: "SIP_TAKE_PENDING_QUOTE", tabId: 51 }, {});
+  assert.deepEqual(handedOff, {
+    ok: true,
+    url: source.url,
+    quote: "Panel quote",
+    translation: "侧栏译文",
+    engineLabel: "微软翻译",
+    question: "展开说说",
+  });
+});

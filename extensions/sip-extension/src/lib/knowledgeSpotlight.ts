@@ -45,6 +45,13 @@ export class KnowledgeSpotlight {
   private selectedIdx = 0;
   private debounce: number | null = null;
   private status = "";
+  private readonly onKeyDown = (ev: KeyboardEvent): void => {
+    if (ev.key === "Escape" && !ev.isComposing && this.host) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.close();
+    }
+  };
 
   toggle(): void {
     if (this.host) {
@@ -65,7 +72,7 @@ export class KnowledgeSpotlight {
     const style = document.createElement("style");
     style.textContent = `
       :host { all: initial; }
-      * { box-sizing: border-box; font-family: "LXGW WenKai", "Noto Serif SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+      * { box-sizing: border-box; font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
       .panel {
         width: 580px; max-width: calc(100vw - 28px); max-height: 70vh;
         background: #fffdf9; color: #241f1a; border-radius: 16px;
@@ -116,8 +123,10 @@ export class KnowledgeSpotlight {
     panel.className = "panel";
     shadow.appendChild(panel);
     host.addEventListener("mousedown", (ev) => {
-      if (ev.target === host) this.close();
+      const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
+      if (!path.includes(panel)) this.close();
     });
+    document.addEventListener("keydown", this.onKeyDown, true);
     document.documentElement.appendChild(host);
     this.host = host;
     this.shadow = shadow;
@@ -128,6 +137,7 @@ export class KnowledgeSpotlight {
 
   close(): void {
     if (this.debounce !== null) window.clearTimeout(this.debounce);
+    document.removeEventListener("keydown", this.onKeyDown, true);
     this.host?.remove();
     this.host = null;
     this.shadow = null;

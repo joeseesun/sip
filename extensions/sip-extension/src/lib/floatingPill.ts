@@ -53,15 +53,17 @@ export class FloatingPill {
         this.menuOpen = false;
         this.render();
       }
-    }, { signal });
+    }, { capture: true, signal });
     document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape" && this.menuOpen) {
+      if (ev.key === "Escape" && !ev.isComposing && this.menuOpen) {
         const restore = !!this.shadow?.activeElement;
+        ev.preventDefault();
+        ev.stopPropagation();
         this.menuOpen = false;
         this.render();
         if (restore) this.focusHandle();
       }
-    }, { signal });
+    }, { capture: true, signal });
   }
 
   private focusHandle(): void {
@@ -82,7 +84,7 @@ export class FloatingPill {
       const style = document.createElement("style");
       style.textContent = `
         :host { all: initial; }
-        * { box-sizing: border-box; font-family: "LXGW WenKai", "Noto Serif SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+        * { box-sizing: border-box; font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
         button:focus-visible { outline: 2px solid #e96f1a; outline-offset: 2px; }
         .wrap { pointer-events: auto; position: relative; display: flex; align-items: center; }
         .handle {
@@ -263,7 +265,7 @@ export class FloatingPill {
                 <span>打印双语 PDF</span>
               </button>
               <button type="button" class="item" data-act="clip">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg>
                 <span>剪藏到 Sip</span>
               </button>
               <div class="divider"></div>

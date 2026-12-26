@@ -38,7 +38,12 @@ const files = [
   ...manifest.content_scripts.flatMap((entry) => entry.js),
 ];
 if (browser === "chrome") {
-  files.push(manifest.action.default_popup, manifest.background.service_worker, manifest.side_panel.default_path);
+  files.push(
+    manifest.action.default_popup,
+    manifest.background.service_worker,
+    manifest.side_panel.default_path,
+    "mic-permission.html",
+  );
   files.push(...manifest.web_accessible_resources.flatMap((entry) => entry.resources));
 } else {
   assert.ok(!manifest.side_panel && !manifest.permissions.includes("sidePanel"));

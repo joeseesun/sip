@@ -42,26 +42,57 @@ function readingRoot(): HTMLElement {
   return lead?.el ?? main ?? document.body;
 }
 
-// 顺序读取原文，达到上限即停。保留段落换行，避开浮层和已译副本。
+// 递归克隆节点并展平所有开放 shadowRoot（跳过自身扩展浮层），兼容 Chrome/Safari 且无需额外注入脚本。
+export function cloneWithShadowDom(root: HTMLElement): HTMLElement {
+  const clone = root.cloneNode(false) as HTMLElement;
+  const shadow = root.shadowRoot;
+  const skipShadow = root.classList?.contains("sip-ext-root") || root.classList?.contains("sip-ext-gloss");
+  const sourceNodes = shadow && !skipShadow ? Array.from(shadow.childNodes) : Array.from(root.childNodes);
+  for (const child of sourceNodes) {
+    if (child.nodeType === 1) {
+      const el = child as HTMLElement;
+      if (el.matches?.(".sip-ext-root,.sip-ext-gloss")) continue;
+      clone.appendChild(cloneWithShadowDom(el));
+    } else {
+      clone.appendChild(child.cloneNode(true));
+    }
+  }
+  return clone;
+}
+
+// 顺序读取原文，达到上限即停。保留段落换行，避开浮层和已译副本，并透穿开放 Shadow DOM。
 export function extractReadingContext(limit = 14_000, includeTranslations = false): string {
   const root = readingRoot();
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const ignore = chrome + ",aside,button,textarea,select" + (includeTranslations
     ? ",.sip-ext-tr[data-sip-loading],.sip-ext-tr[data-sip-error]"
     : ",.sip-ext-tr");
   const block = ".sip-ext-tr,p,li,div,blockquote,h1,h2,h3,h4,h5,h6,figcaption,tr,section,pre";
   let value = "";
   let previous: Element | null = null;
-  for (let node = walker.nextNode(); node && value.length < limit; node = walker.nextNode()) {
-    const parent = node.parentElement;
-    if (!parent || parent.closest(ignore)) continue;
-    const raw = node.nodeValue ?? "";
-    if (!raw) continue;
-    const paragraph = parent.closest(block);
-    if (paragraph !== previous && value.length) value += "\n\n";
-    previous = paragraph;
-    if (value.length < limit) value += raw.slice(0, limit - value.length);
-  }
+  const visit = (node: Node): void => {
+    if (value.length >= limit) return;
+    if (node.nodeType === 3) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest(ignore)) return;
+      const raw = node.nodeValue ?? "";
+      if (!raw) return;
+      const paragraph = parent.closest(block);
+      if (paragraph !== previous && value.length) value += "\n\n";
+      previous = paragraph;
+      value += raw.slice(0, limit - value.length);
+      return;
+    }
+    if (node.nodeType === 1) {
+      const el = node as HTMLElement;
+      if (el.matches?.(ignore)) return;
+      if (el.shadowRoot) {
+        for (const child of Array.from(el.shadowRoot.childNodes)) visit(child);
+        return;
+      }
+      for (const child of Array.from(el.childNodes)) visit(child);
+    }
+  };
+  visit(root);
   return value.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, limit);
 }
 
@@ -89,7 +120,7 @@ export function buildCleanBilingualHtml(mode: "original" | "bilingual" = "biling
   published?: string;
 } {
   const source = readingRoot();
-  const clone = source.cloneNode(true) as HTMLElement;
+  const clone = cloneWithShadowDom(source);
   const discard = source.matches("article") ? chrome :
     mode === "original" ? chrome + ",aside" : chrome + ",header,aside";
   clone.querySelectorAll(discard).forEach((n) => n.remove());
@@ -190,7 +221,7 @@ export function openCleanPrintPdf(): void {
     body {
       max-width: 760px; margin: 36px auto; padding: 0 28px;
       color: #1f1a16; background: #fff;
-      font-family: "LXGW WenKai", "Noto Serif SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
       font-size: 14.5px; line-height: 1.75;
     }
     h1 { font-size: 24px; line-height: 1.35; margin-bottom: 6px; }

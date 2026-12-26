@@ -14,6 +14,19 @@ public/yt-hook.js: 从网页播放器向隔离内容脚本转发字幕数据。
 scripts/check-manifest.mjs: 核对浏览器和 Safari 宿主的 manifest、工具栏倍率和 PNG 实际尺寸。
 scripts/package-chrome.mjs: 按固定顺序和时间戳打包 Chrome ZIP。
 scripts/package-safari.sh: 构建 Safari 宿主，比对 WXT 产物与内嵌资源。显式选项启用公证或安装。
+scripts/build-chrome-fast.mjs: 基于 esbuild 的 Chrome MV3 增量快构器（热重构 ~12ms），支持 --watch / --if-stale / --check。
+scripts/cdp-client.mjs: 零依赖 CDP WebSocket 客户端（Node 24 原生 WebSocket），供开发守护进程与控制 CLI 共用。
+scripts/chrome-dev.mjs: 常驻隔离 Chromium + 内置 Mock Sip 桥接/夹具服务 + 增量热重载守护进程。
+scripts/chrome-ctl.mjs: 零冷启直连常驻 Chromium 的控制 CLI（status / reload / open / eval / screenshot / stop）。
+scripts/workbench.mjs: 启动 Vite HMR UI 工作台（默认 5179 端口），直接挂载真实 UI 模块实现 ~50ms 热更新。
+scripts/run-e2e.mjs: 自动定位 Playwright Python、按需增量快构并调度 run-e2e.py（支持 --unit 并行单测）。
+scripts/run-e2e.py: 多进程并行运行 8 项隔离 Chromium E2E，默认仅失败截屏，支持 --changed / --only / --evidence。
+workbench/: UI HMR 热更新工作台（mockRuntime.ts、index.html、main.ts、popup.html、options.html），不进入扩展产物。
+tests/e2e_harness.py: failure-only 按需截屏补丁与动态代理 Chromium 复用池（PooledBrowser）。
+tests/selectionPopover.node.ts: 毫秒级选区卡几何定位、稳定划线 ID、对比回退与精简模板单测。
+tests/companionStreaming.node.ts: 验证自适应 CJK 流式节奏器、滚动跟随防误脱、Markdown 实时补全、五协议思考增量与零闪烁块级补丁。
+tests/companion_stream_e2e.py: 真实 Chromium 侧栏验证流式思考折叠、实时光标、中途停止/继续、TTFT 耗时与回到底部胶囊。
+src/lib/companionStreaming.ts: 流式文本平滑节奏器与智能滚动跟随控制器（迁移自桌面端 streamingReveal / scrollFollowIntent）。
 scripts/sip-ext-app.entitlements: Safari 宿主签名权限。
 scripts/sip-ext-appex.entitlements: Safari 扩展签名权限。
 safari-app/: [原生宿主](safari-app/AGENTS.md)。 Safari 宿主和扩展的 Xcode 工程。扩展按相对路径读取 WXT 产物。

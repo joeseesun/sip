@@ -85,13 +85,17 @@ export class WebHighlighter {
   private syncSeq = 0;
 
   constructor() {
-    document.addEventListener("mousedown", (ev) => {
-      if (this.noteHost && !ev.composedPath().includes(this.noteHost)) {
-        this.closeNotePopover();
-      }
-    });
+    document.addEventListener(
+      "mousedown",
+      (ev) => {
+        if (this.noteHost && !ev.composedPath().includes(this.noteHost)) {
+          this.closeNotePopover();
+        }
+      },
+      true,
+    );
     document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") this.dismissJump();
+      if (ev.key === "Escape" && !ev.isComposing && !ev.defaultPrevented) this.dismissJump();
     });
     const mutations = new MutationObserver((records) => {
       if (!this.enabled || !this.items.length || this.paintFrame !== null) return;
@@ -435,7 +439,7 @@ export class WebHighlighter {
     const style = document.createElement("style");
     style.textContent = `
       :host { all: initial; }
-      * { box-sizing: border-box; font-family: "LXGW WenKai", "Noto Serif SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+      * { box-sizing: border-box; font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
       button:focus-visible, textarea:focus-visible { outline: 2px solid #e96f1a; outline-offset: 2px; }
       .pop {
         position: fixed; width: 312px; max-width: calc(100vw - 20px);

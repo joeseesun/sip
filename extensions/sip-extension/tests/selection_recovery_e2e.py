@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from e2e_harness import install_fast_screenshot_patch
 from reading_e2e import ARTICLE_HTML, PAGE, PARA_ONE, QUOTE, TOKEN, set_settings
 
 PRIMARY = "清晰的记录有助于理解变化。"
@@ -171,6 +172,7 @@ def open_article(page, origin):
 
 
 def run(extension, evidence):
+    install_fast_screenshot_patch()
     evidence.mkdir(parents=True, exist_ok=True)
     with fixture_server() as (origin, bridge), TemporaryDirectory(prefix="sip-recovery-mv3-") as profile, sync_playwright() as pw:
         context = pw.chromium.launch_persistent_context(
@@ -190,8 +192,10 @@ def run(extension, evidence):
             set_settings(worker, origin)
             open_article(page, origin)
             card = select(page, "#quote-second")
-            expect(card.get_by_text("结果来源 · 微软翻译")).to_be_visible()
-            expect(card.get_by_role("button", name="智能")).to_have_attribute("aria-pressed", "true")
+            expect(card.locator("[data-act='toggle-engine-menu']")).to_contain_text("翻译 · 微软翻译")
+            card.locator("[data-act='toggle-engine-menu']").click()
+            expect(card.get_by_role("menuitemradio", name="智能")).to_have_attribute("aria-checked", "true")
+            page.keyboard.press("Escape")
             page.keyboard.press("h")
             expect(card.get_by_text("已高亮保存")).to_be_visible()
             first_save, = bridge["writes"]
@@ -270,13 +274,15 @@ def run(extension, evidence):
             card.get_by_role("button", name="对比", exact=True).click()
             expect(card.get_by_text(COMPARISON, exact=True)).to_be_visible()
             expect(card.get_by_text("对比 · 微软翻译", exact=True)).to_be_visible()
-            expect(card.get_by_role("button", name="智能")).to_have_attribute("aria-pressed", "true")
+            card.locator("[data-act='toggle-engine-menu']").click()
+            expect(card.get_by_role("menuitemradio", name="智能")).to_have_attribute("aria-checked", "true")
+            page.keyboard.press("Escape")
             assert bridge["lookups"][-1]["engine"] == "google"
             page.screenshot(path=evidence / "12-comparison-visible-after-main-failure.png")
             bridge["mode"] = "success"
             card.get_by_role("button", name="重试翻译").click()
             expect(card.get_by_text(PRIMARY, exact=True)).to_be_visible()
-            expect(card.get_by_text("结果来源 · 微软翻译")).to_be_visible()
+            expect(card.locator("[data-act='toggle-engine-menu']")).to_contain_text("翻译 · 微软翻译")
             assert bridge["lookups"][-1]["engine"] == "auto" and bridge["pair_attempts"] == 0
             page.keyboard.press("Escape")
             expect(card).to_have_count(0)

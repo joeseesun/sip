@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 选区卡状态、查询响应和当前引擎。
- * [OUTPUT]: 非单词选区提供本机朗读。区分选用译文、对比结果和已存译文。按回执显示保存状态和练习入口。重绘后保持输入框可见。
- * [POS]: 展示查词与笔记状态。快捷键和桥接写入由控制器负责。
+ * [OUTPUT]: 无蓝框暖白纸面卡片。收口底部轻量「复制 · 翻译来源 ▾ · 对比」元信息栏和按需展开的自定义引擎切换菜单，移除常驻引擎条与划词默认行。底部提供陪读蛙式「快速追问」输入框直达侧边栏。非单词选区提供本机朗读，按回执显示保存状态和练习入口，重绘后保持输入框可见。
+ * [POS]: 展示查词、翻译来源、追问与笔记状态。快捷键和桥接写入由控制器负责。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { practiceButton } from "./highlightPractice.ts";
@@ -143,7 +143,11 @@ export function lookupCardView(
   const title = data?.dict?.lemma || data?.lemma || atlas?.word || (isTerm ? opts.text : "语境释义");
   const ipa = data?.dict?.ipa || data?.phonetic || atlas?.us || atlas?.uk || "";
   const engines = Object.entries(SELECTION_ENGINE_LABELS);
-  const { current: engine, defaultEngine, saving, message } = engineChoice;
+  const { current: engine } = engineChoice;
+  const sourceLabel = (data?.ok && (data.engineLabel || data.engine))
+    ? (data.engineLabel || data.engine || "")
+    : SELECTION_ENGINE_LABELS[engine];
+  const hasIpaRow = Boolean(ipa || (atlas?.id && (atlas.hasUk || atlas.hasUs)));
   const mainTranslation = lookupTextResult(data);
   const compareTranslation = lookupTextResult(state.compareResult);
   const sameTranslation = Boolean(compareTranslation && mainTranslation === compareTranslation);
@@ -158,6 +162,7 @@ export function lookupCardView(
 
   const html = `
     <div class="head">
+      <div class="head-grip" aria-hidden="true"><svg width="16" height="8" viewBox="0 0 24 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="3" r="1"/><circle cx="12" cy="3" r="1"/><circle cx="18" cy="3" r="1"/><circle cx="6" cy="9" r="1"/><circle cx="12" cy="9" r="1"/><circle cx="18" cy="9" r="1"/></svg></div>
       <div class="head-top">
         <div class="title-row">
           <span class="term">${escapeHtml(title)}</span>
@@ -165,47 +170,38 @@ export function lookupCardView(
           ${atlas?.topicZh ? `<span class="badge neutral">${escapeHtml(atlas.topicZh)}</span>` : ""}
           ${
             !hasAtlasAudio || !isTerm
-              ? `<button type="button" class="icon-btn" data-act="speak" aria-label="${isTerm ? "朗读发音" : "本机朗读选文"}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>`
+              ? `<button type="button" class="icon-btn" data-act="speak" data-no-drag aria-label="${isTerm ? "朗读发音" : "本机朗读选文"}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button>`
               : ""
           }
         </div>
-        <button type="button" class="icon-btn" data-act="close" aria-label="关闭 (Esc)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
-      </div>
-      <div class="head-sub">
-        <div class="ipa-row">
-          ${ipa ? `<span class="ipa">/${escapeHtml(ipa.replace(/^\/|\/$/g, ""))}/</span>` : ""}
-          ${
-            atlas?.id && atlas.hasUk
-              ? `<button type="button" class="audio-pill" data-atlas-audio="uk" aria-label="英式发音" ${state.audioPlaying === "uk" ? "disabled" : ""}>${state.audioPlaying === "uk" ? "…" : "英"}</button>`
-              : ""
-          }
-          ${
-            atlas?.id && atlas.hasUs
-              ? `<button type="button" class="audio-pill" data-atlas-audio="us" aria-label="美式发音" ${state.audioPlaying === "us" ? "disabled" : ""}>${state.audioPlaying === "us" ? "…" : "美"}</button>`
-              : ""
-          }
-        </div>
-        <div class="seg" role="group" aria-label="本次翻译引擎">
-          <span class="engine-current" aria-hidden="true">本次</span>
-          ${engines
-            .map(
-              ([id, lbl]) =>
-                `<button type="button" data-engine="${id}" aria-pressed="${engine === id}" class="${engine === id ? "active" : ""}">${lbl}</button>`,
-            )
-            .join("")}
-          <button type="button" data-act="compare" ${state.loading ? "disabled" : ""} aria-expanded="${Boolean(state.compareOpen)}" class="${state.compareOpen ? "active" : ""}">对比</button>
+        <div class="head-actions">
+          <button type="button" class="icon-btn ${state.pinned ? "pinned" : ""}" data-act="toggle-pin" data-no-drag aria-pressed="${Boolean(state.pinned)}" aria-label="${state.pinned ? "取消固定" : "固定弹窗"}">${
+            state.pinned
+              ? `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`
+              : `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`
+          }</button>
+          <button type="button" class="icon-btn" data-act="close" data-no-drag aria-label="关闭 (Esc)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         </div>
       </div>
-      <div class="engine-default" role="group" aria-label="后续划词">
-        <span role="status">
-          划词默认 · ${defaultEngine ? SELECTION_ENGINE_LABELS[defaultEngine] : "跟随网页"}
-          ${saving ? " · 保存中…" : message ? ` · ${escapeHtml(message)}` : ""}
-        </span>
-        <div>
-          <button type="button" data-act="save-default-engine" aria-disabled="${saving || engine === defaultEngine}">设为默认</button>
-          <button type="button" data-act="follow-page-engine" aria-disabled="${saving || defaultEngine === null}">跟随网页</button>
-        </div>
-      </div>
+      ${
+        hasIpaRow
+          ? `<div class="head-sub">
+              <div class="ipa-row">
+                ${ipa ? `<span class="ipa">/${escapeHtml(ipa.replace(/^\/|\/$/g, ""))}/</span>` : ""}
+                ${
+                  atlas?.id && atlas.hasUk
+                    ? `<button type="button" class="audio-pill" data-atlas-audio="uk" aria-label="英式发音" ${state.audioPlaying === "uk" ? "disabled" : ""}>${state.audioPlaying === "uk" ? "…" : "英"}</button>`
+                    : ""
+                }
+                ${
+                  atlas?.id && atlas.hasUs
+                    ? `<button type="button" class="audio-pill" data-atlas-audio="us" aria-label="美式发音" ${state.audioPlaying === "us" ? "disabled" : ""}>${state.audioPlaying === "us" ? "…" : "美"}</button>`
+                    : ""
+                }
+              </div>
+            </div>`
+          : ""
+      }
     </div>
     <div class="body" data-role="card-body" tabindex="-1" role="region" aria-label="卡片内容">
       ${
@@ -253,10 +249,15 @@ export function lookupCardView(
             ? `<div class="box">
                 <span style="color:#c2410c;font-size:12px;">${escapeHtml(missingWord
                   ? "离线词典未找到这个词"
-                  : data?.error || (data?.offline ? "无法连接 Sip，请确认客户端已打开" : "暂时没有可用译文"))}</span>
-                <div style="margin-top:4px;">${data?.offline
-                  ? `<button type="button" class="btn-sec" data-act="reconnect" ${state.reconnecting ? "disabled" : ""}>${state.reconnecting ? "重连中…" : "重新连接 Sip"}</button>`
-                  : `<button type="button" class="btn-sec" data-act="retry-lookup">${isTerm ? "重试查词" : "重试翻译"}</button>`}</div>
+                  : data?.errorCode === "consent_required"
+                    ? "未连接 Sip：允许启用免费在线翻译（文本将发往外部服务）？"
+                    : data?.error || (data?.offline ? "无法连接 Sip，请确认客户端已打开" : "暂时没有可用译文"))}</span>
+                <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;">${data?.errorCode === "consent_required"
+                  ? `<button type="button" class="btn-sec" data-act="consent-translate">允许并翻译</button>
+                     <button type="button" class="btn-sec" data-act="reconnect" ${state.reconnecting ? "disabled" : ""}>${state.reconnecting ? "重连中…" : "重新连接 Sip"}</button>`
+                  : data?.offline
+                    ? `<button type="button" class="btn-sec" data-act="reconnect" ${state.reconnecting ? "disabled" : ""}>${state.reconnecting ? "重连中…" : "重新连接 Sip"}</button>`
+                    : `<button type="button" class="btn-sec" data-act="retry-lookup">${isTerm ? "重试查词" : "重试翻译"}</button>`}</div>
               </div>`
             : `
               <div class="sense-row">
@@ -276,8 +277,7 @@ export function lookupCardView(
                   }
                   ${
                     mainTranslation && mainTranslation !== data.dict?.meaning
-                      ? `${data.engineLabel || data.engine ? `<div class="muted">结果来源 · ${escapeHtml(data.engineLabel || data.engine || "")}</div>` : ""}
-                         <div class="main-tr" aria-live="polite">${escapeHtml(mainTranslation)}</div>`
+                      ? `<div class="main-tr" aria-live="polite">${escapeHtml(mainTranslation)}</div>`
                       : !data.dict?.meaning
                         ? `<div class="main-tr" aria-live="polite">${escapeHtml(mainTranslation || "暂无结果")}</div>`
                         : ""
@@ -287,12 +287,39 @@ export function lookupCardView(
               ${data.note ? `<div class="muted">${escapeHtml(data.note)}</div>` : ""}
             `
       }
+      ${
+        !state.loading
+          ? `<div class="tr-meta">
+              <div class="tr-meta-left">
+                <button type="button" class="meta-btn icon-only" data-act="copy" aria-label="复制"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
+                <button type="button" class="meta-btn ${state.engineMenuOpen ? "active" : ""}" data-act="toggle-engine-menu" aria-haspopup="menu" aria-expanded="${Boolean(state.engineMenuOpen)}">
+                  <span>翻译 · ${escapeHtml(sourceLabel)}</span>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <button type="button" class="meta-btn icon-only" data-act="retry-lookup" aria-label="重新翻译"><svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
+              </div>
+              <button type="button" class="meta-btn ${state.compareOpen ? "active" : ""}" data-act="compare" aria-expanded="${Boolean(state.compareOpen)}">对比</button>
+            </div>
+            ${
+              state.engineMenuOpen
+                ? `<div class="engine-menu" role="menu" aria-label="切换翻译引擎">
+                    ${engines
+                      .map(
+                        ([id, lbl]) =>
+                          `<button type="button" class="engine-opt ${engine === id ? "active" : ""}" role="menuitemradio" data-engine="${id}" aria-checked="${engine === id}" aria-pressed="${engine === id}">${lbl}</button>`,
+                      )
+                      .join("")}
+                  </div>`
+                : ""
+            }`
+          : ""
+      }
       ${state.compareOpen
         ? `<div class="box" aria-label="对比结果">
             <div class="compare-head"><span class="badge neutral">对比${compareTranslation && (state.compareResult?.engineLabel || state.compareResult?.engine)
               ? ` · ${escapeHtml(state.compareResult.engineLabel || state.compareResult.engine || "")}` : ""}</span>
               ${canSwap ? `<button type="button" class="btn-sec" data-act="use-comparison"
-                title="本次复制和划线用这版" ${state.savingHighlight || state.updatingTranslation ? "disabled" : ""}>用这版</button>` : ""}
+                ${state.savingHighlight || state.updatingTranslation ? "disabled" : ""}>用这版</button>` : ""}
             </div>
             ${state.compareLoading
               ? `<div><span class="spinner"></span> <span class="muted">对照翻译中…</span></div>`
@@ -388,6 +415,14 @@ export function lookupCardView(
       }
     </div>
     <div class="foot">
+      ${
+        opts.onAskSelection
+          ? `<div class="followup-bar">
+              <input type="text" class="followup-input" data-role="quick-followup" aria-label="快速追问" placeholder="${isTerm ? "追问这个词，Enter 打开侧栏…" : "快速追问，Enter 打开侧栏…"}" value="${escapeHtml(state.followupDraft ?? "")}" />
+              <button type="button" class="followup-send ${(state.followupDraft ?? "").trim() ? "has-text" : ""}" data-act="followup-send" aria-label="打开侧边栏追问"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
+            </div>`
+          : ""
+      }
       <div class="foot-row">
         <div class="foot-group">
           ${
@@ -407,20 +442,19 @@ export function lookupCardView(
                   .join("")}</div>`
               : ""
           }
-          <button type="button" class="btn-sec" data-act="copy" ${state.loading ? "disabled" : ""} title="复制当前结果 (C)">复制</button>
           ${
             isTerm && !state.tips?.ok && data?.ok
-              ? `<button type="button" class="btn-sec" data-act="word-tips" ${state.tipsLoading ? "disabled" : ""}>${state.tipsLoading ? "生成中…" : "记忆技巧"}</button>`
+              ? `<button type="button" class="btn-ghost" data-act="word-tips" ${state.tipsLoading ? "disabled" : ""}>${state.tipsLoading ? "生成中…" : "记忆技巧"}</button>`
               : ""
           }
           ${
             isAnalyzableSentence(opts.text) && !state.analysis && data?.ok
-              ? `<button type="button" class="btn-sec" data-act="analyze" ${state.analyzing ? "disabled" : ""}>${state.analyzing ? "拆解中…" : "析句"}</button>`
+              ? `<button type="button" class="btn-ghost" data-act="analyze" ${state.analyzing ? "disabled" : ""}>${state.analyzing ? "拆解中…" : "析句"}</button>`
               : ""
           }
           ${
             isTerm && !vocab && data?.ok
-              ? `<button type="button" class="btn-sec" data-act="known">已认识</button>`
+              ? `<button type="button" class="btn-ghost" data-act="known">已认识</button>`
               : ""
           }
         </div>
@@ -447,7 +481,7 @@ export function lookupCardView(
 
 export const SELECTION_POPOVER_CSS = `
       :host { all: initial; }
-      * { box-sizing: border-box; font-family: "LXGW WenKai", "Noto Serif SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+      * { box-sizing: border-box; font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
       button:focus-visible, input:focus-visible, textarea:focus-visible {
         outline: 2px solid #e96f1a;
         outline-offset: 2px;
@@ -457,63 +491,108 @@ export const SELECTION_POPOVER_CSS = `
         position: fixed;
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 5px 10px;
+        gap: 2px;
+        padding: 3px;
         border-radius: 999px;
-        border: 1px solid rgba(233, 111, 26, 0.34);
+        border: 1px solid rgba(36, 31, 26, 0.14);
         background: #fffdf9;
         color: #241f1a;
+        box-shadow: 0 8px 24px rgba(24, 18, 12, 0.14), 0 1px 3px rgba(24, 18, 12, 0.06);
+      }
+      .pill-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 26px;
+        padding: 0 10px;
+        border: none;
+        border-radius: 999px;
+        background: transparent;
+        color: inherit;
         font-size: 12px;
         font-weight: 600;
+        line-height: 1;
+        white-space: nowrap;
         cursor: pointer;
-        box-shadow: 0 6px 20px rgba(24, 18, 12, 0.14);
-        transition: background-color 0.12s ease, border-color 0.12s ease;
+        transition: background-color 0.12s ease, color 0.12s ease;
       }
-      .pill:hover { background: #fff4e8; border-color: rgba(233, 111, 26, 0.56); }
-      .pill:active { opacity: 0.78; }
-      .dot { width: 7px; height: 7px; border-radius: 999px; background: #e96f1a; flex-shrink: 0; }
+      .pill-btn svg { flex-shrink: 0; opacity: 0.84; }
+      .pill-btn:hover { background: rgba(233, 111, 26, 0.1); color: #b54e0b; }
+      .pill-btn:active { opacity: 0.75; }
+      .pill-btn[data-pill-act="ask"] svg { color: #e96f1a; opacity: 1; }
+      .pill-sep {
+        width: 1px;
+        height: 14px;
+        background: rgba(36, 31, 26, 0.12);
+        flex-shrink: 0;
+      }
       .card {
         pointer-events: auto;
         position: fixed;
-        width: 392px;
+        width: 356px;
         max-width: calc(100vw - 20px);
         max-height: min(560px, calc(100vh - 20px));
         display: flex;
         flex-direction: column;
         border-radius: 16px;
-        border: 1px solid rgba(36, 31, 26, 0.12);
+        border: 1px solid rgba(36, 31, 26, 0.09);
         background: #fffdf9;
         color: #241f1a;
-        box-shadow: 0 20px 52px rgba(20, 15, 10, 0.22);
+        box-shadow: 0 18px 44px rgba(20, 15, 10, 0.16), 0 2px 8px rgba(20, 15, 10, 0.06);
         overflow: hidden;
       }
+      .card:focus, .card:focus-visible { outline: none; }
       @media (prefers-color-scheme: dark) {
-        .pill { background: #23201c; color: #f5f2ed; border-color: rgba(255, 154, 79, 0.38); }
-        .pill:hover { background: #2e2924; }
-        .card { background: #1e1c19; color: #f5f2ed; border-color: rgba(255, 255, 255, 0.12); }
-        .head { background: rgba(255, 255, 255, 0.04) !important; border-color: rgba(255, 255, 255, 0.08) !important; }
+        .pill { background: #23201c; color: #f5f2ed; border-color: rgba(255, 255, 255, 0.14); }
+        .pill-btn:hover { background: rgba(233, 111, 26, 0.2); color: #ffab6e; }
+        .pill-sep { background: rgba(255, 255, 255, 0.14); }
+        .card { background: #1e1c19; color: #f5f2ed; border-color: rgba(255, 255, 255, 0.11); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.28); }
         .box { background: rgba(255, 255, 255, 0.05) !important; border-color: rgba(255, 255, 255, 0.09) !important; }
         .chip { background: rgba(255, 255, 255, 0.07) !important; border-color: rgba(255, 255, 255, 0.1) !important; color: #e5dfd8 !important; }
         .btn-sec { background: rgba(255, 255, 255, 0.08) !important; color: #f5f2ed !important; border-color: rgba(255, 255, 255, 0.12) !important; }
         .btn-sec:hover { background: rgba(255, 255, 255, 0.14) !important; }
-        .seg button { color: #b7afa6 !important; }
-        .seg button.active { background: rgba(255, 255, 255, 0.14) !important; color: #fff !important; }
-        .foot { border-color: rgba(255, 255, 255, 0.08) !important; }
+        .btn-ghost { color: rgba(245, 242, 237, 0.72) !important; }
+        .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09) !important; color: #fff !important; }
+        .meta-btn { color: rgba(245, 242, 237, 0.56) !important; }
+        .meta-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08) !important; color: #f5f2ed !important; }
+        .meta-btn.active { background: rgba(233, 111, 26, 0.22) !important; color: #ffab6e !important; }
+        .engine-menu { background: #282521 !important; border-color: rgba(255, 255, 255, 0.1) !important; }
+        .engine-opt { color: #c7bfb6 !important; }
+        .engine-opt:hover { background: rgba(255, 255, 255, 0.08) !important; color: #fff !important; }
+        .engine-opt.active { background: rgba(255, 255, 255, 0.14) !important; color: #fff !important; }
+        .followup-bar { background: rgba(255, 255, 255, 0.05) !important; border-color: rgba(255, 255, 255, 0.12) !important; }
+        .followup-bar:focus-within { background: rgba(255, 255, 255, 0.08) !important; border-color: rgba(233, 111, 26, 0.6) !important; }
+        .followup-send { background: rgba(255, 255, 255, 0.12) !important; color: rgba(245, 242, 237, 0.8) !important; }
+        .followup-send.has-text, .followup-send:hover { background: #e96f1a !important; color: #fff !important; }
+        .foot { border-color: rgba(255, 255, 255, 0.07) !important; }
         .fam button, .fsrs-btn { background: rgba(255, 255, 255, 0.06) !important; color: #e5dfd8 !important; border-color: rgba(255, 255, 255, 0.12) !important; }
         .fam button.active { background: rgba(233, 111, 26, 0.25) !important; color: #ffab6e !important; border-color: rgba(255, 171, 110, 0.5) !important; }
         .audio-pill { background: rgba(255, 255, 255, 0.08) !important; color: #efeae4 !important; border-color: rgba(255, 255, 255, 0.12) !important; }
         .ctx-item { background: rgba(255, 255, 255, 0.04) !important; border-color: rgba(255, 255, 255, 0.08) !important; }
         .hl-note-input { background: rgba(255, 255, 255, 0.07) !important; color: #f5f2ed !important; border-color: rgba(255, 255, 255, 0.14) !important; }
-        .hl-dot.active { border-color: #f5f2ed !important; }
+        .hl-dot.active { border-color: #1e1c19 !important; box-shadow: 0 0 0 1.5px rgba(245, 242, 237, 0.72) !important; }
+        .head-grip { color: rgba(245, 242, 237, 0.35) !important; }
+        .icon-btn.pinned { color: #ffab6e !important; background: rgba(233, 111, 26, 0.22) !important; }
       }
       .head {
-        display: flex; flex-direction: column; gap: 6px;
-        padding: 10px 12px 8px; background: #faf6f0; border-bottom: 1px solid rgba(36, 31, 26, 0.08);
+        position: relative;
+        display: flex; flex-direction: column; gap: 4px;
+        padding: 13px 15px 4px;
+        cursor: grab; user-select: none;
       }
+      .card.dragging .head { cursor: grabbing; }
+      .head-grip {
+        position: absolute; top: 3px; left: 50%; transform: translateX(-50%);
+        opacity: 0; pointer-events: none; color: rgba(36, 31, 26, 0.35);
+        transition: opacity 0.15s ease;
+      }
+      .head:hover .head-grip, .card.dragging .head-grip { opacity: 1; }
+      .head-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+      .icon-btn.pinned { opacity: 1; color: #e96f1a; background: rgba(233, 111, 26, 0.12); }
       .head-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .head-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; flex-wrap: wrap; }
+      .head-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
       .title-row { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; flex-wrap: wrap; }
-      .term { font-size: 16px; font-weight: 700; word-break: break-word; }
+      .term { font-size: 16px; font-weight: 700; word-break: break-word; letter-spacing: -0.01em; }
       .ipa-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; }
       .ipa { font-size: 11px; font-family: ui-monospace, SFMono-Regular, monospace; opacity: 0.68; white-space: nowrap; }
       .audio-pill {
@@ -524,26 +603,43 @@ export const SELECTION_POPOVER_CSS = `
       .audio-pill:hover { background: #fff1e4; border-color: rgba(233, 111, 26, 0.35); color: #b54e0b; }
       .audio-pill:disabled { opacity: 0.55; cursor: default; }
       .icon-btn {
-        border: none; background: transparent; color: inherit; opacity: 0.65; cursor: pointer;
+        border: none; background: transparent; color: inherit; opacity: 0.6; cursor: pointer;
         width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
         flex-shrink: 0; transition: background-color 0.12s ease, opacity 0.12s ease;
       }
-      .icon-btn:hover { opacity: 1; background: rgba(36, 31, 26, 0.07); }
+      .icon-btn:hover { opacity: 1; background: rgba(36, 31, 26, 0.06); }
       .icon-btn:active { opacity: 0.72; }
-      .seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(36, 31, 26, 0.06); }
-      .seg button {
-        border: none; background: transparent; color: #6e665d; font-size: 10.5px; font-weight: 500;
-        padding: 2px 6px; border-radius: 6px; cursor: pointer; transition: background-color 0.12s ease, color 0.12s ease;
+      .tr-meta {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        margin-top: 2px;
       }
-      .seg button.active { background: #fff; color: #241f1a; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
-      .engine-current { align-self: center; padding: 2px 5px; font-size: 10.5px; opacity: 0.72; }
-      .engine-default { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 8px; font-size: 11px; }
-      .engine-default > div { display: flex; gap: 5px; }
-      .engine-default button { border: 0; padding: 2px 4px; border-radius: 5px; background: transparent; color: inherit; font-size: inherit; text-decoration: underline; cursor: pointer; }
-      .engine-default button:hover { background: rgba(128, 128, 128, 0.14); }
-      .engine-default button[aria-disabled="true"] { opacity: 0.65; text-decoration: none; cursor: default; }
+      .tr-meta-left { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+      .meta-btn {
+        height: 24px; padding: 0 6px; border: none; border-radius: 7px;
+        background: transparent; color: rgba(36, 31, 26, 0.56);
+        font-size: 11.5px; font-weight: 500; cursor: pointer;
+        display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+        transition: background-color 0.12s ease, color 0.12s ease;
+      }
+      .meta-btn.icon-only { width: 24px; padding: 0; justify-content: center; }
+      .meta-btn:hover:not(:disabled) { background: rgba(36, 31, 26, 0.06); color: #241f1a; }
+      .meta-btn:active:not(:disabled) { opacity: 0.72; }
+      .meta-btn.active { background: rgba(233, 111, 26, 0.1); color: #b54e0b; }
+      .meta-btn:disabled { opacity: 0.45; cursor: default; }
+      .engine-menu {
+        margin-top: 2px; padding: 4px; border-radius: 10px;
+        background: #faf6f0; border: 1px solid rgba(36, 31, 26, 0.09);
+        display: flex; flex-wrap: wrap; gap: 3px;
+      }
+      .engine-opt {
+        border: none; background: transparent; color: #5c534a;
+        font-size: 11.5px; font-weight: 500; padding: 4px 9px; border-radius: 7px;
+        cursor: pointer; transition: background-color 0.12s ease, color 0.12s ease;
+      }
+      .engine-opt:hover { background: rgba(36, 31, 26, 0.06); color: #241f1a; }
+      .engine-opt.active { background: #fff; color: #241f1a; font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
       .head, .foot { flex-shrink: 0; }
-      .body { min-height: 0; padding: 11px 13px; overflow-y: auto; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 9px; font-size: 13px; line-height: 1.55; }
+      .body { min-height: 0; padding: 8px 15px 10px; overflow-y: auto; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.55; }
       .body:focus-visible { outline: 2px solid #e96f1a; outline-offset: -2px; }
       .body > * { flex-shrink: 0; }
       .vocab-bar {
@@ -577,7 +673,7 @@ export const SELECTION_POPOVER_CSS = `
       }
       .badge.neutral { background: rgba(36, 31, 26, 0.07); color: inherit; opacity: 0.85; }
       .badge.blue { background: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
-      .main-tr { font-size: 14.5px; line-height: 1.62; font-weight: 500; }
+      .main-tr { font-size: 15.5px; line-height: 1.62; font-weight: 500; letter-spacing: -0.005em; }
       .muted { opacity: 0.68; font-size: 11.5px; }
       .orig-text { font-size: 12.5px; line-height: 1.5; opacity: 0.82; }
       .chips { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -618,14 +714,39 @@ export const SELECTION_POPOVER_CSS = `
         .saved-head { color: #85d9a5; }
       }
       .foot {
-        display: flex; flex-direction: column; gap: 7px;
-        padding: 9px 12px; border-top: 1px solid rgba(36, 31, 26, 0.08);
+        display: flex; flex-direction: column; gap: 8px;
+        padding: 8px 14px 12px; border-top: 1px solid rgba(36, 31, 26, 0.06);
       }
+      .followup-bar {
+        display: flex; align-items: center; gap: 6px;
+        padding: 4px 5px 4px 11px; border-radius: 11px;
+        border: 1px solid rgba(36, 31, 26, 0.11); background: #faf7f2;
+        transition: border-color 0.12s ease, background-color 0.12s ease;
+      }
+      .followup-bar:focus-within { border-color: rgba(233, 111, 26, 0.55); background: #fff; }
+      .followup-input {
+        flex: 1; min-width: 0; border: none; outline: none; background: transparent;
+        color: inherit; font-size: 12px; line-height: 1.4; padding: 2px 0;
+      }
+      .followup-input:focus-visible { outline: none; }
+      .followup-input::placeholder { color: rgba(36, 31, 26, 0.42); }
+      @media (prefers-color-scheme: dark) {
+        .followup-input::placeholder { color: rgba(245, 242, 237, 0.4); }
+      }
+      .followup-send {
+        width: 24px; height: 24px; border: none; border-radius: 8px;
+        background: rgba(36, 31, 26, 0.07); color: rgba(36, 31, 26, 0.68);
+        display: inline-flex; align-items: center; justify-content: center;
+        cursor: pointer; flex-shrink: 0;
+        transition: background-color 0.12s ease, color 0.12s ease;
+      }
+      .followup-send.has-text, .followup-send:hover { background: #e96f1a; color: #fff; }
+      .followup-send:active { opacity: 0.82; }
       .foot-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
-      .foot-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-      .btn-pri, .btn-sec {
+      .foot-group { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+      .btn-pri, .btn-sec, .btn-ghost {
         border-radius: 8px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
-        border: 1px solid transparent; transition: opacity 0.12s ease, background-color 0.12s ease;
+        border: 1px solid transparent; transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
         display: inline-flex; align-items: center; gap: 4px;
       }
       .btn-pri { background: #e96f1a; color: #fff; }
@@ -636,6 +757,12 @@ export const SELECTION_POPOVER_CSS = `
       .btn-sec:hover { background: #e8e1d7; }
       .btn-sec:active { opacity: 0.78; }
       .btn-sec:disabled { opacity: 0.55; cursor: default; }
+      .btn-ghost {
+        background: transparent; color: rgba(36, 31, 26, 0.72); font-weight: 500; padding: 5px 8px;
+      }
+      .btn-ghost:hover:not(:disabled) { background: rgba(36, 31, 26, 0.06); color: #241f1a; }
+      .btn-ghost:active:not(:disabled) { opacity: 0.75; }
+      .btn-ghost:disabled { opacity: 0.45; cursor: default; }
       .fsrs-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; width: 100%; }
       .fsrs-btn {
         border: 1px solid rgba(36, 31, 26, 0.12); background: #fff; color: #3a322b;
@@ -649,10 +776,10 @@ export const SELECTION_POPOVER_CSS = `
       .foot .hl-bar { width: auto; }
       .hl-bar { display: flex; align-items: center; gap: 6px; width: 100%; }
       .hl-dot {
-        width: 17px; height: 17px; border-radius: 999px; border: 2px solid transparent; cursor: pointer; padding: 0;
-        flex-shrink: 0; transition: border-color 0.12s ease;
+        width: 16px; height: 16px; border-radius: 999px; border: 1.5px solid rgba(36, 31, 26, 0.08); cursor: pointer; padding: 0;
+        flex-shrink: 0; transition: box-shadow 0.12s ease, border-color 0.12s ease;
       }
-      .hl-dot.active { border-color: #241f1a; }
+      .hl-dot.active { border-color: #fffdf9; box-shadow: 0 0 0 1.5px rgba(36, 31, 26, 0.45); }
       .hl-note-input {
         flex: 1; min-width: 0; border-radius: 7px; border: 1px solid rgba(36,31,26,0.14);
         background: #fff; color: inherit; padding: 4px 8px; font-size: 11.5px;

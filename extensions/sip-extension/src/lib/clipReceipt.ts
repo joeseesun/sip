@@ -22,6 +22,9 @@ export interface ClipDocument {
 export interface ClipResult {
   ok: boolean;
   articleId?: string;
+  standalone?: boolean;
+  markdown?: string;
+  filename?: string;
   error?: string;
 }
 
@@ -35,6 +38,8 @@ type Receipt = {
   error?: string;
   action?: string;
   run?: () => Promise<ClipResult>;
+  secondaryAction?: string;
+  secondaryRun?: () => Promise<ClipResult>;
 };
 
 const RECEIPT_MS = 5500;
@@ -96,7 +101,41 @@ export function createClipSession(
       return page.opening;
     };
 
+    const downloadMd = (markdown: string, filename: string): Promise<ClipResult> => {
+      try {
+        const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = filename || "sip-clip.md";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+        return Promise.resolve({ ok: true, standalone: true });
+      } catch (err) {
+        return Promise.resolve({ ok: false, error: String(err) });
+      }
+    };
+
     const saved = (result: ClipResult) => {
+      if (result.standalone && result.markdown) {
+        const md = result.markdown;
+        const filename = result.filename || "sip-clip.md";
+        show({
+          label: "已暂存到本地（未连接 Sip）",
+          action: "复制 MD",
+          run: async () => {
+            try {
+              await navigator.clipboard?.writeText(md);
+              return { ok: true, standalone: true };
+            } catch {
+              return { ok: false, error: "复制失败" };
+            }
+          },
+          secondaryAction: "下载 .md",
+          secondaryRun: () => downloadMd(md, filename),
+        });
+        return;
+      }
       const id = result.articleId?.trim();
       show({
         label: "已剪藏到 Sip",
@@ -179,6 +218,16 @@ function createReceiptView() {
         if (event.isTrusted) void receipt.run?.();
       };
       notice.append(" · ", action);
+    }
+    if (receipt.secondaryAction && receipt.secondaryRun) {
+      const sec = document.createElement("button");
+      sec.type = "button";
+      sec.textContent = receipt.secondaryAction;
+      sec.onmousedown = (event) => event.preventDefault();
+      sec.onclick = (event) => {
+        if (event.isTrusted) void receipt.secondaryRun?.();
+      };
+      notice.append(" · ", sec);
     }
     root.append(style, notice);
     const pending = receipt.pending;

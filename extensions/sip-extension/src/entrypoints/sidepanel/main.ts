@@ -1,13 +1,13 @@
 /**
  * [INPUT]: Chrome 标签激活与导航事件，内容脚本提取当前网页。
- * [OUTPUT]: 侧栏跟随当前标签切换来源。只在原标签读取选文、定位原句。
- * [POS]: Chrome 侧栏入口。核对标签和地址后把正文交给伴读会话。
+ * [OUTPUT]: 侧栏跟随当前标签切换来源，消费待带入划线和待引用选文，并在已打开时直接接收选文问答。
+ * [POS]: Chrome 侧栏入口。核对标签和地址后把正文与引用交给伴读会话。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { COMPANION_STYLES, mountCompanionBrainUI } from "../../lib/companionBrainUI.ts";
 import { companionSourceKey } from "../../lib/companionSessions.ts";
-import { getBrowserRuntime } from "../../lib/storage.ts";
-import type { PageContext } from "../../lib/types.ts";
+import { getBrowserRuntime, sendBgMessage } from "../../lib/storage.ts";
+import type { CapturedHighlightPayload, PageContext } from "../../lib/types.ts";
 
 const style = document.createElement("style");
 style.textContent = COMPANION_STYLES;
@@ -33,6 +33,10 @@ async function getActiveTabContext(): Promise<PageContext | null> {
   if (current?.id !== tab.id) return null;
   panelWindow = current.windowId;
   sourceTab = tab.id;
+  queueMicrotask(() => {
+    void consumePendingQuote();
+    void consumePendingHighlight();
+  });
   const expected = current.url || tab.url;
   if (result?.url && (!expected || companionSourceKey(result.url) === companionSourceKey(expected))) {
     return result;
@@ -61,6 +65,40 @@ const controller = mountCompanionBrainUI({
     async selection(url) { return (await requestSource("READ_STUDY_SELECTION", url))?.text || ""; },
   },
 });
+async function consumePendingHighlight(): Promise<void> {
+  if (typeof sourceTab !== "number") return;
+  const res = await sendBgMessage<{ ok?: boolean; url?: string; highlight?: CapturedHighlightPayload | null }>({
+    type: "SIP_TAKE_PENDING_HIGHLIGHT",
+    tabId: sourceTab,
+  }).catch(() => null);
+  if (res?.ok && res.highlight?.quoteOrig) {
+    controller.captureHighlight(res.highlight);
+  }
+}
+
+async function consumePendingQuote(): Promise<void> {
+  if (typeof sourceTab !== "number") return;
+  const res = await sendBgMessage<{
+    ok?: boolean;
+    url?: string;
+    quote?: string | null;
+    translation?: string;
+    engineLabel?: string;
+    question?: string;
+  }>({
+    type: "SIP_TAKE_PENDING_QUOTE",
+    tabId: sourceTab,
+  }).catch(() => null);
+  if (res?.ok && res.quote?.trim()) {
+    const handoff = {
+      ...(res.translation ? { translation: res.translation } : {}),
+      ...(res.engineLabel ? { engineLabel: res.engineLabel } : {}),
+      ...(res.question ? { question: res.question } : {}),
+    };
+    controller.quoteSelection(res.quote, res.url, Object.keys(handoff).length ? handoff : undefined);
+  }
+}
+
 const chromeTabs = (globalThis as {
   chrome?: {
     tabs?: {
@@ -77,11 +115,68 @@ const chromeTabs = (globalThis as {
 }).chrome?.tabs;
 
 chromeTabs?.onActivated?.addListener(({ windowId }) => {
-  if (panelWindow === undefined || panelWindow === windowId) void controller.refreshContext();
+  if (panelWindow === undefined || panelWindow === windowId) {
+    void controller.refreshContext().then(() => {
+      void consumePendingQuote();
+      void consumePendingHighlight();
+    });
+  }
 });
 chromeTabs?.onUpdated?.addListener((_id, change, tab) => {
   if (tab.active && (panelWindow === undefined || panelWindow === tab.windowId)
     && (change.url !== undefined || change.status === "complete")) {
-    void controller.refreshContext();
+    void controller.refreshContext().then(() => {
+      void consumePendingQuote();
+      void consumePendingHighlight();
+    });
   }
 });
+
+const usesPromiseApi =
+  typeof (globalThis as { browser?: { runtime?: unknown } }).browser?.runtime !== "undefined";
+
+getBrowserRuntime()?.runtime?.onMessage?.addListener((rawMsg, _sender, sendResponse) => {
+  const msg = (rawMsg ?? {}) as {
+    type?: string;
+    tabId?: number;
+    url?: string;
+    quote?: string;
+    translation?: string;
+    engineLabel?: string;
+    question?: string;
+    highlight?: CapturedHighlightPayload;
+  };
+  if (msg.type === "SIP_SIDE_CAPTURE_HIGHLIGHT" && msg.highlight?.quoteOrig) {
+    if (typeof sourceTab !== "number" || msg.tabId === undefined || msg.tabId === sourceTab) {
+      controller.captureHighlight(msg.highlight);
+    }
+    return undefined;
+  }
+  if (msg.type === "SIP_SIDE_QUOTE_SELECTION" && msg.quote?.trim()) {
+    if (typeof sourceTab === "number" && msg.tabId !== undefined && msg.tabId !== sourceTab) {
+      return undefined;
+    }
+    const handoff = {
+      ...(msg.translation ? { translation: msg.translation } : {}),
+      ...(msg.engineLabel ? { engineLabel: msg.engineLabel } : {}),
+      ...(msg.question ? { question: msg.question } : {}),
+    };
+    controller.quoteSelection(msg.quote, msg.url, Object.keys(handoff).length ? handoff : undefined);
+    const reply = { ok: true, handled: true };
+    if (usesPromiseApi) return Promise.resolve(reply);
+    sendResponse(reply);
+    return undefined;
+  }
+  if (msg.type === "SIP_SIDE_CAPTURE_SELECTION_IF_ANY") {
+    if (typeof sourceTab === "number" && (msg.tabId === undefined || msg.tabId === sourceTab)) {
+      void requestSource("READ_STUDY_SELECTION", msg.url || "").then((res) => {
+        if (res?.text?.trim()) controller.quoteSelection(res.text, msg.url);
+      }).catch(() => {});
+    }
+    return undefined;
+  }
+  return undefined;
+});
+
+void consumePendingQuote();
+void consumePendingHighlight();

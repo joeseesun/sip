@@ -4,6 +4,7 @@
  * [POS]: 统一 YouTube、B 站和 Netflix 的字幕交互。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { fetchBilibiliCaptions, withReliableBilibiliGuard } from "./bilibiliCaptions.ts";
 import { transcribePage } from "./voicePanel.ts";
 import { mergeFragmentedCues, pickClozeWords } from "./captionMerger.ts";
 import { sendBgMessage } from "./storage.ts";
@@ -16,6 +17,14 @@ import type {
 import { parseBilibiliCaptions, parseTimedTextPayload, parseVttOrTtmlCaptions, pickPreferredTrack, type PlayerTrack } from "./videoCaptionFormats.ts";
 import { ensureYtStyles, HIDE_NATIVE_CLASS, YT_OVERLAY_ID } from "./videoSubtitleStyles.ts";
 import { VideoTranscriptPanel } from "./videoTranscriptPanel.ts";
+import {
+  markAutoOpenedPanel,
+  openTranscriptPanelSafely,
+  readDomTranscriptCues,
+  releaseAutoPanel,
+  resetDomTranscriptState,
+  selectTranscriptChipIfNeeded,
+} from "./youtubeFallback.ts";
 
 export { parseBilibiliCaptions, parseJson3Captions, parseTimedTextPayload, parseVttOrTtmlCaptions, parseXmlCaptions } from "./videoCaptionFormats.ts";
 
@@ -65,6 +74,8 @@ export class YouTubeSubtitlesController {
   private currentVideoKey = "";
   private usingDomFallback = false;
   private lastDomText = "";
+  private pipCleanup: (() => void) | null = null;
+  private reliableBiliFetch = withReliableBilibiliGuard((input, init) => fetch(input, init));
   private transcriptPanel: VideoTranscriptPanel;
   private onWordClick: (opts: {
     word: string;
@@ -336,6 +347,7 @@ export class YouTubeSubtitlesController {
 
     if (platform === "youtube") {
       const vid = this.getVideoId();
+      resetDomTranscriptState();
       window.setTimeout(async () => {
         if (!this.enabled || this.currentVideoKey !== key || this.cues.length > 0) return;
         const htmlCues = await this.loadCaptionTrackFromHtml(vid);
@@ -343,6 +355,61 @@ export class YouTubeSubtitlesController {
           this.applyParsedCues(htmlCues);
         }
       }, 500);
+      // 兜底：若 timedtext 失败，尝试读取或安全展开 YouTube 自渲染转写面板
+      window.setTimeout(() => {
+        if (!this.enabled || this.currentVideoKey !== key || this.cues.length > 0) return;
+        const existing = readDomTranscriptCues(document);
+        if (existing.length > 0) {
+          this.applyParsedCues(existing);
+          return;
+        }
+        if (openTranscriptPanelSafely(document)) {
+          markAutoOpenedPanel(document, true);
+          window.setTimeout(() => {
+            if (!this.enabled || this.currentVideoKey !== key || this.cues.length > 0) return;
+            selectTranscriptChipIfNeeded(document);
+            const loaded = readDomTranscriptCues(document);
+            if (loaded.length > 0) this.applyParsedCues(loaded);
+            releaseAutoPanel(document);
+          }, 900);
+        }
+      }, 1900);
+    } else if (platform === "bilibili") {
+      const bvid = this.getVideoId();
+      const pageNum = Math.max(1, Number(new URLSearchParams(location.search).get("p")) || 1);
+      if (/^BV[0-9A-Za-z]+$/i.test(bvid)) {
+        void fetchBilibiliCaptions(
+          bvid,
+          pageNum,
+          async (url, withCreds) => {
+            const res = await this.reliableBiliFetch(url, { credentials: withCreds ? "include" : "omit" });
+            return await res.json();
+          },
+        )
+          .then((res) => {
+            if (res.cues.length > 0 && this.currentVideoKey === key && this.cues.length === 0) {
+              this.applyParsedCues(res.cues);
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
+    // 画中画联动与退出清理
+    if (this.video && !this.pipCleanup) {
+      const videoEl = this.video;
+      const onEnterPip = () => {
+        if (this.overlay) this.overlay.style.opacity = "0";
+      };
+      const onLeavePip = () => {
+        if (this.overlay) this.overlay.style.opacity = "";
+      };
+      videoEl.addEventListener("enterpictureinpicture", onEnterPip);
+      videoEl.addEventListener("leavepictureinpicture", onLeavePip);
+      this.pipCleanup = () => {
+        videoEl.removeEventListener("enterpictureinpicture", onEnterPip);
+        videoEl.removeEventListener("leavepictureinpicture", onLeavePip);
+      };
     }
 
     this.domFallbackTimer = window.setTimeout(() => {
@@ -350,7 +417,7 @@ export class YouTubeSubtitlesController {
       if (this.enabled && this.currentVideoKey === key && this.cues.length === 0) {
         this.startDomFallback();
       }
-    }, 2500);
+    }, 2800);
 
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = window.setInterval(() => this.tick(), 160);
@@ -365,6 +432,8 @@ export class YouTubeSubtitlesController {
       window.clearTimeout(this.domFallbackTimer);
       this.domFallbackTimer = null;
     }
+    this.pipCleanup?.();
+    this.pipCleanup = null;
     this.stopDomFallback();
     this.transcriptPanel.close();
     this.player?.classList.remove(HIDE_NATIVE_CLASS);

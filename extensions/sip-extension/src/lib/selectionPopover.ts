@@ -1,12 +1,13 @@
 /**
  * [INPUT]: 原文和译文选区、卡片模板与 Sip 学习服务。
- * [OUTPUT]: 按选区朗读。在本次选区内交换两版译文。复制、划线和重试使用切换后的结果。已存划线由读者决定是否更新译文。
- * [POS]: 网页与字幕共用的选区卡控制器，负责焦点、操作和异步回包。
+ * [OUTPUT]: 按选区朗读。支持按需展开自定义引擎切换菜单、在本次选区内交换两版译文，以及快速追问并将原文、译文与问题一并交给侧边栏/抽屉。复制、划线和重试使用切换后的结果。已存划线由读者决定是否更新译文。
+ * [POS]: 网页与字幕共用的选区卡控制器，负责焦点、菜单关闭、追问交接、操作和异步回包。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { readLocal } from "./voicePanel.ts";
+import { speakEnglishWithBestVoice } from "./companionPresentation.ts";
 import type { TranslatedSelection } from "./selectionAnchor.ts";
-import { comparisonEngine, type SelectionEngineChoice } from "./selectionEngineChoice.ts";
+import { comparisonEngine, SELECTION_ENGINE_LABELS, type SelectionEngineChoice } from "./selectionEngineChoice.ts";
 import { bindSavedEdits } from "./selectionSavedEdits.ts";
 import {
   computePopoverPosition,
@@ -22,6 +23,7 @@ import { sendBgMessage } from "./storage.ts";
 import type {
   BridgeStatus,
   LookupResponse,
+  SelectionAskPayload,
   SentenceAnalysisResponse,
   WebHighlightItem,
   WordAtlasData,
@@ -36,17 +38,8 @@ export type { PopoverOpenOptions, RectBox } from "./selectionPopoverModel.ts";
 const POPOVER_HOST_ID = "sip-ext-popover-host";
 
 function speakText(text: string, lang = "en-US"): void {
-  try {
-    const synth = window.speechSynthesis;
-    if (!synth) return;
-    synth.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = lang;
-    u.rate = 0.94;
-    synth.speak(u);
-  } catch {
-    // Ignore speech synthesis errors on restricted pages
-  }
+  const accent = /en-gb/i.test(lang) ? "uk" : "us";
+  speakEnglishWithBestVoice(text, accent);
 }
 
 export class SelectionPopover {
@@ -61,6 +54,9 @@ export class SelectionPopover {
   private compareSeq = 0;
   private openedUrl = "";
   private previousFocus: HTMLElement | null = null;
+  private pinned = false;
+  private customPos: { left: number; top: number } | null = null;
+  private cleanupDrag: (() => void) | null = null;
   private readonly engineChoice: SelectionEngineChoice;
 
   constructor(engineChoice: SelectionEngineChoice) {
@@ -69,6 +65,7 @@ export class SelectionPopover {
       "mousedown",
       (ev) => {
         if (!this.host) return;
+        if (this.pinned && this.cardEl) return;
         const path = ev.composedPath();
         if (!path.includes(this.host)) {
           this.hide();
@@ -76,6 +73,12 @@ export class SelectionPopover {
       },
       true,
     );
+    window.addEventListener("blur", () => {
+      if (!this.host || this.pinned) return;
+      if (document.activeElement instanceof HTMLIFrameElement) {
+        this.hide();
+      }
+    });
     // 卡片聚焦或正文无控件焦点时处理与卡片有关的按键。
     window.addEventListener("keydown", (ev) => {
       const card = this.cardEl;
@@ -83,6 +86,10 @@ export class SelectionPopover {
       const opts = this.currentOpts;
       const pageFocus = document.activeElement;
       const pageAtRest = !pageFocus || pageFocus === document.body || pageFocus === document.documentElement;
+      if (!card && this.host && ev.key === "Escape" && !ev.isComposing && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+        this.hide();
+        return;
+      }
       if (!card || !opts || (active ? !card.contains(active) : !pageAtRest) || ev.isComposing) return;
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const key = ev.key.toLowerCase();
@@ -90,6 +97,12 @@ export class SelectionPopover {
         ev.preventDefault();
         ev.stopPropagation();
         const state = this.cardState;
+        if (state.engineMenuOpen) {
+          this.cardState = { ...state, engineMenuOpen: false };
+          this.renderCard(card);
+          card.querySelector<HTMLButtonElement>("[data-act='toggle-engine-menu']")?.focus();
+          return;
+        }
         if (state.savedHighlight && state.hlNote?.trim() !== (state.persistedHlNote ?? "")) {
           state.noteSavedMsg = "批注尚未保存。按 Enter 保存。";
           this.renderCard(card);
@@ -103,7 +116,11 @@ export class SelectionPopover {
         if (key === "enter") {
           ev.preventDefault();
           ev.stopPropagation();
-          card.querySelector<HTMLButtonElement>("[data-act='save-note']")?.click();
+          if (active.dataset.role === "quick-followup") {
+            card.querySelector<HTMLButtonElement>("[data-act='followup-send']")?.click();
+          } else {
+            card.querySelector<HTMLButtonElement>("[data-act='save-note']")?.click();
+          }
         } else if (ev.key.length === 1) {
           ev.stopPropagation();
         }
@@ -181,30 +198,54 @@ export class SelectionPopover {
     const shadow = this.ensureHost();
     this.clearContent();
     this.currentOpts = opts;
-    const pill = document.createElement("button");
-    pill.type = "button";
+    const pill = document.createElement("div");
     pill.className = "pill";
-    const label = isShortEnglishTerm(opts.text) ? "查词" : "语境释义";
-    pill.innerHTML = `<span class="dot"></span><span>${label}</span>`;
-    const pos = computePopoverPosition(
-      opts.rect,
-      { width: 88, height: 32 },
-      { width: window.innerWidth, height: window.innerHeight },
-      8,
-      8,
-    );
-    pill.style.left = `${pos.left}px`;
-    pill.style.top = `${pos.top}px`;
+    pill.setAttribute("role", "toolbar");
+    pill.setAttribute("aria-label", "选区操作");
+    const translateLabel = opts.translatedSelection ? "摘录" : "翻译";
+    const askIcon = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`;
+    const translateIcon = opts.translatedSelection
+      ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>`
+      : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>`;
+    pill.innerHTML = `<button type="button" class="pill-btn" data-pill-act="ask">${askIcon}<span>AI 问答</span></button><span class="pill-sep" aria-hidden="true"></span><button type="button" class="pill-btn" data-pill-act="translate">${translateIcon}<span>${translateLabel}</span></button>`;
+    const placePill = (width: number, height: number) => {
+      const pos = computePopoverPosition(
+        opts.rect,
+        { width, height },
+        { width: window.innerWidth, height: window.innerHeight },
+        8,
+        8,
+      );
+      pill.style.left = `${pos.left}px`;
+      pill.style.top = `${pos.top}px`;
+    };
+    placePill(162, 34);
     // Preserve native text selection when pressing trigger pill
     pill.addEventListener("mousedown", (ev) => ev.preventDefault());
-    pill.addEventListener("click", (ev) => {
+    pill.querySelector("[data-pill-act='ask']")?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const quote = opts.text;
+      const ask = opts.onAskSelection;
+      this.hide();
+      ask?.(quote);
+    });
+    pill.querySelector("[data-pill-act='translate']")?.addEventListener("click", (ev) => {
       ev.stopPropagation();
       void this.open(opts);
     });
     shadow.appendChild(pill);
+    if (pill.offsetWidth > 0 && pill.offsetHeight > 0) {
+      placePill(pill.offsetWidth, pill.offsetHeight);
+    }
   }
 
   async open(opts: PopoverOpenOptions): Promise<void> {
+    const keepPinned = this.pinned && Boolean(this.cardEl);
+    const keepPos = keepPinned
+      ? this.customPos ?? (this.cardEl ? { left: this.cardEl.offsetLeft, top: this.cardEl.offsetTop } : null)
+      : null;
+    this.cleanupDrag?.();
+    this.cleanupDrag = null;
     const focused = document.activeElement;
     if (focused !== this.host) this.previousFocus = focused instanceof HTMLElement ? focused : null;
     this.stopAudio();
@@ -214,10 +255,13 @@ export class SelectionPopover {
     this.openedUrl = location.href;
     this.engineChoice.begin();
     this.currentData = null;
+    this.pinned = keepPinned;
+    this.customPos = keepPos;
     this.cardState = {
       loading: !opts.translatedSelection,
       atlasLoading: !opts.translatedSelection && isShortEnglishTerm(opts.text),
       hlColor: "amber",
+      pinned: this.pinned,
     };
     const shadow = this.ensureHost();
     this.clearContent();
@@ -234,6 +278,78 @@ export class SelectionPopover {
         ev.preventDefault();
       }
     });
+    card.addEventListener("click", (ev) => {
+      if (!this.cardState.engineMenuOpen) return;
+      const target = ev.target as HTMLElement | null;
+      if (target?.closest(".engine-menu, [data-act='toggle-engine-menu']")) return;
+      this.cardState = { ...this.cardState, engineMenuOpen: false };
+      this.renderCard(card);
+    });
+    // Header drag handle (keeps text selection intact & preserves custom position)
+    card.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      const target = ev.target as HTMLElement | null;
+      if (!target?.closest(".head")) return;
+      if (target.closest("[data-no-drag], button, input, textarea, a")) return;
+      ev.preventDefault();
+      const startX = ev.clientX;
+      const startY = ev.clientY;
+      const startLeft = card.offsetLeft;
+      const startTop = card.offsetTop;
+      card.classList.add("dragging");
+      const onMove = (moveEv: PointerEvent) => {
+        const w = card.offsetWidth || Math.min(356, window.innerWidth - 20);
+        const h = card.offsetHeight || 220;
+        const maxLeft = Math.max(10, window.innerWidth - w - 10);
+        const maxTop = Math.max(10, window.innerHeight - h - 10);
+        const left = Math.min(maxLeft, Math.max(10, startLeft + moveEv.clientX - startX));
+        const top = Math.min(maxTop, Math.max(10, startTop + moveEv.clientY - startY));
+        this.customPos = { left, top };
+        card.style.left = `${left}px`;
+        card.style.top = `${top}px`;
+      };
+      const onEnd = () => {
+        card.classList.remove("dragging");
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onEnd);
+        window.removeEventListener("pointercancel", onEnd);
+        this.cleanupDrag = null;
+      };
+      this.cleanupDrag?.();
+      this.cleanupDrag = onEnd;
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onEnd);
+      window.addEventListener("pointercancel", onEnd);
+    });
+    // Prevent scroll-through to underlying page while respecting nested scrollers
+    card.addEventListener(
+      "wheel",
+      (ev) => {
+        const body = card.querySelector<HTMLElement>(".body");
+        if (!body) return;
+        const path = ev.composedPath();
+        if (!path.includes(body)) return;
+        for (const node of path) {
+          if (node === body) break;
+          if (node instanceof HTMLElement && node.scrollHeight > node.clientHeight) {
+            const ov = getComputedStyle(node).overflowY;
+            if (ov === "auto" || ov === "scroll" || ov === "overlay") {
+              const room = ev.deltaY < 0
+                ? node.scrollTop > 0
+                : node.scrollTop + node.clientHeight < node.scrollHeight - 1;
+              if (room) return;
+            }
+          }
+        }
+        const atTop = ev.deltaY < 0 && body.scrollTop <= 0;
+        const atBottom = ev.deltaY > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
+        if (atTop || atBottom) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      },
+      { passive: false },
+    );
     shadow.appendChild(card);
     this.cardEl = card;
 
@@ -244,6 +360,10 @@ export class SelectionPopover {
 
   hide(): void {
     const restore = Boolean(this.shadow?.activeElement);
+    this.cleanupDrag?.();
+    this.cleanupDrag = null;
+    this.pinned = false;
+    this.customPos = null;
     this.requestSeq += 1;
     this.stopAudio();
     this.currentOpts = null;
@@ -259,18 +379,28 @@ export class SelectionPopover {
   }
 
   private reposition(card: HTMLElement, rect: DOMRect): void {
-    const measuredW = card.offsetWidth || Math.min(392, window.innerWidth - 20);
+    const measuredW = card.offsetWidth || Math.min(356, window.innerWidth - 20);
     const measuredH = card.offsetHeight || 220;
-    const pos = computePopoverPosition(
-      rect,
-      { width: measuredW, height: measuredH },
-      { width: window.innerWidth, height: window.innerHeight },
-      10,
-      10,
-    );
-    card.style.left = `${pos.left}px`;
-    card.style.top = `${pos.top}px`;
-    card.dataset.placement = pos.placement;
+    if (this.customPos) {
+      const maxLeft = Math.max(10, window.innerWidth - measuredW - 10);
+      const maxTop = Math.max(10, window.innerHeight - measuredH - 10);
+      const left = Math.min(maxLeft, Math.max(10, this.customPos.left));
+      const top = Math.min(maxTop, Math.max(10, this.customPos.top));
+      this.customPos = { left, top };
+      card.style.left = `${left}px`;
+      card.style.top = `${top}px`;
+    } else {
+      const pos = computePopoverPosition(
+        rect,
+        { width: measuredW, height: measuredH },
+        { width: window.innerWidth, height: window.innerHeight },
+        10,
+        10,
+      );
+      card.style.left = `${pos.left}px`;
+      card.style.top = `${pos.top}px`;
+      card.dataset.placement = pos.placement;
+    }
     const body = card.querySelector<HTMLElement>(".body");
     if (body) {
       body.tabIndex = body.scrollHeight > body.clientHeight + 1 ? 0 : -1;
@@ -532,25 +662,66 @@ export class SelectionPopover {
       this.reposition(card, opts.rect);
     });
 
+    card.querySelector("[data-act='toggle-pin']")?.addEventListener("click", () => {
+      this.pinned = !this.pinned;
+      if (this.pinned && !this.customPos) {
+        this.customPos = { left: card.offsetLeft, top: card.offsetTop };
+      }
+      this.cardState = { ...this.cardState, pinned: this.pinned };
+      this.renderCard(card);
+    });
+    card.querySelector("[data-act='toggle-engine-menu']")?.addEventListener("click", () => {
+      this.cardState = { ...this.cardState, engineMenuOpen: !this.cardState.engineMenuOpen };
+      this.renderCard(card);
+    });
     card.querySelectorAll<HTMLButtonElement>("[data-engine]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const engine = normalizeSelectionTranslateEngine(btn.dataset.engine);
+        this.cardState = { ...this.cardState, engineMenuOpen: false };
         if (engine && this.engineChoice.select(engine)) void this.retryLookup(card, opts);
+        else this.renderCard(card);
       });
     });
-    for (const action of ["save-default-engine", "follow-page-engine"]) {
-      card.querySelector(`[data-act='${action}']`)?.addEventListener("click", async () => {
-        const engine = action === "save-default-engine" ? this.engineChoice.current : null;
-        const pending = this.engineChoice.setDefault(engine);
-        this.renderCard(card);
-        if (await pending && this.currentOpts === opts && location.href === this.openedUrl) {
-          await this.retryLookup(card, opts);
-        } else {
-          this.refreshEnginePreference();
-        }
+    const followupInput = card.querySelector<HTMLInputElement>("[data-role='quick-followup']");
+    if (followupInput) {
+      followupInput.addEventListener("input", () => {
+        this.cardState.followupDraft = followupInput.value;
+        card.querySelector<HTMLButtonElement>("[data-act='followup-send']")?.classList.toggle(
+          "has-text",
+          Boolean(followupInput.value.trim()),
+        );
       });
     }
+    card.querySelector("[data-act='followup-send']")?.addEventListener("click", () => {
+      const translation = (currentTranslation(this.currentData, this.cardState) || this.currentData?.dict?.meaning || "").trim() || undefined;
+      const engineLabel = translation
+        ? (this.currentData?.engineLabel || this.currentData?.engine || SELECTION_ENGINE_LABELS[this.engineChoice.current])
+        : undefined;
+      const question = (this.cardState.followupDraft ?? "").trim() || undefined;
+      const payload: SelectionAskPayload = {
+        text: opts.text,
+        url: opts.sourceUrl || location.href,
+        ...(translation ? { translation } : {}),
+        ...(engineLabel ? { engineLabel } : {}),
+        ...(question ? { question } : {}),
+      };
+      const ask = opts.onAskSelection;
+      this.hide();
+      ask?.(payload);
+    });
     card.querySelector("[data-act='retry-lookup']")?.addEventListener("click", () => {
+      void this.retryLookup(card, opts);
+    });
+    card.querySelector("[data-act='consent-translate']")?.addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement | null;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "启用中…";
+      }
+      await sendBgMessage({
+        type: "SIP_SAVE_SETTINGS",
+        patch: { standaloneOnlineTranslateConsent: true },
+      }).catch(() => {});
       void this.retryLookup(card, opts);
     });
 

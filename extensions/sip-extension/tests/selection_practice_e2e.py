@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import expect, sync_playwright
 
+from e2e_harness import install_fast_screenshot_patch
 from reading_e2e import highlighted_second, mode, open_menu, set_settings, QUOTE
 from selection_keyboard_e2e import select_translated_range
 from selection_recovery_e2e import fixture_server, PRIMARY, open_article, select
@@ -171,6 +172,7 @@ def check_stale(page, bridge, evidence):
 
 
 def run(extension, evidence):
+    install_fast_screenshot_patch()
     evidence.mkdir(parents=True, exist_ok=True)
     with fixture_server() as (origin, bridge), TemporaryDirectory(prefix="sip-practice-mv3-") as profile, sync_playwright() as pw:
         context = pw.chromium.launch_persistent_context(

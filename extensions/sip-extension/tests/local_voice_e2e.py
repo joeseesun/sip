@@ -8,6 +8,7 @@ from pathlib import Path
 import os
 from tempfile import TemporaryDirectory
 from playwright.sync_api import expect, sync_playwright
+from e2e_harness import install_fast_screenshot_patch
 from reading_e2e import fixture_server, set_settings
 
 
@@ -34,6 +35,7 @@ FIXTURE = """() => {
 
 
 def check():
+    install_fast_screenshot_patch()
     folder = Path(__file__).resolve().parents[1] / ".output/chrome-mv3"
     evidence = Path(os.environ["SIP_EXT_EVIDENCE"])
     evidence.mkdir(exist_ok=True, parents=True)
@@ -74,10 +76,10 @@ def check():
             def tree():
                 return " ".join(n.get("name",{}).get("value","") for n in nodes())
             def wait_for(needle):
-                for _ in range(60):
+                for _ in range(200):
                     if needle in tree():
                         return
-                    page.wait_for_timeout(100)
+                    page.wait_for_timeout(30)
                 raise AssertionError((needle,tree(),worker.evaluate("requests")))
             wait_for("识别任务未启动")
             assert worker.evaluate("requests.find(r=>r.action==='start').model")=="base"

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 页面、后台和 Sip 桌面桥接的消息约定。
- * [OUTPUT]: 声明本机语音偏好、默认隐藏的悬浮球、独立划词引擎和桥接响应。网页划线带回外部编号，区分可改译的原文。
+ * [OUTPUT]: 声明本机语音偏好、默认隐藏的悬浮球、默认关闭的划词操作条、独立划词引擎和桥接响应。网页划线带回外部编号，区分可改译的原文。
  * [POS]: 为扩展入口和业务模块提供共享类型。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -9,6 +9,21 @@ export type TranslateEngine = (typeof TRANSLATE_ENGINES)[number];
 
 export function normalizeSelectionTranslateEngine(value: unknown): TranslateEngine | null {
   return TRANSLATE_ENGINES.find((engine) => engine === value) ?? null;
+}
+export const SELECTION_ACTION_MODES = ["off", "toolbar", "instant"] as const;
+export type SelectionActionMode = (typeof SELECTION_ACTION_MODES)[number];
+
+export function normalizeSelectionActionMode(value: unknown): SelectionActionMode {
+  return SELECTION_ACTION_MODES.find((mode) => mode === value) ?? "off";
+}
+
+export const AI_SCENARIO_IDS = ["default", "ask", "summarize", "translate", "analyze", "vision"] as const;
+export type AiScenarioId = (typeof AI_SCENARIO_IDS)[number];
+
+export interface AiScenarioRoute {
+  providerId?: string;
+  model?: string;
+  effort?: string;
 }
 export type TranslatePersona = "standard" | "tech" | "academic" | "qiaomu";
 export type BilingualStyle = "subtle" | "tint" | "underline" | "blur";
@@ -44,6 +59,7 @@ export interface ExtSettings {
   token: string;
   translateEngine: TranslateEngine;
   selectionTranslateEngine: TranslateEngine | null;
+  selectionActionMode: SelectionActionMode;
   translatePersona: TranslatePersona;
   glossary: GlossaryEntry[];
   targetLang: "zh-CN" | "en";
@@ -67,6 +83,20 @@ export interface ExtSettings {
   youtubeFontScale: number;
   autoBilingualDomains: string[];
   disabledDomains: string[];
+  companionModelKey?: string;
+  companionEffort?: string;
+  companionPersonaId?: string;
+  companionFont?: "sans" | "wenkai" | "serif";
+  companionFontSize?: number;
+  companionGlobalPrompt?: string;
+  companionGlobalPromptOn?: boolean;
+  standaloneOnlineTranslateConsent?: boolean;
+  cloudAsrUseContext?: boolean;
+  aiScenarios?: Partial<Record<AiScenarioId, AiScenarioRoute>>;
+  asrDefault?: string;
+  tripleKeyEnabled?: boolean;
+  tripleKeyMap?: Partial<Record<"bilingual" | "companion" | "clip" | "vocab", string>>;
+  tripleKeyDisabledDomains?: string[];
 }
 
 export const DEFAULT_EXT_SETTINGS: ExtSettings = {
@@ -75,6 +105,7 @@ export const DEFAULT_EXT_SETTINGS: ExtSettings = {
   token: "",
   translateEngine: "auto",
   selectionTranslateEngine: null,
+  selectionActionMode: "off",
   translatePersona: "standard",
   glossary: [],
   targetLang: "zh-CN",
@@ -98,6 +129,13 @@ export const DEFAULT_EXT_SETTINGS: ExtSettings = {
   youtubeFontScale: 1,
   autoBilingualDomains: [],
   disabledDomains: [],
+  standaloneOnlineTranslateConsent: false,
+  cloudAsrUseContext: true,
+  aiScenarios: {},
+  asrDefault: "local:auto",
+  tripleKeyEnabled: false,
+  tripleKeyMap: { bilingual: "t", companion: "b", clip: "s", vocab: "h" },
+  tripleKeyDisabledDomains: [],
 };
 
 export interface VocabStats {
@@ -173,9 +211,17 @@ export interface LookupPhraseHit {
   tagLabel?: string;
 }
 
+export interface SelectionAskPayload {
+  text: string;
+  url?: string;
+  translation?: string;
+  engineLabel?: string;
+  question?: string;
+}
+
 export interface LookupResponse {
   ok: boolean;
-  errorCode?: "translation_unavailable" | "dictionary_miss";
+  errorCode?: "translation_unavailable" | "dictionary_miss" | "consent_required";
   offline?: boolean;
   fallback?: boolean;
   mode?: "lookup" | "translate";
@@ -234,6 +280,10 @@ export interface BridgeStatus {
   app?: string;
   version?: string;
   protocolVersion?: number;
+  capabilities?: string[];
+  runtimeMode?: "sip" | "oauth" | "api" | "local-llm" | "browser-only";
+  runtimeLabel?: string;
+  pendingSyncCount?: number;
   vocabStats?: VocabStats;
   error?: string;
 }
@@ -333,7 +383,75 @@ export interface PageAskResponse {
   ok: boolean;
   answer?: string;
   engineLabel?: string;
+  providerId?: string;
+  model?: string;
+  isCli?: boolean;
+  durationMs?: number;
   error?: string;
+}
+
+export interface AiCatalogAgent {
+  id: string;
+  name: string;
+  version?: string;
+  models: string[];
+  effort?: string;
+  efforts: string[];
+}
+
+export interface AiCatalogProvider {
+  id: string;
+  name: string;
+  group: string;
+  protocol: string;
+  model: string;
+  models: string[];
+  effort?: string;
+  modelEfforts?: Record<string, string[]>;
+  needsKey: boolean;
+  hasKey: boolean;
+}
+
+export interface AiCatalogPersona {
+  id: string;
+  name: string;
+  avatar?: string;
+  tag: string;
+  prompt?: string;
+  isCustom?: boolean;
+}
+
+export interface AiCatalogResponse {
+  ok: boolean;
+  defaultProvider: string;
+  defaultModel: string;
+  chatProvider: string;
+  chatModel: string;
+  totalSupportedClis: number;
+  localAgents: AiCatalogAgent[];
+  providers: AiCatalogProvider[];
+  activePersonaId?: string;
+  personas?: AiCatalogPersona[];
+  error?: string;
+}
+
+export interface VocabSpeakResponse {
+  ok: boolean;
+  source?: "atlas" | "system-tts";
+  accent?: "us" | "uk";
+  mime?: string;
+  dataUrl?: string;
+  error?: string;
+}
+
+export interface CapturedHighlightPayload {
+  id?: string;
+  quoteOrig: string;
+  quoteZh?: string;
+  note?: string;
+  color?: string;
+  sourceUrl?: string;
+  sourceTitle?: string;
 }
 
 export interface ReadabilityReport {

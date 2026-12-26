@@ -19,6 +19,7 @@ import {
   type EnglishLevel,
   type ExtSettings,
   type PdfDetectResult,
+  type SelectionActionMode,
   type TranslateEngine,
   type TranslatePersona,
 } from "../../lib/types";
@@ -37,6 +38,14 @@ interface TabState {
   pdfInfo?: PdfDetectResult | null;
   isAutoDomain: boolean;
   isDisabledDomain: boolean;
+  probedMedia?: {
+    platform: string;
+    title: string;
+    author: string;
+    description: string;
+    mediaUrl?: string;
+    protectedStream?: boolean;
+  } | null;
 }
 
 const app = document.getElementById("app")!;
@@ -67,6 +76,7 @@ let clipFailed = false;
 let sourceTabId: number | undefined;
 let busyPair = false;
 let busyPdf = false;
+let busyCloudAsr = false;
 let activeWindowId: number | undefined;
 
 async function queryActiveTab(msg: Record<string, unknown>): Promise<Record<string, unknown> | null> {
@@ -145,21 +155,31 @@ function render(): void {
                        /icon/48.png 48w, /icon/64.png 64w, /icon/128.png 128w" />
           <span class="brand-title">Sip · 细品</span>
         </div>
-        <span class="status-pill ${status.connected ? "ok" : "err"}">
-          <span class="dot"></span>
-          ${status.connected ? "已连接本机" : "未连接"}
-        </span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <span class="status-pill ${status.connected ? "ok" : status.runtimeMode && status.runtimeMode !== "browser-only" ? "ok" : "err"}">
+            <span class="dot"></span>
+            ${status.connected ? "本机 Sip" : status.runtimeLabel || "纯浏览器模式"}
+          </span>
+          <button id="btn-open-options" class="btn-icon-gear" aria-label="打开完整设置">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
       </div>
 
       ${
         status.connected
           ? ""
           : `<div class="card">
-              <div class="row-desc">请打开 Sip 桌面端并连接，再使用翻译、查词和剪藏。</div>
+              <div class="row-desc">${
+                status.runtimeMode && status.runtimeMode !== "browser-only"
+                  ? `独立模式已启用（${status.runtimeLabel}）。连接 Sip 桌面端可解锁本机 CLI、离线词典图鉴与复习闭环。`
+                  : "无需 Sip 也可翻译、划词和导出 Markdown；登录 ChatGPT 或配置 API Key 即可使用完整伴读。"
+              }</div>
               <div style="display:flex;gap:6px;">
                 <button id="btn-autopair" class="btn-pri" style="flex:1;" ${busyPair ? "disabled" : ""}>
                   ${busyPair ? "连接中…" : "连接本机 Sip"}
                 </button>
+                <button id="btn-open-standalone" class="btn-sec">账号与模型</button>
                 <button id="btn-toggle-pair" class="btn-sec">连接码</button>
               </div>
               ${
@@ -171,6 +191,28 @@ function render(): void {
                   : ""
               }
             </div>`
+      }
+      ${
+        (status.pendingSyncCount ?? 0) > 0
+          ? `<div class="card" style="padding:8px 10px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;">
+              <span class="row-desc" style="margin:0;">有 <b>${status.pendingSyncCount}</b> 条离线划线/生词/剪藏待同步</span>
+              ${status.connected ? `<button id="btn-sync-now" class="mini-pill active">立即同步</button>` : ""}
+            </div>`
+          : ""
+      }
+
+      ${
+        !status.connected && tabState.probedMedia
+          ? tabState.probedMedia.mediaUrl
+            ? `<button id="btn-cloud-asr" class="btn-sec" style="width:100%;" ${busyCloudAsr ? "disabled" : ""}>
+                ${busyCloudAsr ? "正在云端转写…" : "云端转写当前页面音频（无需 Sip）"}
+              </button>`
+            : tabState.probedMedia.protectedStream
+              ? `<div class="card" style="padding:8px 10px;">
+                  <div class="row-desc" style="margin:0;">当前视频流受保护或无直链音频；安装 Sip 桌面端可使用原生下载器与免费本机 ASR/TTS。</div>
+                </div>`
+              : ""
+          : ""
       }
 
       ${
@@ -195,7 +237,7 @@ function render(): void {
           <span>检索</span>
         </button>
         <button id="btn-clip" class="btn-sec" title="剪藏当前网页到 Sip（Alt+S）" ${busyClip || sourceTabId === undefined ? "disabled" : ""}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v18l-7-5-7 5z"/></svg>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg>
           ${busyClip ? "正在剪藏…" : clipFailed ? "重试剪藏" : "剪藏"}
         </button>
       </div>
@@ -227,6 +269,17 @@ function render(): void {
               <input id="tog-pill" aria-label="显示网页悬浮球" aria-describedby="pill-description" type="checkbox" class="toggle" ${settings.showFloatingPill ? "checked" : ""} />
             </div>
             ${pillSaveError ? '<span class="msg err" role="alert">悬浮球设置未保存，请重试</span>' : ""}
+            <div class="row">
+              <div class="row-label">
+                <span class="row-title">划词操作条</span>
+                <span class="row-desc">默认关闭不打扰；选区按 ⌥T 翻译、⌥Q 问 AI</span>
+              </div>
+              <div class="seg">
+                <button data-selmode="off" class="${settings.selectionActionMode === "off" ? "active" : ""}">关闭</button>
+                <button data-selmode="toolbar" class="${settings.selectionActionMode === "toolbar" ? "active" : ""}">操作条</button>
+                <button data-selmode="instant" class="${settings.selectionActionMode === "instant" ? "active" : ""}">即刻译</button>
+              </div>
+            </div>
             <div class="row">
               <div class="row-label">
                 <span class="row-title">Option 悬停查词</span>
@@ -360,7 +413,7 @@ function render(): void {
           </div>
         </details>
       </div>
-      <div class="foot">双击查词 · ⌥T 双语 · ⌥B 伴读 · ⌥H 生词 · ⌥S 剪藏</div>
+      <div class="foot">⌥T 译选区/双语 · ⌥Q 选文问 AI · ⌥B 伴读 · ⌥S 剪藏</div>
     </div>
   `;
 
@@ -374,6 +427,17 @@ function render(): void {
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   const feedback = app.querySelector(".msg[role=status]");
   if (feedback) feedback.textContent = feedbackMsg;
+
+  document.getElementById("btn-open-options")?.addEventListener("click", () => {
+    const rt = getBrowserRuntime()?.runtime as { openOptionsPage?: () => Promise<void> | void; getURL?: (p: string) => string } | undefined;
+    if (typeof rt?.openOptionsPage === "function") {
+      void rt.openOptionsPage();
+    } else if (typeof rt?.getURL === "function") {
+      const tabs = getBrowserRuntime()?.tabs as { create?: (opts: { url: string }) => Promise<unknown> | void } | undefined;
+      void tabs?.create?.({ url: rt.getURL("options.html") });
+    }
+    window.close();
+  });
 
   document.getElementById("btn-autopair")?.addEventListener("click", async () => {
     busyPair = true;
@@ -461,6 +525,15 @@ function render(): void {
     } else {
       showMsg("当前标签页不支持注入，请刷新网页后重试", true);
     }
+  });
+
+  app.querySelectorAll<HTMLButtonElement>("[data-selmode]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const selectionActionMode = btn.dataset.selmode as SelectionActionMode;
+      settings = { ...settings, selectionActionMode };
+      await sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { selectionActionMode } });
+      render();
+    });
   });
 
   app.querySelectorAll<HTMLButtonElement>("[data-dismode]").forEach((btn) => {
@@ -609,6 +682,52 @@ function render(): void {
     render();
   });
 
+  document.getElementById("btn-open-standalone")?.addEventListener("click", () => {
+    const api = getBrowserRuntime();
+    const url = (globalThis as { chrome?: { runtime?: { getURL?: (p: string) => string } } }).chrome?.runtime?.getURL?.("options.html#companion") ?? "options.html#companion";
+    void (api?.tabs as { create?: (opts: { url: string }) => Promise<unknown> } | undefined)?.create?.({ url });
+  });
+
+  document.getElementById("btn-sync-now")?.addEventListener("click", async () => {
+    const btn = document.getElementById("btn-sync-now") as HTMLButtonElement | null;
+    if (btn) { btn.disabled = true; btn.textContent = "同步中…"; }
+    const res = await sendBgMessage<{ ok?: boolean; pushed?: number; error?: string }>({ type: "SIP_OFFLINE_SYNC_NOW" }).catch(() => ({ ok: false, pushed: 0, error: "同步失败" }));
+    if (res?.ok) {
+      status = { ...status, pendingSyncCount: 0 };
+      showMsg(`已同步 ${res.pushed ?? 0} 条离线记录`);
+    } else {
+      showMsg(res?.error || "同步失败", true);
+    }
+  });
+
+  document.getElementById("btn-cloud-asr")?.addEventListener("click", async () => {
+    const media = tabState.probedMedia;
+    if (!media?.mediaUrl || busyCloudAsr) return;
+    busyCloudAsr = true;
+    feedbackMsg = "";
+    render();
+    try {
+      const res = await sendBgMessage<{ ok?: boolean; cues?: Array<{ start: number; end: number; text: string }>; error?: string }>({
+        type: "SIP_CLOUD_ASR_TRANSCRIBE",
+        mediaUrl: media.mediaUrl,
+        language: "auto",
+        contextMeta: { title: media.title, author: media.author, description: media.description },
+      });
+      if (res?.ok && Array.isArray(res.cues) && res.cues.length > 0) {
+        const text = res.cues.map((c) => c.text).join("\n");
+        await navigator.clipboard?.writeText(text).catch(() => {});
+        showMsg(`转写完成（${res.cues.length} 句），已复制文字稿`);
+      } else {
+        showMsg(res?.error || "转写失败，请检查云端 ASR Key 或安装 Sip", true);
+      }
+    } catch (err) {
+      showMsg(err instanceof Error ? err.message : "转写失败", true);
+    } finally {
+      busyCloudAsr = false;
+      render();
+    }
+  });
+
   document.getElementById("btn-clip")?.addEventListener("click", async () => {
     if (busyClip || sourceTabId === undefined) return;
     busyClip = true;
@@ -650,10 +769,14 @@ async function init(): Promise<void> {
   const urlPdf = detectPdfOrArxivUrl(url);
 
   let ts: Record<string, unknown> | null = null;
+  let probedMedia: TabState["probedMedia"] = null;
   if (typeof activeTab?.id === "number" && api?.tabs?.sendMessage) {
-    ts = (await api.tabs
-      .sendMessage(activeTab.id, { type: "GET_TAB_STATE" })
-      .catch(() => null)) as Record<string, unknown> | null;
+    const [tabStateRes, mediaRes] = await Promise.all([
+      api.tabs.sendMessage(activeTab.id, { type: "GET_TAB_STATE" }).catch(() => null),
+      api.tabs.sendMessage(activeTab.id, { type: "PROBE_PAGE_MEDIA" }).catch(() => null),
+    ]);
+    ts = tabStateRes as Record<string, unknown> | null;
+    probedMedia = ((mediaRes as { media?: TabState["probedMedia"] } | null)?.media) ?? null;
   }
   tabState = {
     host: String(ts?.host ?? (url && /^https?:\/\//i.test(url) ? new URL(url).hostname : "")),
@@ -669,6 +792,7 @@ async function init(): Promise<void> {
     pdfInfo: (ts?.pdfInfo as PdfDetectResult | null) ?? urlPdf,
     isAutoDomain: Boolean(ts?.isAutoDomain),
     isDisabledDomain: Boolean(ts?.isDisabledDomain),
+    probedMedia,
   };
   render();
 }

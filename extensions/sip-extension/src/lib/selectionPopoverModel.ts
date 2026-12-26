@@ -7,6 +7,7 @@
 import type { TranslatedSelection } from "./selectionAnchor.ts";
 import type {
   LookupResponse,
+  SelectionAskPayload,
   SentenceAnalysisResponse,
   TranslateEngine,
   WebHighlightItem,
@@ -28,6 +29,7 @@ export function selectionLookup(opts: PopoverOpenOptions, engine: TranslateEngin
     type: "SIP_LOOKUP", text: opts.text, sentence: opts.sentence ?? "",
     passage: opts.sentence ?? "", title: opts.sourceTitle ?? document.title,
     target: opts.targetLang ?? "zh-CN", engine, translateOnly: !isShortEnglishTerm(opts.text),
+    pageUrl: opts.sourceUrl ?? location.href,
   };
 }
 
@@ -44,6 +46,7 @@ export interface PopoverOpenOptions {
   timestampSec?: number;
   thumbnail?: string;
   targetLang?: "zh-CN" | "en";
+  onAskSelection?: (payload: string | SelectionAskPayload) => void;
   onVocabChanged?: () => void;
   onHighlightAdded?: (item: WebHighlightItem) => void;
   onJumpToHighlight?: (id: string) => void;
@@ -151,6 +154,10 @@ export interface CardUiState {
   compareEngine?: TranslateEngine;
   compareResult?: LookupResponse | null;
   compareLoading?: boolean;
+  engineMenuOpen?: boolean;
+  followupDraft?: string;
+  pinned?: boolean;
+  dragging?: boolean;
   hlColor?: "amber" | "green" | "blue" | "pink";
   hlNote?: string;
   persistedHlNote?: string;

@@ -12,6 +12,17 @@ const toolbarIcons = Object.fromEntries(
 
 export default defineConfig({
   srcDir: "src",
+  vite: () =>
+    process.env.SIP_EXT_FAST === "1"
+      ? {
+          build: {
+            minify: false,
+            sourcemap: false,
+            cssMinify: false,
+            reportCompressedSize: false,
+          },
+        }
+      : {},
   manifest: ({ browser }) => {
     const isSafari = browser === "safari";
     return {
@@ -48,11 +59,11 @@ export default defineConfig({
       commands: {
         "toggle-bilingual": {
           suggested_key: { default: "Alt+T", mac: "Alt+T" },
-          description: "切换当前网页双语对照翻译",
+          description: "翻译选中文本，或切换当前网页双语对照",
         },
-        "toggle-vocab-highlights": {
-          suggested_key: { default: "Alt+H", mac: "Alt+H" },
-          description: "切换当前网页生词本高亮回显",
+        "ask-selection": {
+          suggested_key: { default: "Alt+Q", mac: "Alt+Q" },
+          description: "引用选中文本打开 Sip AI 问答",
         },
         "clip-page": {
           suggested_key: { default: "Alt+S", mac: "Alt+S" },
@@ -60,7 +71,11 @@ export default defineConfig({
         },
         "open-companion": {
           suggested_key: { default: "Alt+B", mac: "Alt+B" },
-          description: "打开 Sip 伴读大脑",
+          description: "打开 Sip 伴读大脑（有选区时同步引用）",
+        },
+        "toggle-vocab-highlights": {
+          // Chrome 最多预设四个快捷键。保留命令，允许用户自行分配。
+          description: "切换当前网页生词本高亮回显",
         },
         "open-spotlight": {
           // Chrome 最多预设四个快捷键。保留命令，允许用户自行分配。

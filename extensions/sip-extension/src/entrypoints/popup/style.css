@@ -43,7 +43,7 @@ body {
   width: 348px;
   background: var(--bg);
   color: var(--ink);
-  font-family: -apple-system, BlinkMacSystemFont, "LXGW WenKai", "PingFang SC", "Noto Sans SC", sans-serif;
+  font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
   font-size: 13px;
   line-height: 1.45;
 }
@@ -425,3 +425,21 @@ body {
 .voice-actions {display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px}
 .voice-actions button:first-child {background:var(--ink);color:var(--bg)}
 #voice-note {white-space:normal;line-height:1.5;overflow-wrap:anywhere}
+
+.btn-icon-gear {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.btn-icon-gear:hover {
+  color: var(--ink);
+  background: rgba(127, 127, 127, 0.1);
+}

@@ -4,6 +4,7 @@
 [POS]: 在真实 Chromium 读安装后的图标。临时用户目录与本机扩展隔离。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
+from argparse import ArgumentParser
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,6 +12,7 @@ from urllib.parse import urlsplit
 import os
 
 from playwright.sync_api import expect, sync_playwright
+from e2e_harness import install_fast_screenshot_patch
 from reading_e2e import fixture_server, set_settings
 
 
@@ -173,50 +175,61 @@ def check_pill(page, fixture, evidence):
 
 
 def run(extension, evidence):
+    install_fast_screenshot_patch()
     manifest = json.loads((extension / "manifest.json").read_text())
     evidence.mkdir(parents=True, exist_ok=True)
-    with fixture_server() as fixture, sync_playwright() as pw:
-        for scale in (1, 1.25, 1.5, 1.75, 2):
-            with TemporaryDirectory(prefix="sip-icons-") as profile:
-                context = pw.chromium.launch_persistent_context(
-                    profile, channel="chromium", headless=True, locale="zh-CN",
-                    viewport={"width": 880, "height": 660}, device_scale_factor=scale,
-                    ignore_default_args=["--disable-extensions"],
-                    args=[f"--disable-extensions-except={extension}", f"--load-extension={extension}",
-                          f"--proxy-server={fixture.origin}", "--proxy-bypass-list=<-loopback>",
-                          "--disable-background-networking", "--disable-sync", "--no-first-run"],
-                )
-                context.set_default_timeout(7000)
-                page = context.pages[0]
-                try:
-                    worker = context.service_workers[0] if context.service_workers else context.wait_for_event("serviceworker")
-                    set_settings(worker, fixture.origin)
-                    ext_id = urlsplit(worker.url).netloc
-                    meta = worker.evaluate("() => chrome.runtime.getManifest()")
-                    assert meta["version"] == manifest["version"]
-                    size = int(16 * scale)
-                    assert meta["action"]["default_icon"][str(size)] == f"icon/{size}.png"
-                    if scale == 1:
-                        page.goto(f"chrome://extensions/?id={ext_id}")
-                        detail = page.locator("extensions-detail-view")
-                        expect(detail).to_contain_text(manifest["name"])
-                        mark = detail.locator("img#icon")
-                        expect(mark).to_be_visible()
-                        assert mark.evaluate("el => el.naturalWidth") >= 24
-                        page.screenshot(path=evidence / "detail.png")
-                    check_popup(page, f"chrome-extension://{ext_id}", scale, evidence)
-                    if scale == 1:
-                        check_visibility(page, worker, f"chrome-extension://{ext_id}", fixture, evidence)
-                        set_settings(worker, fixture.origin)
-                        page.set_viewport_size({"width": 320, "height": 406})
-                        check_pill(page, fixture, evidence)
-                except Exception:
-                    page.screenshot(path=evidence / "failure.png")
-                    raise
-                finally:
-                    context.close()
+    with fixture_server() as fixture, TemporaryDirectory(prefix="sip-icons-") as profile, sync_playwright() as pw:
+        context = pw.chromium.launch_persistent_context(
+            profile, channel="chromium", headless=True, locale="zh-CN",
+            viewport={"width": 880, "height": 660}, device_scale_factor=1,
+            ignore_default_args=["--disable-extensions"],
+            args=[f"--disable-extensions-except={extension}", f"--load-extension={extension}",
+                  f"--proxy-server={fixture.origin}", "--proxy-bypass-list=<-loopback>",
+                  "--disable-background-networking", "--disable-sync", "--no-first-run"],
+        )
+        context.set_default_timeout(7000)
+        page = context.pages[0]
+        try:
+            worker = context.service_workers[0] if context.service_workers else context.wait_for_event("serviceworker")
+            set_settings(worker, fixture.origin)
+            ext_id = urlsplit(worker.url).netloc
+            meta = worker.evaluate("() => chrome.runtime.getManifest()")
+            assert meta["version"] == manifest["version"]
+            for scale in (1, 1.25, 1.5, 1.75, 2):
+                size = int(16 * scale)
+                assert meta["action"]["default_icon"][str(size)] == f"icon/{size}.png"
+
+            page.goto(f"chrome://extensions/?id={ext_id}")
+            detail = page.locator("extensions-detail-view")
+            expect(detail).to_contain_text(manifest["name"])
+            mark = detail.locator("img#icon")
+            expect(mark).to_be_visible()
+            assert mark.evaluate("el => el.naturalWidth") >= 24
+            page.screenshot(path=evidence / "detail.png")
+
+            cdp = context.new_cdp_session(page)
+            for scale in (1, 1.25, 1.5, 1.75, 2):
+                cdp.send("Emulation.setDeviceMetricsOverride", {
+                    "width": 880, "height": 660, "deviceScaleFactor": scale, "mobile": False,
+                })
+                check_popup(page, f"chrome-extension://{ext_id}", scale, evidence)
+            cdp.send("Emulation.clearDeviceMetricsOverride")
+
+            check_visibility(page, worker, f"chrome-extension://{ext_id}", fixture, evidence)
+            set_settings(worker, fixture.origin)
+            page.set_viewport_size({"width": 320, "height": 406})
+            check_pill(page, fixture, evidence)
+        except Exception:
+            page.screenshot(path=evidence / "failure.png")
+            raise
+        finally:
+            context.close()
 
 
 if __name__ == "__main__":
-    folder = Path(__file__).resolve().parents[1] / ".output/chrome-mv3"
-    run(folder, Path(os.environ.get("SIP_EXT_EVIDENCE", folder.parent / "icon-evidence")))
+    default_ext = Path(__file__).resolve().parents[1] / ".output/chrome-mv3"
+    parser = ArgumentParser()
+    parser.add_argument("--extension", type=Path, default=default_ext)
+    parser.add_argument("--evidence", type=Path, default=os.environ.get("SIP_EXT_EVIDENCE", default_ext.parent / "icon-evidence"))
+    args = parser.parse_args()
+    run(args.extension.resolve(), Path(args.evidence).resolve())

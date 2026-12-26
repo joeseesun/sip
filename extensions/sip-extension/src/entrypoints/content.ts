@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 网页正文、浏览器选区、键鼠事件和本地偏好。
- * [OUTPUT]: 剪藏传递正文范围与首发信息。核对来源后定位指定划线。主动取选文时排除输入区。在来源页启动朗读与字幕。条件不符时拒绝启动。从网页打开翻译和选区卡。按用户设置和本页临时选择挂载悬浮球。
+ * [OUTPUT]: 剪藏传递正文范围与首发信息。核对来源后定位指定划线。划词操作条默认关闭，支持开启操作条或即刻译，并响应 Alt+T / Alt+Q / Alt+Enter 选区快捷键与伴读引用。按用户设置和本页临时选择挂载悬浮球。
  * [POS]: 页面入口，与后台交换结构化内容。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -19,10 +19,12 @@ import { FloatingPill } from "../lib/floatingPill";
 import { ImageOverlay } from "../lib/imageOverlay";
 import { InputTranslator } from "../lib/inputTranslator";
 import { KnowledgeSpotlight } from "../lib/knowledgeSpotlight";
+import { probePageMedia } from "../lib/mediaProbe";
 import { PdfBanner } from "../lib/pdfBanner";
 import { detectPdfOrArxivUrl } from "../lib/readability";
+import { attachTripleKeyListener, normalizeTripleKeyMap } from "../lib/tripleKey";
 import { SelectionEngineChoice } from "../lib/selectionEngineChoice";
-import { SelectionPopover } from "../lib/selectionPopover";
+import { SelectionPopover, type PopoverOpenOptions } from "../lib/selectionPopover";
 import { getBrowserRuntime, loadSettings, sendBgMessage } from "../lib/storage";
 import { normalizeSelectionTranslateEngine } from "../lib/types";
 import type {
@@ -31,6 +33,7 @@ import type {
   EnglishLevel,
   ExtSettings,
   PageContext,
+  SelectionAskPayload,
   VocabIndexResponse,
 } from "../lib/types";
 import { readSelectionAnchor, readTranslatedSelection } from "../lib/selectionAnchor";
@@ -84,6 +87,31 @@ export default defineContentScript({
       settings = { ...settings, selectionTranslateEngine: engine };
     }));
     const pdfBanner = new PdfBanner();
+
+    attachTripleKeyListener(
+      () => normalizeTripleKeyMap(settings.tripleKeyMap),
+      () =>
+        Boolean(settings.tripleKeyEnabled) &&
+        !isDisabledOnHost() &&
+        !matchesDomain(host, settings.tripleKeyDisabledDomains ?? []),
+      (cmd) => {
+        if (cmd === "bilingual") {
+          if (!openFromSelection()) {
+            bilingual.toggle();
+            floatingPill.refresh();
+          }
+        } else if (cmd === "companion") {
+          void sendBgMessage({ type: "SIP_OPEN_COMPANION" }).catch(() => {});
+        } else if (cmd === "clip") {
+          void requestClip(location.href);
+        } else if (cmd === "vocab") {
+          const next = !settings.vocabHighlightEnabled;
+          settings = { ...settings, vocabHighlightEnabled: next };
+          highlighter.setEnabled(next);
+          if (next) void refreshVocab(false);
+        }
+      },
+    );
 
     const extractPageContext = async (): Promise<PageContext> => {
       const text = extractReadingContext();
@@ -310,30 +338,47 @@ export default defineContentScript({
     window.addEventListener("hashchange", handleRouteChange);
     window.setInterval(handleRouteChange, 650);
 
-    // Seamless read-to-learn selection handling:
-    // - Double-click OR selecting a phrase/sentence immediately opens the contextual card
-    //   while preserving native window.getSelection(), scroll position, and native links.
+    // Selection handling respects selectionActionMode:
+    // - "off" (default): zero popup and zero lookup on mouse selection; use Alt+T / Alt+Q / Alt+Enter / context menu.
+    // - "toolbar": show [AI 问答 | 翻译] capsule without firing lookup until clicked.
+    // - "instant": immediately open contextual lookup card on selection.
     let selTimer: number | null = null;
-    function openFromSelection(): boolean {
-      if (isDisabledOnHost()) return false;
+    const sendAskSelection = (payload: string | SelectionAskPayload) => {
+      const normalized = typeof payload === "string"
+        ? { text: payload, url: location.href }
+        : payload;
+      const text = normalized.text.trim();
+      if (!text) return;
+      void sendBgMessage({
+        type: "SIP_ASK_SELECTION",
+        text,
+        url: normalized.url || location.href,
+        ...(normalized.translation?.trim() ? { translation: normalized.translation.trim() } : {}),
+        ...(normalized.engineLabel?.trim() ? { engineLabel: normalized.engineLabel.trim() } : {}),
+        ...(normalized.question?.trim() ? { question: normalized.question.trim() } : {}),
+      }).catch(() => {});
+    };
+
+    function buildSelectionOptions(): PopoverOpenOptions | null {
+      if (isDisabledOnHost()) return null;
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
       const range = sel.getRangeAt(0);
       const ancestorEl =
         range.commonAncestorContainer instanceof Element
           ? range.commonAncestorContainer
           : range.commonAncestorContainer.parentElement;
-      if (ancestorEl && isCodeOrFormElement(ancestorEl)) return false;
-      if (ancestorEl?.closest?.(".sip-ext-root")) return false;
+      if (ancestorEl && isCodeOrFormElement(ancestorEl)) return null;
+      if (ancestorEl?.closest?.(".sip-ext-root")) return null;
 
       const translatedSelection = readTranslatedSelection(range);
       const anchor = translatedSelection ? null : readSelectionAnchor(range);
-      if (!translatedSelection && (!anchor || anchor.text.length < 2)) return false;
+      if (!translatedSelection && (!anchor || anchor.text.length < 2)) return null;
       const text = translatedSelection?.selected ?? anchor?.text ?? "";
       const rect = range.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return false;
+      if (rect.width === 0 && rect.height === 0) return null;
 
-      const opts = {
+      return {
         text,
         sentence: anchor?.sentence,
         prefix: anchor?.prefix,
@@ -344,6 +389,7 @@ export default defineContentScript({
         sourceUrl: location.href,
         sourceTitle: document.title,
         targetLang: settings.targetLang,
+        onAskSelection: sendAskSelection,
         onVocabChanged: () => {
           void refreshVocab(true);
           if (settings.englishLevel !== "off") {
@@ -353,23 +399,75 @@ export default defineContentScript({
         onHighlightAdded: (hl: import("../lib/types").WebHighlightItem) => {
           webHighlights.addLocalItem(hl);
           floatingPill.refresh();
+          const captured = {
+            id: hl.id,
+            quoteOrig: hl.quoteOrig,
+            quoteZh: hl.quoteZh,
+            note: hl.note,
+            color: hl.color,
+            sourceUrl: hl.sourceUrl || location.href,
+            sourceTitle: hl.sourceTitle || document.title,
+          };
+          drawer.captureHighlight(captured);
+          void sendBgMessage({
+            type: "SIP_COMPANION_CAPTURE_HIGHLIGHT",
+            url: location.href,
+            highlight: captured,
+          }).catch(() => {});
         },
         onJumpToHighlight: (id: string) => {
           webHighlights.jumpToHighlight(id);
         },
       };
+    }
+
+    function openFromSelection(): boolean {
+      const opts = buildSelectionOptions();
+      if (!opts) return false;
       void popover.open(opts);
       return true;
     }
 
-    // 显式打开已有选区。方向键仍可连续延展选区。
+    function openSelectionToolbar(): boolean {
+      const opts = buildSelectionOptions();
+      if (!opts) return false;
+      popover.showTriggerPill(opts);
+      return true;
+    }
+
+    function triggerSelectionByMode(): void {
+      if (settings.selectionActionMode === "toolbar") {
+        openSelectionToolbar();
+      } else if (settings.selectionActionMode === "instant") {
+        openFromSelection();
+      }
+    }
+
+    // 显式快捷键操作已有选区：
+    // - Alt+Enter / Alt+T（有选区时）：翻译选中文本
+    // - Alt+Q（有选区时）：引用选中文本打开 AI 问答
     window.addEventListener("keydown", (ev) => {
-      if (ev.key !== "Enter" || !ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey ||
+      if (!ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey ||
           ev.isComposing || ev.repeat || ev.defaultPrevented) return;
       const target = ev.composedPath()[0];
       if (target instanceof HTMLElement &&
           (target.isContentEditable || target.closest(".sip-ext-root, a[href], button, input, textarea, select, [role='textbox']"))) return;
-      if (!openFromSelection()) return;
+      const isTranslateKey = ev.key === "Enter" || ev.code === "KeyT";
+      const isAskKey = ev.code === "KeyQ";
+      if (!isTranslateKey && !isAskKey) return;
+      if (isTranslateKey) {
+        if (!openFromSelection()) return;
+      } else {
+        if (isDisabledOnHost()) return;
+        const selectedText = studySelection(location.href);
+        if (!selectedText) return;
+        popover.hide();
+        void sendBgMessage({
+          type: "SIP_ASK_SELECTION",
+          text: selectedText,
+          url: location.href,
+        }).catch(() => {});
+      }
       if (selTimer !== null) {
         window.clearTimeout(selTimer);
         selTimer = null;
@@ -379,7 +477,7 @@ export default defineContentScript({
     }, true);
 
     document.addEventListener("dblclick", (ev) => {
-      if (isDisabledOnHost()) return;
+      if (isDisabledOnHost() || settings.selectionActionMode === "off") return;
       const target = ev.target as HTMLElement | null;
       if (
         target?.closest?.(".sip-ext-root, .sip-ext-gloss, input, textarea, select, pre, code, [contenteditable='true']")
@@ -390,11 +488,11 @@ export default defineContentScript({
         window.clearTimeout(selTimer);
         selTimer = null;
       }
-      window.setTimeout(() => openFromSelection(), 20);
+      window.setTimeout(() => triggerSelectionByMode(), 20);
     });
 
     document.addEventListener("mouseup", (ev) => {
-      if (isDisabledOnHost() || ev.button !== 0) return;
+      if (isDisabledOnHost() || ev.button !== 0 || settings.selectionActionMode === "off") return;
       const target = ev.target as HTMLElement | null;
       if (
         target?.closest?.(".sip-ext-root, .sip-ext-gloss, input, textarea, select, pre, code, [contenteditable='true']")
@@ -409,7 +507,7 @@ export default defineContentScript({
         const sel = window.getSelection();
         if (!sel || sel.isCollapsed) return;
         if (isInteractive && sel.toString().trim().length < 2) return;
-        openFromSelection();
+        triggerSelectionByMode();
       }, 90);
     });
 
@@ -472,7 +570,25 @@ export default defineContentScript({
         void popover.open({
           prefix: hit.prefix,
           suffix: hit.suffix,
-          onHighlightAdded: (hl) => { webHighlights.addLocalItem(hl); floatingPill.refresh(); },
+          onHighlightAdded: (hl) => {
+            webHighlights.addLocalItem(hl);
+            floatingPill.refresh();
+            const captured = {
+              id: hl.id,
+              quoteOrig: hl.quoteOrig,
+              quoteZh: hl.quoteZh,
+              note: hl.note,
+              color: hl.color,
+              sourceUrl: hl.sourceUrl || location.href,
+              sourceTitle: hl.sourceTitle || document.title,
+            };
+            drawer.captureHighlight(captured);
+            void sendBgMessage({
+              type: "SIP_COMPANION_CAPTURE_HIGHLIGHT",
+              url: location.href,
+              highlight: captured,
+            }).catch(() => {});
+          },
           onJumpToHighlight: (id) => { webHighlights.jumpToHighlight(id); },
           text: hit.word,
           sentence: hit.sentence,
@@ -613,6 +729,9 @@ export default defineContentScript({
             isDisabledDomain: matchesDomain(host, settings.disabledDomains),
           });
         case "TOGGLE_BILINGUAL": {
+          if (msg.preferSelection === true && !isDisabledOnHost() && openFromSelection()) {
+            return reply(sendResponse, { ok: true, active: bilingual.isActive(), selectionOpened: true });
+          }
           const active = bilingual.toggle();
           floatingPill.refresh();
           return reply(sendResponse, { ok: true, active });
@@ -679,14 +798,41 @@ export default defineContentScript({
               sourceUrl: location.href,
               sourceTitle: document.title,
               targetLang: settings.targetLang,
+              onAskSelection: sendAskSelection,
               onVocabChanged: () => void refreshVocab(true),
             });
           }
           return reply(sendResponse, { ok: true });
         }
         case "TOGGLE_COMPANION_DRAWER": {
+          if (!isDisabledOnHost()) {
+            const selText = studySelection(location.href);
+            if (selText) {
+              popover.hide();
+              drawer.openWithQuote(selText, location.href);
+              return reply(sendResponse, { ok: true, open: true, quoted: true });
+            }
+          }
           const open = drawer.toggle();
           return reply(sendResponse, { ok: true, open });
+        }
+        case "READ_SELECTION_FOR_ASK": {
+          if (isDisabledOnHost()) return reply(sendResponse, { ok: true, text: "", url: location.href });
+          const text = studySelection(location.href);
+          if (text) popover.hide();
+          return reply(sendResponse, { ok: true, text, url: location.href });
+        }
+        case "OPEN_COMPANION_ASK_SELECTION": {
+          if (isDisabledOnHost()) return reply(sendResponse, { ok: false, open: false });
+          const text = String(msg.text ?? "").trim() || studySelection(location.href);
+          const handoff = {
+            ...(typeof msg.translation === "string" && msg.translation.trim() ? { translation: msg.translation.trim() } : {}),
+            ...(typeof msg.engineLabel === "string" && msg.engineLabel.trim() ? { engineLabel: msg.engineLabel.trim() } : {}),
+            ...(typeof msg.question === "string" && msg.question.trim() ? { question: msg.question.trim() } : {}),
+          };
+          popover.hide();
+          drawer.openWithQuote(text, location.href, Object.keys(handoff).length ? handoff : undefined);
+          return reply(sendResponse, { ok: true, open: true, quoted: Boolean(text) });
         }
         case "TOGGLE_SPOTLIGHT": {
           spotlight.toggle();
@@ -722,6 +868,8 @@ export default defineContentScript({
         }
         case "EXTRACT_PAGE_FOR_CLIP":
           return reply(sendResponse, extractPageHtmlForClip());
+        case "PROBE_PAGE_MEDIA":
+          return reply(sendResponse, { ok: true, media: probePageMedia(document, location.href) });
         case "SIP_VOCAB_UPDATED":
           void refreshVocab(true);
           return undefined;

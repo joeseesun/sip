@@ -7,7 +7,7 @@
 import { COMPANION_STYLES, mountCompanionBrainUI } from "./companionBrainUI.ts";
 import type { StudyPage } from "./companionStudy.ts";
 import { companionSourceKey, createCompanionSessions } from "./companionSessions.ts";
-import type { PageContext } from "./types.ts";
+import type { CapturedHighlightPayload, PageContext } from "./types.ts";
 
 const DRAWER_HOST_ID = "sip-ext-companion-drawer-host";
 
@@ -38,6 +38,25 @@ export class CompanionDrawer {
     }
     this.open();
     return true;
+  }
+
+  captureHighlight(hl: CapturedHighlightPayload): void {
+    if (this.isOpen()) {
+      this.controller?.captureHighlight(hl);
+    }
+  }
+
+  openWithQuote(
+    quote: string,
+    sourceUrl?: string,
+    handoff?: { translation?: string; engineLabel?: string; question?: string },
+  ): void {
+    if (!this.isOpen()) {
+      this.open();
+    }
+    if (quote.trim()) {
+      this.controller?.quoteSelection(quote, sourceUrl, handoff);
+    }
   }
 
   open(): void {
