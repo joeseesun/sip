@@ -10,9 +10,11 @@ fn main() {
         process::{Command, Stdio},
     };
 
+    // In the real app NSH opens the UI after registry() returns.
+    const GUI_START: i32 = 77;
     if env::var_os("SIP_TEST_RUNNER").is_some() {
         sip_native::registry();
-        panic!("headless command fell through to UI startup");
+        std::process::exit(GUI_START);
     }
 
     let dir = tempfile::tempdir().unwrap();
@@ -35,8 +37,8 @@ fn main() {
     let link = home.join("sip");
     symlink(bin.join("sip-cli"), &link).unwrap();
     let data = home.join("isolated data");
-    let command = || {
-        let mut cmd = Command::new(&link);
+    let isolated = |program: &Path| {
+        let mut cmd = Command::new(program);
         cmd.env_clear()
             .env("HOME", home)
             .env("SIP_TEST_RUNNER", "1")
@@ -45,6 +47,10 @@ fn main() {
             .current_dir(home);
         cmd
     };
+    let command = || isolated(&link);
+
+    let gui = isolated(&bin.join("Sip")).output().unwrap();
+    assert_eq!(gui.status.code(), Some(GUI_START));
 
     let version = command().arg("--version").output().unwrap();
     assert!(version.status.success());
@@ -55,15 +61,30 @@ fn main() {
     let invalid = command().arg("--invalid-option").output().unwrap();
     assert_eq!(invalid.status.code(), Some(2));
     assert!(invalid.stdout.is_empty() && !invalid.stderr.is_empty());
-    assert!(
-        command()
-            .args(["completions", "bash"])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    let standalone = Path::new(env!("CARGO_BIN_EXE_sip-cli"));
+    for args in [
+        &["--help"][..],
+        &["completions", "bash"],
+        &["skill", "--format", "compact"],
+    ] {
+        let expected = isolated(standalone).args(args).output().unwrap();
+        let actual = command().args(args).output().unwrap();
+        assert!(expected.status.success());
+        assert_eq!(actual, expected, "launcher changed {args:?}");
+    }
     assert!(!data.exists(), "fast paths should not open the database");
+
+    let library = home.join("Test 书库");
+    let doctor = command()
+        .arg("--data-dir")
+        .arg(&library)
+        .args(["--json", "doctor"])
+        .output()
+        .unwrap();
+    assert!(doctor.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&doctor.stdout).unwrap();
+    assert_eq!(report["headless"], true);
+    assert_eq!(report["dataDir"], library.to_str().unwrap());
 
     let worker = command().arg("--asr-worker").output().unwrap();
     assert_eq!(worker.status.code(), Some(1));
