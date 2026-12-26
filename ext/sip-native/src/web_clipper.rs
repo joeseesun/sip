@@ -1,6 +1,6 @@
 /**
- * [INPUT]: images 将正文原图写入附件。article_media 核实扩展传入的直链和封面。复用 browser_reading 匹配网页来源与划线。depends on readability::{fetch_and_extract_article, build_obsidian_clipper_markdown, build_obsidian_clipper_markdown_with_media, html_to_markdown, ExtractedArticle}, x_client::{extract_x_status_target, clip_x_single_post}, obsidian_source, obsidian_db::ObsidianSource, rss_db::RssArticle, social::SocialPostMeta, state::SipState, dom_query, reqwest, regex, sha2, dirs, serde_json
- * [OUTPUT]: 回归测试串行核对到达队列与同文合并。prepare_clip_html 区分已选正文、旧网页与 Markdown（X 状态页视频/空 DOM 不阻断结构化提取）。ingest_clipped_document 对包含 HTML 的 X 状态页优先走结构化管线（本地化视频+封面并追加连续自回复，兼容 xThreadReplies 与旧版 DOM）。清理作者外层 [[...]]。普通网页视频保留远程直链。预览与剪藏共用视频和封面。按来源复用剪藏，保留手改原文和笔记。整页扩展剪藏同时按标准化链接回填已有订阅文章的缺失正文。按文章合并到达回执。exports resolve_clip_folder, set_clip_folder, clip_url_to_local_folder, clip_url_for_mcp, ingest_clipped_document, and take_pending_clip_arrival (supports X structured video/cover localization, GitHub blob image normalization, Obsidian Web Clipper-style Markdown, highlight import, and auto-mounted local source)
+ * [INPUT]: images 将正文原图并发写入附件。article_media 核实扩展传入的直链和封面。复用 browser_reading 匹配网页来源与划线。depends on readability::{fetch_and_extract_article, build_obsidian_clipper_markdown, build_obsidian_clipper_markdown_with_media, html_to_markdown, ExtractedArticle}, x_client::{extract_x_status_target, clip_x_single_post}, obsidian_source, obsidian_db::ObsidianSource, rss_db::RssArticle, social::SocialPostMeta, state::SipState, dom_query, reqwest, regex, sha2, dirs, serde_json
+ * [OUTPUT]: 浏览器剪藏（/api/clip/ingest）前台立即写盘 + 单文件入库并返回（不阻塞等待视频/图片下载），随后在后台并行本地化视频、封面与正文图片并原子回填 Markdown 与索引。回归测试串行核对到达队列与同文合并。prepare_clip_html 区分已选正文、旧网页与 Markdown（X 状态页视频/空 DOM 不阻断结构化提取）。ingest_clipped_document 对包含 HTML 的 X 状态页优先走结构化管线（追加连续自回复，兼容 xThreadReplies 与旧版 DOM）。清理作者外层 [[...]]。普通网页视频保留远程直链。预览与剪藏共用视频和封面。按来源复用剪藏，保留手改原文和笔记。整页扩展剪藏同时按标准化链接回填已有订阅文章的缺失正文。按文章合并到达回执。exports resolve_clip_folder, set_clip_folder, clip_url_to_local_folder, clip_url_for_mcp, ingest_clipped_document, and take_pending_clip_arrival
  * [POS]: Local-first web clipper engine in ext/sip-native powering right-click "抓取" on external links, Qiaomu Clipper Chrome extension direct ingestion, and configurable clip folder storage in Settings
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -378,6 +378,7 @@ async fn localize_single_image(
         .get(&fetch_url)
         .header("User-Agent", DESKTOP_SAFARI_UA)
         .header("Referer", referer_url)
+        .timeout(Duration::from_secs(12))
         .send()
         .await
         .ok()?;
@@ -888,6 +889,92 @@ fn collect_clip_tags(payload: &Value) -> Vec<String> {
     extra_tags
 }
 
+struct PendingMediaJob {
+    source_id: String,
+    source_url: String,
+    md_path: PathBuf,
+    clip_dir: PathBuf,
+    asset_slug: String,
+    body_md: String,
+    remote_video: Option<String>,
+    remote_cover: Option<String>,
+}
+
+async fn localize_clip_media_in_place(state: &Arc<SipState>, job: PendingMediaJob) -> bool {
+    let download_video = job.remote_video.is_some();
+    let video_fut = async {
+        match job.remote_video.as_deref() {
+            Some(vurl) => localize_clip_video(state, vurl, &job.source_url, &job.clip_dir, &job.asset_slug).await,
+            None => None,
+        }
+    };
+    let cover_fut = async {
+        if !download_video {
+            return None;
+        }
+        match job.remote_cover.as_deref() {
+            Some(curl) if curl.starts_with("http://") || curl.starts_with("https://") => {
+                localize_single_image(state, curl, &job.source_url, &job.clip_dir, &job.asset_slug).await
+            }
+            _ => None,
+        }
+    };
+    let imgs_fut = images::download_markdown_image_replacements(
+        state,
+        &job.body_md,
+        &job.source_url,
+        &job.clip_dir,
+        &job.asset_slug,
+    );
+
+    let (local_video, local_cover, replacements) = tokio::join!(video_fut, cover_fut, imgs_fut);
+    let patched = obsidian_source::patch_clip_localized_media(
+        &job.md_path,
+        &job.source_url,
+        &replacements,
+        local_video.as_deref(),
+        local_cover.as_deref(),
+    )
+    .unwrap_or(false);
+
+    if patched {
+        let sources = state.rss_db.lock().list_obsidian_sources();
+        if let Ok(sources) = sources {
+            if let Some(src) = sources.into_iter().find(|s| s.id == job.source_id) {
+                let _ = obsidian_source::index_single_markdown_file(state, &src, &job.md_path);
+            }
+        }
+    }
+    patched
+}
+
+fn spawn_background_media_localization(state: &Arc<SipState>, job: PendingMediaJob) {
+    let has_remote_img = job.body_md.contains("![") && (job.body_md.contains("http://") || job.body_md.contains("https://"));
+    let has_remote_video = job
+        .remote_video
+        .as_deref()
+        .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"));
+    let has_remote_cover = job.remote_video.is_some()
+        && job
+            .remote_cover
+            .as_deref()
+            .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"));
+    if !has_remote_img && !has_remote_video && !has_remote_cover {
+        return;
+    }
+    #[cfg(not(test))]
+    {
+        let st = Arc::clone(state);
+        state.rt.spawn(async move {
+            let _ = localize_clip_media_in_place(&st, job).await;
+        });
+    }
+    #[cfg(test)]
+    {
+        let _ = (state, job);
+    }
+}
+
 async fn write_structured_x_ingest_clip(
     state: &SipState,
     mut extracted: ExtractedArticle,
@@ -896,7 +983,7 @@ async fn write_structured_x_ingest_clip(
     payload: &Value,
     focal_handle: Option<&str>,
     tweet_id: &str,
-) -> Result<(ExtractedArticle, PathBuf, PathBuf, bool, usize, bool)> {
+) -> Result<(ExtractedArticle, PathBuf, PathBuf, bool, bool, Option<PendingMediaJob>)> {
     let replies = extract_x_self_thread_markdown(payload, focal_handle, tweet_id);
     if !replies.is_empty() {
         let mut sections = Vec::new();
@@ -920,65 +1007,57 @@ async fn write_structured_x_ingest_clip(
     let asset_slug = format!("clip-{url_hash}");
     let md_path = clip_path(state, &clip_dir, &clean_title, &extracted.url)?;
 
-    let has_video = video_url.is_some();
-    let final_video = if let Some(vurl) = video_url {
-        let local_v = localize_clip_video(state, &vurl, &extracted.url, &clip_dir, &asset_slug).await;
-        Some(local_v.unwrap_or(vurl))
-    } else {
-        None
-    };
-
     let raw_cover = cover_url.or_else(|| extracted.lead_image.clone());
-    let final_cover = if has_video {
-        if let Some(c) = raw_cover {
-            let local_c = localize_single_image(state, &c, &extracted.url, &clip_dir, &asset_slug).await;
-            Some(local_c.unwrap_or(c))
-        } else {
-            None
-        }
-    } else {
-        raw_cover
-    };
+    let has_video = video_url.is_some();
 
     if same_clip(&md_path, &extracted.url) {
-        extracted.video_url = final_video.clone();
-        extracted.lead_image = final_cover.clone();
+        extracted.video_url = video_url.clone();
+        extracted.lead_image = raw_cover.clone();
         obsidian_source::backfill_clip_media(&md_path, &extracted)?;
-        return Ok((extracted, md_path, clip_dir, is_default, 0, final_video.is_some()));
+        let pending = (video_url.is_some() || raw_cover.is_some()).then(|| PendingMediaJob {
+            source_id: String::new(),
+            source_url: extracted.url.clone(),
+            md_path: md_path.clone(),
+            clip_dir: clip_dir.clone(),
+            asset_slug,
+            body_md: String::new(),
+            remote_video: video_url,
+            remote_cover: raw_cover,
+        });
+        return Ok((extracted, md_path, clip_dir, is_default, has_video, pending));
     }
 
     let mut body_md = extracted.content_markdown.clone();
-    if final_video.is_none() && !body_md.contains("![") {
-        if let Some(ref cover) = final_cover {
+    if !has_video && !body_md.contains("![") {
+        if let Some(ref cover) = raw_cover {
             if cover.starts_with("http://") || cover.starts_with("https://") {
                 body_md = format!("![]({cover})\n\n{body_md}");
             }
         }
     }
-    let (localized_md, image_count) =
-        localize_markdown_images(state, &body_md, &extracted.url, &clip_dir, &asset_slug).await;
-    let body_cover = if has_video {
-        final_cover.clone()
-    } else {
-        static FIRST_LOCAL_IMG_RE: Lazy<Regex> =
-            Lazy::new(|| Regex::new(r"!\[[^\]]*\]\((assets/[^)\s]+)\)").unwrap());
-        FIRST_LOCAL_IMG_RE
-            .captures(&localized_md)
-            .and_then(|c| c.get(1).map(|m| m.as_str().to_string()))
-            .or(final_cover.clone())
-    };
     let extra_tags = collect_clip_tags(payload);
     let tag_refs: Vec<&str> = extra_tags.iter().map(String::as_str).collect();
     let final_md = build_obsidian_clipper_markdown_with_media(
         &extracted,
-        &localized_md,
+        &body_md,
         &tag_refs,
-        body_cover.as_deref(),
-        final_video.as_deref(),
+        raw_cover.as_deref(),
+        video_url.as_deref(),
     );
     write_new_clip(&md_path, &final_md, &extracted.url)?;
 
-    Ok((extracted, md_path, clip_dir, is_default, image_count, final_video.is_some()))
+    let pending = PendingMediaJob {
+        source_id: String::new(),
+        source_url: extracted.url.clone(),
+        md_path: md_path.clone(),
+        clip_dir: clip_dir.clone(),
+        asset_slug,
+        body_md,
+        remote_video: video_url,
+        remote_cover: raw_cover,
+    };
+
+    Ok((extracted, md_path, clip_dir, is_default, has_video, Some(pending)))
 }
 
 /// Ensures `clip_dir` is mounted (directly or via a recursive parent) as an Obsidian local folder source.
@@ -1076,7 +1155,7 @@ fn index_clip(
         }
         db.clear_article_tombstone(&id)?;
     }
-    obsidian_source::scan_obsidian_source(state, &source.id)?;
+    obsidian_source::index_single_markdown_file(state, &source, Path::new(&canon))?;
     let article = state.rss_read().get_article(&id)?
         .ok_or_else(|| anyhow!("剪藏文件已保存，但正文未能入库"))?;
     Ok((source, canon, article))
@@ -1431,7 +1510,7 @@ pub async fn ingest_clipped_document(state: &Arc<SipState>, payload: &Value) -> 
             {
                 let focal_handle = url_handle
                     .or_else(|| extract_handle_from_byline(extracted.byline.as_deref()));
-                let (saved_extracted, md_path, clip_dir, is_default, image_count, has_video) =
+                let (saved_extracted, md_path, clip_dir, is_default, has_video, pending_media) =
                     write_structured_x_ingest_clip(
                         state,
                         extracted,
@@ -1444,6 +1523,10 @@ pub async fn ingest_clipped_document(state: &Arc<SipState>, payload: &Value) -> 
                     .await?;
                 let (source, canon_md, clipped_article) =
                     index_clip(state, &clip_dir, is_default, &md_path)?;
+                if let Some(mut job) = pending_media {
+                    job.source_id = source.id.clone();
+                    spawn_background_media_localization(state, job);
+                }
                 let article_id = clipped_article.id;
                 let title = clipped_article.title;
                 let mut highlights_imported = attach_clip_highlights(state, &url, &article_id)?;
@@ -1489,7 +1572,7 @@ pub async fn ingest_clipped_document(state: &Arc<SipState>, payload: &Value) -> 
                     "sourceName": source.name,
                     "title": title,
                     "articleId": article_id,
-                    "imageCount": image_count,
+                    "imageCount": 0,
                     "highlightsImported": highlights_imported,
                     "openInSip": open_in_sip,
                     "ts": chrono::Utc::now().timestamp_millis(),
@@ -1510,8 +1593,9 @@ pub async fn ingest_clipped_document(state: &Arc<SipState>, payload: &Value) -> 
                     "folderName": source.name,
                     "sourceId": source.id,
                     "articleId": article_id,
-                    "imageCount": image_count,
+                    "imageCount": 0,
                     "hasVideo": has_video,
+                    "mediaPending": true,
                     "highlightsImported": highlights_imported,
                     "openedInSip": open_in_sip,
                 }));
@@ -1629,9 +1713,10 @@ pub async fn ingest_clipped_document(state: &Arc<SipState>, payload: &Value) -> 
     let clean_title = sanitize_filename(&title);
     let url_hash = short_hash(&url);
     let md_path = clip_path(state, &clip_dir, &clean_title, &url)?;
-    let image_count = if same_clip(&md_path, &url) {
+    let asset_slug = format!("clip-{url_hash}");
+    let pending_body_md = if same_clip(&md_path, &url) {
         obsidian_source::backfill_clip_media(&md_path, &extracted)?;
-        0
+        None
     } else {
         let mut body_md = raw_md.to_string();
         if extracted.video_url.is_none() && !body_md.contains("![") {
@@ -1639,16 +1724,29 @@ pub async fn ingest_clipped_document(state: &Arc<SipState>, payload: &Value) -> 
                 body_md = format!("![]({cover})\n\n{body_md}");
             }
         }
-        let asset_slug = format!("clip-{url_hash}");
-        let (localized_md, count) =
-            localize_markdown_images(state, &body_md, &url, &clip_dir, &asset_slug).await;
         let tag_refs: Vec<&str> = extra_tags.iter().map(String::as_str).collect();
-        let final_md = build_obsidian_clipper_markdown(&extracted, &localized_md, &tag_refs);
+        let final_md = build_obsidian_clipper_markdown(&extracted, &body_md, &tag_refs);
         write_new_clip(&md_path, &final_md, &url)?;
-        count
+        Some(body_md)
     };
 
     let (source, canon_md, clipped_article) = index_clip(state, &clip_dir, is_default, &md_path)?;
+    if let Some(body_md) = pending_body_md {
+        spawn_background_media_localization(
+            state,
+            PendingMediaJob {
+                source_id: source.id.clone(),
+                source_url: url.clone(),
+                md_path: md_path.clone(),
+                clip_dir: clip_dir.clone(),
+                asset_slug,
+                body_md,
+                remote_video: None,
+                remote_cover: None,
+            },
+        );
+    }
+    let image_count = 0usize;
     // Backfill matching subscription article when a full-page browser clip carries richer clean HTML
     if payload["clipScope"] != "article" {
         if let Some(raw_html) = non_empty_str(payload, "html") {
@@ -2074,7 +2172,7 @@ mod tests {
             ]
         });
 
-        let (_, md_path, _, _, _, has_video) = state.rt.block_on(write_structured_x_ingest_clip(
+        let (_, md_path, _, _, has_video, pending) = state.rt.block_on(write_structured_x_ingest_clip(
             &state,
             extracted.clone(),
             Some("https://video.twimg.com/demo.mp4".into()),
@@ -2084,6 +2182,7 @@ mod tests {
             "999000111",
         ))?;
         assert!(has_video);
+        assert!(pending.is_some());
         let written = std::fs::read_to_string(&md_path)?;
         assert!(written.contains("video: \"https://video.twimg.com/demo.mp4\""), "{written}");
         assert!(written.contains("cover: \"https://pbs.twimg.com/thumb/demo.jpg\""), "{written}");
@@ -2106,6 +2205,83 @@ mod tests {
         assert!(backfilled.contains("cover: \"https://pbs.twimg.com/thumb/demo.jpg\""), "{backfilled}");
         assert!(backfilled.contains("旧正文保留"), "{backfilled}");
         Ok(())
+    }
+
+    #[test]
+    fn background_media_localization_patches_video_cover_and_images_in_place() -> Result<()> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let dir = tempfile::tempdir()?;
+        let state = Arc::new(crate::test_state::make_test_state(dir.path()));
+        let clip_dir = dir.path().join("clips");
+        set_clip_folder(&state, clip_dir.to_str().unwrap())?;
+
+        state.rt.block_on(async {
+            let server = TcpListener::bind("127.0.0.1:0").await?;
+            let base = format!("http://{}", server.local_addr()?);
+            let srv = tokio::spawn(async move {
+                while let Ok((mut client, _)) = server.accept().await {
+                    let mut buf = [0u8; 4096];
+                    let n = client.read(&mut buf).await.unwrap_or(0);
+                    let path = String::from_utf8_lossy(&buf[..n])
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap_or("/")
+                        .to_string();
+                    let (ct, body): (&str, &[u8]) = match path.as_str() {
+                        "/demo.mp4" => ("video/mp4", b"\x00\x00\x00\x18ftypmp42demo"),
+                        "/cover.png" => ("image/png", b"\x89PNG\r\n\x1a\ncover"),
+                        _ => ("image/png", b"\x89PNG\r\n\x1a\nbody"),
+                    };
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = client.write_all(head.as_bytes()).await;
+                    let _ = client.write_all(body).await;
+                }
+            });
+
+            let source_url = format!("{base}/status/123");
+            let video_url = format!("{base}/demo.mp4");
+            let cover_url = format!("{base}/cover.png");
+            let img_url = format!("{base}/photo.png");
+            let body_md = format!("主帖正文\n\n![]({img_url})");
+            let md_path = clip_dir.join("fast-clip.md");
+            let initial_md = format!(
+                "---\ntitle: \"Fast\"\nsource: \"{source_url}\"\ncover: \"{cover_url}\"\nvideo: \"{video_url}\"\n---\n\n{body_md}\n"
+            );
+            std::fs::write(&md_path, &initial_md)?;
+            let (source, _, _) = index_clip(&state, &clip_dir, false, &md_path)?;
+
+            let patched = localize_clip_media_in_place(
+                &state,
+                PendingMediaJob {
+                    source_id: source.id.clone(),
+                    source_url,
+                    md_path: md_path.clone(),
+                    clip_dir: clip_dir.clone(),
+                    asset_slug: "clip-fast".into(),
+                    body_md,
+                    remote_video: Some(video_url),
+                    remote_cover: Some(cover_url),
+                },
+            )
+            .await;
+            srv.abort();
+            let _ = srv.await;
+
+            assert!(patched);
+            let updated = std::fs::read_to_string(&md_path)?;
+            assert!(updated.contains("video: \"assets/clip-fast/video-01.mp4\""), "{updated}");
+            assert!(updated.contains("cover: \"assets/clip-fast/cover.png\""), "{updated}");
+            assert!(updated.contains("![](assets/clip-fast/img-01.png)"), "{updated}");
+            assert!(clip_dir.join("assets/clip-fast/video-01.mp4").exists());
+            assert!(clip_dir.join("assets/clip-fast/cover.png").exists());
+            assert!(clip_dir.join("assets/clip-fast/img-01.png").exists());
+            Ok::<_, anyhow::Error>(())
+        })
     }
 }
 
