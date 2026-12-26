@@ -8,6 +8,8 @@ RELEASING.md: 记录轻量 CLI 与 Intel 镜像验收。记录内置 Safari 扩�
 UX_REVIEW_RUBRIC.md: Sip 屏幕与交互 UX 审查清单（按耗时分层反馈、静默退场、折叠箭头居左、Modal×Toast 层级、文案零夸大与直达补齐）。
 images/hero-workspace.webp: README 主图，三栏双语精读 + AI 对话内嵌可缩放思维导图 Artifact（2400×1543）。
 images/daily-briefing.webp: 「今日细品」每日 3+10 杂志简报截图（2400×1543）。
+images/safari-popup.png: WebKit 加载 Safari 产物。示例域名和测试设置展示 376 点工具栏弹窗。
+images/desktop-captions.png: macOS 原生播客字幕浮窗。320 点宽度下展示调色、返回与关闭。
 images/media-studio.webp: 播客与视频精听工作台截图，含画面内双语字幕与右侧时间戳逐字稿（2400×1543）。
 images/discover.webp: 书店式「探索发现」截图，含 TED 最新演讲、乔木精选栏目与主题订阅包（2400×1543）。
 images/ebook-reader.webp: 电子书 EPUB 内联双语精读与 AI 伴读栏截图（2400×1543）。
