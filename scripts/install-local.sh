@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # [INPUT]: release-macos.sh 核对 NSH 版本并选择 Cargo 和 LLVM。check-build-cache.py 统一图标与宿主依赖。读取 nsh.json、Rust 源码和可选的 --verify-symbol 参数。用 macos_sign.py 签名。
-# [OUTPUT]: 核对两个目录中最新 runner 后签名。复验两个程序的摘要与麦克风权限，再启动已安装的 Sip。
+# [OUTPUT]: 核对两个目录中最新 runner，编译 CLI 启动器后签名。复验两个程序的摘要与麦克风权限，再启动已安装的 Sip。
 # [POS]: 默认临时签名。SIP_LOCAL_SIGN_IDENTITY 可沿用已装应用的签名身份。公证与发布由 release.sh 负责。
 # [PROTOCOL]: Update this header on change, then check AGENTS.md
 set -euo pipefail
@@ -90,18 +90,9 @@ if [[ ${#VERIFY_SYMBOLS[@]} -gt 0 ]]; then
   done
 fi
 
-echo "▶ 构建原生 sip-cli（Release）..."
-CLI_TARGET_DIR="$ROOT_DIR/ext/sip-cli/target"
-cargo build --release --manifest-path "$ROOT_DIR/ext/sip-cli/Cargo.toml" --target-dir "$CLI_TARGET_DIR"
-CLI_BUILT="$CLI_TARGET_DIR/release/sip-cli"
-if [[ ! -x "$CLI_BUILT" ]]; then
-  echo "❌ 缺少 sip-cli 构建产物：$CLI_BUILT" >&2
-  exit 1
-fi
-# -- 内嵌 CLI 后封存资源。签名会改变主程序的哈希。 --
+echo "▶ 构建 sip-cli 启动器..."
+sip_build_cli_launcher "$APP_BUNDLE"
 PACKAGED_CLI="$APP_BUNDLE/Contents/MacOS/sip-cli"
-cp -f "$CLI_BUILT" "$PACKAGED_CLI"
-chmod +x "$PACKAGED_CLI"
 python3 -B scripts/macos_sign.py sign "$APP_BUNDLE" --identity "${SIP_LOCAL_SIGN_IDENTITY:-}"
 SIGNED_SHA="$(shasum -a 256 "$PACKAGED_BIN" | awk '{print $1}')"
 CLI_SHA="$(shasum -a 256 "$PACKAGED_CLI" | awk '{print $1}')"

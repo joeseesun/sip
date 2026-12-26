@@ -1,17 +1,17 @@
 /**
- * [INPUT]: content::{acquire_content_bundle, format_bundle_markdown, AcquireOpts}, resolver::resolve_target, sip_native::{hn_discussion, knowledge, media, obsidian_source, router, rss_api, social, social_discover, state::SipState, web_clipper, wechat_mp}
+ * [INPUT]: content::{acquire_content_bundle, format_bundle_markdown, AcquireOpts}, resolver::resolve_target, crate::{hn_discussion, knowledge, media, obsidian_source, router, rss_api, social, social_discover, state::SipState, web_clipper, wechat_mp}
  * [OUTPUT]: FetchArgs, ClipArgs (batch + stdin + note + folder + archive + summarize), full SubCommand lifecycle (list/preview/add/remove/refresh/packs/pack-install/import-opml/export-opml)
- * [POS]: Omnichannel retrieval, clipping, and subscription management for ext/sip-cli
+ * [POS]: Omnichannel retrieval, clipping, and subscription management for ext/sip-native/src/cli
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::cmd::process::{run_summarize, SummarizeArgs};
-use crate::content::{acquire_content_bundle, format_bundle_markdown, AcquireOpts};
-use crate::exit::CliError;
-use crate::output::{write_output_or_stdout, Out};
-use crate::resolver::{classify_url, resolve_target};
+use crate::cli::cmd::process::{run_summarize, SummarizeArgs};
+use crate::cli::content::{acquire_content_bundle, format_bundle_markdown, AcquireOpts};
+use crate::cli::exit::CliError;
+use crate::cli::output::{write_output_or_stdout, Out};
+use crate::cli::resolver::{classify_url, resolve_target};
 use clap::{Args, Subcommand};
 use serde_json::{json, Value};
-use sip_native::{
+use crate::{
     hn_discussion, knowledge, media, obsidian_source, router, rss_api, social, social_discover,
     state::SipState, web_clipper, wechat_mp,
 };
@@ -203,7 +203,7 @@ pub async fn clip_single_target(
 
     let mut result = match classify_url(url) {
         "hn" => {
-            let hn_id = sip_native::hn::extract_hn_id_from_url(url)
+            let hn_id = crate::hn::extract_hn_id_from_url(url)
                 .ok_or_else(|| CliError::usage("无法解析 Hacker News ID"))?;
             hn_discussion::clip_hn_item(state, &hn_id)
                 .await
@@ -766,7 +766,7 @@ pub async fn run_sub(state: &Arc<SipState>, cmd: SubCommand, out: Out) -> Result
                     json!({ "action": "delete_folder", "folder": name, "delete_feeds": delete_feeds })
                 }
             };
-            let val = crate::cmd::ops::run_capability_off_rt(state, "sip_manage_subscription", payload, true).await?;
+            let val = crate::cli::cmd::ops::run_capability_off_rt(state, "sip_manage_subscription", payload, true).await?;
             out.ok(&val, || println!("{}", serde_json::to_string_pretty(&val).unwrap_or_default()));
             Ok(())
         }
@@ -774,7 +774,7 @@ pub async fn run_sub(state: &Arc<SipState>, cmd: SubCommand, out: Out) -> Result
             let mut payload = json!({ "action": "update", "id": id, "kind": kind });
             if let Some(t) = title { payload["title"] = json!(t); }
             if let Some(g) = group { payload["group"] = json!(g); }
-            let val = crate::cmd::ops::run_capability_off_rt(state, "sip_manage_subscription", payload, true).await?;
+            let val = crate::cli::cmd::ops::run_capability_off_rt(state, "sip_manage_subscription", payload, true).await?;
             out.ok(&val, || println!("✓ 已更新订阅：{id}"));
             Ok(())
         }

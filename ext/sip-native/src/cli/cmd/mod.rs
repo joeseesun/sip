@@ -1,7 +1,7 @@
 /**
  * [INPUT]: clap::Subcommand, sub-modules (do_cmd, export, fetch, hub, ops, pipe, process, search)
  * [OUTPUT]: Commands enum and dispatch() function routing all sip CLI subcommands
- * [POS]: Top-level command registry for ext/sip-cli
+ * [POS]: Top-level command registry for ext/sip-native/src/cli
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 pub mod do_cmd;
@@ -14,11 +14,11 @@ pub mod pipe;
 pub mod process;
 pub mod search;
 
-use crate::exit::CliError;
-use crate::output::{CliProgressSink, Out};
+use crate::cli::exit::CliError;
+use crate::cli::output::{CliProgressSink, Out};
 use clap::Subcommand;
 use clap_complete::Shell;
-use sip_native::state::SipState;
+use crate::state::SipState;
 use std::sync::Arc;
 use subcast_core::ctx::ProgressSink;
 

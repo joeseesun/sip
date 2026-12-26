@@ -4104,19 +4104,9 @@ checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
 name = "sip-cli"
 version = "0.4.5"
 dependencies = [
- "anyhow",
- "chrono",
- "clap",
- "clap_complete",
- "dirs",
- "regex",
- "serde",
  "serde_json",
  "sip-native",
- "subcast-core",
  "tempfile",
- "tokio",
- "url",
 ]
 
 [[package]]
@@ -4127,6 +4117,8 @@ dependencies = [
  "base64 0.22.1",
  "boa_engine",
  "chrono",
+ "clap",
+ "clap_complete",
  "cosmic-text",
  "dirs",
  "dom_query",

@@ -1,17 +1,17 @@
 /**
- * [INPUT]: clap::Parser, regex, sip_native::state::SipState, subcast_core::{llm, ops, NoopSink}
+ * [INPUT]: clap::Parser, regex, crate::state::SipState, subcast_core::{llm, ops, NoopSink}
  * [OUTPUT]: DoArgs and run_do() with < 1ms deterministic omnichannel CN/EN router (search on Reddit/YouTube/Bilibili/HN/GitHub/Bluesky/WeChat/TED/X/Weibo/Zhihu/Jike, subscribe/unsubscribe, clip, research, sync, briefing, summarize, translate, fetch) before LLM planner fallback
- * [POS]: Natural-language command dispatcher for ext/sip-cli
+ * [POS]: Natural-language command dispatcher for ext/sip-native/src/cli
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::cmd::process::resolve_ai;
-use crate::cmd::{dispatch, Commands};
-use crate::exit::CliError;
-use crate::output::Out;
+use crate::cli::cmd::process::resolve_ai;
+use crate::cli::cmd::{dispatch, Commands};
+use crate::cli::exit::CliError;
+use crate::cli::output::Out;
 use clap::{Args, Parser};
 use regex::Regex;
 use serde_json::{json, Value};
-use sip_native::state::SipState;
+use crate::state::SipState;
 use std::sync::{Arc, OnceLock};
 use subcast_core::{ctx::NoopSink, llm, ops};
 

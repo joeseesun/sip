@@ -1,20 +1,20 @@
 /**
  * [INPUT]: content::{acquire_content_bundle, build_grounded_summary_prompt, format_bundle_markdown, AcquireOpts, SummaryStyle}, resolver::resolve_target, subcast_core::{ai, db, llm, ops, subexport}
  * [OUTPUT]: PipeArgs and run_pipe() acquiring content once and executing fetch/transcribe/translate/summarize/cards/export stages
- * [POS]: Composable end-to-end processing pipeline for ext/sip-cli
+ * [POS]: Composable end-to-end processing pipeline for ext/sip-native/src/cli
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::cmd::process::resolve_ai;
-use crate::content::{
+use crate::cli::cmd::process::resolve_ai;
+use crate::cli::content::{
     acquire_content_bundle, build_grounded_summary_prompt, format_bundle_markdown, smart_excerpt,
     AcquireOpts, SummaryStyle,
 };
-use crate::exit::CliError;
-use crate::output::{CliProgressSink, Out};
-use crate::resolver::{resolve_target, ResolvedTarget};
+use crate::cli::exit::CliError;
+use crate::cli::output::{CliProgressSink, Out};
+use crate::cli::resolver::{resolve_target, ResolvedTarget};
 use clap::Args;
 use serde_json::json;
-use sip_native::state::SipState;
+use crate::state::SipState;
 use std::path::PathBuf;
 use std::sync::Arc;
 use subcast_core::{ai, ctx::ProgressSink, db, llm, ops, subexport};

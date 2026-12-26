@@ -1,15 +1,15 @@
 /**
- * [INPUT]: sip_native::{hn_discussion, media, rss_api, social, state::SipState, web_clipper}, subcast_core::{db, ops, subexport}, ResolvedTarget
+ * [INPUT]: crate::{hn_discussion, media, rss_api, social, state::SipState, web_clipper}, subcast_core::{db, ops, subexport}, ResolvedTarget
  * [OUTPUT]: ContentBundle, AcquireOpts, SummaryStyle, acquire_content_bundle(), format_bundle_markdown(), build_grounded_summary_prompt()
  * [POS]: Lightning-fast parallel content waterfall prioritizing subtitles/original text enriched with existing deep-reads, guides, notes, comments, and highlights
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-use crate::exit::CliError;
-use crate::output::{format_duration, format_timestamp_ms, html_to_clean_text, truncate};
-use crate::resolver::{LocalFileKind, ResolvedTarget};
+use crate::cli::exit::CliError;
+use crate::cli::output::{format_duration, format_timestamp_ms, html_to_clean_text, truncate};
+use crate::cli::resolver::{LocalFileKind, ResolvedTarget};
 use serde::Serialize;
 use serde_json::Value;
-use sip_native::{hn_discussion, media, rss_api, social, state::SipState, web_clipper};
+use crate::{hn_discussion, media, rss_api, social, state::SipState, web_clipper};
 use std::sync::Arc;
 use std::time::Instant;
 use subcast_core::{ctx::ProgressSink, db, model::Segment, ops, settings, subexport};
@@ -613,7 +613,7 @@ async fn acquire_social_bundle(
     // Fast path for Reddit threads: fetch post selftext + flattened top comments + optional linked article in parallel
     let low = url.to_ascii_lowercase();
     if (low.contains("reddit.com/r/") || low.contains("redd.it/")) && low.contains("/comments/") {
-        if let Ok(thread) = sip_native::social_discover::fetch_reddit_thread(state, url, 30).await {
+        if let Ok(thread) = crate::social_discover::fetch_reddit_thread(state, url, 30).await {
             let title = thread["title"].as_str().unwrap_or(url).to_string();
             let sub = thread["subreddit"].as_str().unwrap_or("reddit");
             let author = thread["author"].as_str().unwrap_or("");
