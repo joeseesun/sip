@@ -1,12 +1,23 @@
 /**
  * [INPUT]: 内容脚本提供当前网页正文。后台返回保存编号和打开结果。
- * [OUTPUT]: ClipDocument 传递首发时间和正文范围。installClipReceipt 返回各剪藏入口共用的请求函数和换页重置方法。
+ * [OUTPUT]: YouTube 视频以单集编号确认入库。ClipDocument 传递首发时间和正文范围。installClipReceipt 返回各剪藏入口共用的请求函数和换页重置方法。
  * [POS]: 在来源页合并并发请求。只有点击回执才按编号打开 Sip。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { getBrowserRuntime, sendBgMessage } from "./storage.ts";
 
+// 只传当前视频编号，避免播放列表触发整组订阅。
+export function youtubeWatchUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (!/(^|\.)youtube\.com$/.test(url.hostname) || !/^https?:$/.test(url.protocol)) return null;
+    const id = url.pathname === "/watch" ? url.searchParams.get("v") : /^\/shorts\/([\w-]+)/.exec(url.pathname)?.[1];
+    return id && /^[\w-]{11}$/.test(id) ? "https://www.youtube.com/watch?v=" + id : null;
+  } catch { return null; }
+}
+
 export interface ClipDocument {
+  kind?: "media";
   url: string;
   title?: string;
   html?: string;
@@ -20,6 +31,7 @@ export interface ClipDocument {
 }
 
 export interface ClipResult {
+  episodeId?: string;
   ok: boolean;
   articleId?: string;
   standalone?: boolean;
@@ -117,6 +129,10 @@ export function createClipSession(
     };
 
     const saved = (result: ClipResult) => {
+      if (result.episodeId) {
+        show({ label: "视频已保存到 Sip · 剪藏与导入 › 音视频" });
+        return;
+      }
       if (result.standalone && result.markdown) {
         const md = result.markdown;
         const filename = result.filename || "sip-clip.md";
@@ -156,10 +172,11 @@ export function createClipSession(
         if (!active()) return moved;
         if (!doc || !doc.url) throw new Error("未能读取当前页面");
         if (doc.url !== url) { reset(); return moved; }
-        if (!doc.html?.trim() && !doc.markdown?.trim()) throw new Error("当前页面没有可读取的正文");
+        if (doc.kind !== "media" && !doc.html?.trim() && !doc.markdown?.trim()) throw new Error("当前页面没有可读取的正文");
         const result = await send({ type: "SIP_CLIP_INGEST", page: doc });
         if (!active()) return moved;
         if (!result?.ok) throw new Error(result?.error || "未收到保存确认");
+        if (doc.kind === "media" && !result.episodeId?.trim()) throw new Error("Sip 没有返回单集编号，请重试");
         page.saved = result;
         page.savedAt = now();
         saved(result);
@@ -208,7 +225,10 @@ function createReceiptView() {
     notice.className = "notice";
     notice.setAttribute("role", "status");
     notice.textContent = receipt.label;
-    if (receipt.error) notice.title = receipt.error;
+    if (receipt.error) {
+      notice.title = receipt.error;
+      notice.append(" · " + receipt.error.slice(0, 96));
+    }
     if (receipt.action && receipt.run) {
       const action = document.createElement("button");
       action.type = "button";
@@ -231,12 +251,15 @@ function createReceiptView() {
     }
     root.append(style, notice);
     const pending = receipt.pending;
-    const reveal = window.setTimeout(() => document.documentElement.append(host), pending ? 350 : 0);
+    const mount = () => (document.fullscreenElement ?? document.documentElement).append(host);
+    const reveal = window.setTimeout(mount, pending ? 350 : 0);
+    document.addEventListener("fullscreenchange", mount);
     let timer: number | undefined;
     dispose = () => {
       window.clearTimeout(reveal);
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", schedule);
+      document.removeEventListener("fullscreenchange", mount);
       host.remove();
     };
     const schedule = () => {

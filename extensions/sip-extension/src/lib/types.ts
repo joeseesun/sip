@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 页面、后台和 Sip 桌面桥接的消息约定。
- * [OUTPUT]: 声明伴读字体、字号、行高和段距。声明本机语音偏好、默认隐藏的悬浮球、默认关闭的划词操作条、独立划词引擎和桥接响应。网页划线带回外部编号，区分可改译的原文。
+ * [OUTPUT]: 约定字幕时间标记与播放器样式。声明伴读字体、字号、行高和段距。声明本机语音偏好、默认隐藏的悬浮球、默认关闭的划词操作条、独立划词引擎和桥接响应。网页划线带回外部编号，区分可改译的原文。
  * [POS]: 为扩展入口和业务模块提供共享类型。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -92,6 +92,17 @@ export interface ExtSettings {
   youtubeDualSubEnabled: boolean;
   youtubeBlurZh: boolean;
   youtubeFontScale: number;
+  youtubeStyle?: {
+    mode: "dual" | "original" | "translation";
+    font: "sans" | "serif" | "kai";
+    reverse: boolean;
+    source: number;
+    target: number;
+    color: "white" | "gold" | "mint";
+    background: number;
+    x: number;
+    y: number;
+  };
   autoBilingualDomains: string[];
   disabledDomains: string[];
   companionModelKey?: string;
@@ -303,6 +314,7 @@ export interface BridgeStatus {
 }
 
 export interface CaptionCue {
+  marks?: {index:number; at:number}[];
   start: number;
   end: number;
   text: string;

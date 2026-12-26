@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 网页正文、浏览器选区、键鼠事件和本地偏好。
- * [OUTPUT]: 剪藏传递正文范围与首发信息。核对来源后定位指定划线。划词操作条默认关闭，支持开启操作条或即刻译，并响应 Alt+T / Alt+Q / Alt+Enter 选区快捷键与伴读引用。按用户设置和本页临时选择挂载悬浮球。
+ * [OUTPUT]: YouTube 视频按单集剪藏。剪藏传递正文范围与首发信息。核对来源后定位指定划线。划词操作条默认关闭，支持开启操作条或即刻译，并响应 Alt+T / Alt+Q / Alt+Enter 选区快捷键与伴读引用。按用户设置和本页临时选择挂载悬浮球。
  * [POS]: 页面入口，与后台交换结构化内容。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -10,7 +10,7 @@ import {
   findTranslatableBlockFromTarget,
   isCodeOrFormElement,
 } from "../lib/bilingualPage";
-import { installClipReceipt } from "../lib/clipReceipt";
+import { installClipReceipt, youtubeWatchUrl } from "../lib/clipReceipt";
 import { companionSourceKey } from "../lib/companionSessions";
 import { CompanionDrawer } from "../lib/companionDrawer";
 import { DifficultAnnotator } from "../lib/difficultAnnotator";
@@ -43,6 +43,8 @@ import {readLocal} from "../lib/voicePanel";
 import { YouTubeSubtitlesController } from "../lib/youtubeSubtitles";
 
 function extractPageHtmlForClip() {
+  const video = youtubeWatchUrl(location.href);
+  if (video) return {kind:"media" as const, url:location.href, title:document.title};
   const clean = buildCleanBilingualHtml("original");
   const siteName =
     document.querySelector('meta[property="og:site_name"]')?.getAttribute("content") ??
@@ -289,7 +291,9 @@ export default defineContentScript({
         engine: next.translateEngine,
       });
       ytSubs.setOptions({
+        active,
         enabled: active && next.youtubeDualSubEnabled,
+        style: next.youtubeStyle,
         blurZh: next.youtubeBlurZh,
         fontScale: next.youtubeFontScale,
         engine: next.translateEngine,
@@ -335,6 +339,7 @@ export default defineContentScript({
       if (location.href === lastHref) return;
       lastHref = location.href;
       requestClip.reset();
+      ytSubs.refreshPage();
       popover.hide();
       bilingual.resetForNavigation(isAutoOnHost());
       webHighlights.clear();

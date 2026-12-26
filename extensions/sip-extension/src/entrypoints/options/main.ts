@@ -1,6 +1,6 @@
 /**
  * [INPUT]: companionReading 提供与侧栏同步的排版控件。扩展本地设置、Sip 本机桥接状态、AI 模型目录、本机语音清单与云端 ASR 配置。
- * [OUTPUT]: 渲染双栏设置页：支持乔木剪藏式可编辑三连击快捷键（默认 t/b/s/h）、Sip 桌面端式 AI 三分页（模型与 CLI + 拉取模型弹窗 / 6 场景分配 / 角色与排版）及乔木剪藏式四块 ASR 弹窗配置。
+ * [OUTPUT]: 区分视频整体缩放和逐行字号。渲染双栏设置页：支持乔木剪藏式可编辑三连击快捷键（默认 t/b/s/h）、Sip 桌面端式 AI 三分页（模型与 CLI + 拉取模型弹窗 / 6 场景分配 / 角色与排版）及乔木剪藏式四块 ASR 弹窗配置。
  * [POS]: Sip 浏览器扩展独立设置页入口控制器。严禁原生 alert/confirm/prompt/title、左竖线、悬停抖动或 AI 闪烁星星图标。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -1236,11 +1236,11 @@ function renderMedia(): string {
           <input type="checkbox" class="toggle" data-toggle="youtubeBlurZh" ${settings.youtubeBlurZh ? "checked" : ""} />
         </div>
         <div class="item">
-          <div class="item-info"><span class="item-label">智能合并碎片字幕</span><span class="item-desc">自动将过碎的自动识别字幕拼接成完整句子。</span></div>
+          <div class="item-info"><span class="item-label">智能合并碎片字幕</span><span class="item-desc">只合并相邻短片段。YouTube 长句按时间分屏。</span></div>
           <input type="checkbox" class="toggle" data-toggle="smartMergeCaptions" ${settings.smartMergeCaptions ? "checked" : ""} />
         </div>
         <div class="item">
-          <div class="item-info"><span class="item-label">字幕字号缩放</span><span class="item-desc">调整播放器内双语字幕的相对大小。</span></div>
+          <div class="item-info"><span class="item-label">字幕字号缩放</span><span class="item-desc">整体缩放。YouTube 播放器内可分别调节原文和译文字号。</span></div>
           <div class="range-wrap">
             <input type="range" id="subScaleRange" min="0.8" max="1.5" step="0.05" value="${scale}" />
             <span class="range-val">${scale.toFixed(2)}×</span>

@@ -43,6 +43,8 @@ tests/passage.node.ts: 核对署名、正文、公式去重和整页裸代码。
 tests/companion_voice_e2e.py: 使用临时 Chromium、模拟识别服务和问答流式端口。核对选区替换、取消、切页、权限与手动提问。
 tests/companion.node.ts: 驱动侧栏和伴读按钮。验证对读与单句上下文隔离。核对抽屉的封闭影子树。验证跨页草稿、迟到应答、重试和笔记回链。
 tests/highlightPractice.node.ts: 校验来源标签、练习回执编号、旧版响应与多标签先后点击。
+tests/youtubeTimeline.node.ts: 验证分屏、词级时间、译轨、单集链接和剪藏回执。
+tests/youtube_e2e.py: Chromium 模拟播放器与回环服务，核对切页、拖动、字号、保存和重试。
 tests/clipReceipt.node.ts: 验证新旧握手与连接失败。验证并发剪藏、原页重试和按已有编号打开。
 tests/companionShortcut.node.ts: 验证侧栏在命令回调内接收标签。覆盖 Safari 抽屉和失效标签。
 tests/icons_e2e.py: 从 Chromium 的扩展详情和弹窗检查图源。验证首屏操作、偏好折叠、默认隐藏、三种隐藏范围、站点恢复和写入失败重试。覆盖五档缩放、图标拖动、焦点和小窗边界。

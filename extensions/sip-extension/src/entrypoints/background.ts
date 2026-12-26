@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 浏览器命令、右键菜单和扩展页消息。
- * [OUTPUT]: 仅扩展弹窗可请求下载模型。只接受来源标签或本扩展侧栏发起的指定练习。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。管理侧栏麦克风授权弹窗与设置跳转。
+ * [OUTPUT]: 校验 YouTube 视频来源后导入单集，不启动听写。仅扩展弹窗可请求下载模型。只接受来源标签或本扩展侧栏发起的指定练习。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。管理侧栏麦克风授权弹窗与设置跳转。
  * [POS]: 分派内容脚本和扩展弹窗请求，复用本机桥接。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -77,7 +77,7 @@ import {
   routedVocabKnown,
   syncLocalStoreWithSip,
 } from "../lib/standalone/runtimeRouter.ts";
-import type { ClipDocument, ClipResult } from "../lib/clipReceipt";
+import { youtubeWatchUrl, type ClipDocument, type ClipResult } from "../lib/clipReceipt.ts";
 import { getBrowserRuntime, loadSettings, saveSettings } from "../lib/storage.ts";
 import type { CapturedHighlightPayload, GlossaryEntry, TranslatePersona, VocabIndexResponse } from "../lib/types";
 
@@ -1071,6 +1071,17 @@ const selectionEngineOnly =
     case "SIP_CLIP_INGEST": {
       const page = msg.page as ClipDocument | undefined;
       if (!sender?.tab || !page?.url) return { ok: false, error: "未收到网页正文" };
+      if (page.kind === "media") {
+        const video = youtubeWatchUrl(page.url);
+        if (!video || youtubeWatchUrl(sender.tab.url ?? "") !== video) return {ok:false, error:"视频已切换，请重试"};
+        try {
+          const saved = await transcribeMediaUrl(video, false);
+          if (!saved.ok || !saved.episodeId?.trim()) return {ok:false, error:saved.error || "未收到视频保存确认"};
+          return {ok:true, episodeId:saved.episodeId};
+        } catch (e) {
+          return {ok:false, error:e instanceof Error ? e.message : "请启动并连接 Sip 后重试"};
+        }
+      }
       return await routedClipIngest(page);
     }
     case "SIP_CLIP_OPEN":

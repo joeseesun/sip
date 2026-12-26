@@ -1,6 +1,6 @@
 /**
  * [INPUT]: ExtSettings 提供伴读偏好。storage 提供增量写入和跨窗口通知。
- * [OUTPUT]: 提供排版控件、即时预览和阅读位置保护。滑动结束或停顿后写入字号。
+ * [OUTPUT]: loadWenKai 供播放器和伴读按需加载文楷。提供排版控件、即时预览和阅读位置保护。滑动结束或停顿后写入字号。
  * [POS]: 设置页、侧栏与抽屉共用排版。界面重绘不持有偏好。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -53,7 +53,7 @@ export function readingControls(full = false): string {
 
 // 只在选用文楷时加载随包字体。封闭影子树也使用所属文档的字体集合。
 const loaded = new WeakSet<Document>();
-function loadWenKai(doc: Document) {
+export function loadWenKai(doc: Document) {
   const runtime = getBrowserRuntime()?.runtime as { getURL?: (path: string) => string } | undefined;
   if (!doc.fonts || !runtime?.getURL || loaded.has(doc) || typeof FontFace === "undefined") return;
   const face = new FontFace("Sip WenKai", `url("${runtime.getURL("wenkai.woff2")}")`, { display: "swap" });
