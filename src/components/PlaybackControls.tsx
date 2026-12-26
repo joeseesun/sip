@@ -1,10 +1,11 @@
 /**
  * [INPUT]: 读取播放器时间、音量与速率。Popup 挂在窗口根层。
  * [OUTPUT]: 进度不可用时禁用定位。RateMenu、VolumeMenu 和 SeekBar。拖动只在松开时定位一次。
- * [POS]: 节目和精读共用速率菜单。调用方分别保存播放倍速和朗读语速。
+ * [POS]: 节目和精读共用速率菜单。主播放器和桌面字幕共用静音按钮。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { cleanup, PanResponder, signal, Text, View } from "nsh";
+import { t } from "../utils/i18n";
 import { SIP_ACCENT } from "../utils/tokens";
 import { Check, Ico, Volume2, VolumeX } from "./Icons";
 import { Popup, popupAnchor, SipPopoverCard } from "./Popup";
@@ -48,10 +49,11 @@ export function RateMenu(p:{
   </>;
 }
 
-export function VolumeMenu(p:{level:()=>number; toggle:()=>void; cinema?:boolean}){
-  return <View testID="media-mute" role="button"
-    accessibilityLabel={p.level() ? "静音" : "取消静音"}
-    tooltip={<SipTooltip label={() => (p.level() ? "静音" : "取消静音")} shortcut="M" placement="top" />}
+export function VolumeMenu(p:{level:()=>number; toggle:()=>void; cinema?:boolean; desktop?:boolean}){
+  const label = () => t(p.level() ? "media.mute" : "media.unmute");
+  return <View testID={p.desktop ? "desktop-mute" : "media-mute"} role="button"
+    accessibilityLabel={label()}
+    tooltip={p.desktop ? undefined : <SipTooltip label={label} shortcut="M" placement="top" />}
     style={{ cursor: "pointer", width: 26, height: 26 }}
     onPress={p.toggle} class={p.cinema ? "items-center justify-center rounded-md hover:bg-white/10 active:opacity-75" : "items-center justify-center rounded-md hover:bg-accent active:opacity-75"}>
     <Ico icon={p.level()?Volume2:VolumeX} size={14} class={p.cinema?"text-white":"text-muted-foreground"}/>
