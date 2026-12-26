@@ -363,6 +363,7 @@ sha256sum -c Sip-*-linux-x86_64.tar.gz.sha256 &&
 <a id="thanks"></a>
 ## 致谢
 
+- 感谢 [@meritozh](https://github.com/meritozh) 让[Mac 命令行与 Sip 共用同一套引擎](https://github.com/joeseesun/sip/pull/75)，减小安装包，保留独立命令行构建。
 - 感谢 [@T-Programmer](https://github.com/T-Programmer) 贡献[播客桌面字幕与悬停播放控制](https://github.com/joeseesun/sip/pull/69)。
 - 感谢 [@power3000](https://github.com/power3000) 贡献 Windows 适配和多引擎翻译改进，也感谢[所有贡献者](https://github.com/joeseesun/sip/graphs/contributors)和提交复现步骤、订阅样本的读者。
 - 感谢 [BestBlogs](https://github.com/ginobefun/BestBlogs) 公开维护 OPML 订阅包，感谢 [中文独立博客列表](https://github.com/timqian/chinese-independent-blogs)、[TelaRead](https://telaread.com/discover/blogs) 和持续提供 RSS 的作者们。Sip 从这些目录中筛选订阅地址，文章由各站点提供。

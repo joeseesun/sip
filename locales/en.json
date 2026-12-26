@@ -178,11 +178,11 @@
     "story_blocks": "Seven pieces light up the S at night."
   },
   "release057": {
-    "blogs": "Preview the BestBlogs AI Daily Brief, Cursor Blog and Obsidian Blog in Discover before subscribing.",
-    "wechat": "Find 京东零售技术 (JD Retail Tech) and 深焦DeepFocus in the WeChat directory. Your subscriptions stay unchanged.",
-    "media": "Search for Fresh Air or GitHub in Podcasts & Video to preview recent episodes. Turn on desktop captions in the podcast player to follow along while Sip is minimized. Hover over the captions to control playback or change the text color.",
-    "runtime": "The desktop app now uses NSH 0.11.1, which fixes how the native Markdown view handles nested quotes and streamed code blocks.",
-    "fluid": "Large subscription groups open faster. Articles, books and transcripts look up highlights by source. Long replies catch up with incoming text sooner."
+    "safari": "Sip for Mac now includes the Safari extension. Open Safari Settings from Settings → Integrations to enable it. Drag or pin image translations, text lookups and bilingual excerpts.",
+    "media": "Click the monitor icon on a podcast with timed captions to follow along while Sip is minimized. Hover to change the speed or text color. Thanks to @T-Programmer.",
+    "sources": "Preview new sources in Discover, including BestBlogs AI Daily Brief, Cursor, Obsidian, JD Retail Tech and Fresh Air. Your subscriptions stay unchanged.",
+    "fluid": "Large groups open faster, highlights follow the current item and long AI replies scroll more smoothly. Fixed empty tooltips and enlarged the Windows icon. NSH 0.11.1 improves nested quotes and streamed code blocks.",
+    "cli": "The Mac installer is smaller because the CLI shares Sip’s engine. Your scripts still work with the desktop app closed. Thanks to @meritozh."
   },
   "release056": {
     "icons": "Meet Tangerine, the new default icon. Switch back to Classic S in Appearance or unlock four more icons by saving, highlighting and playing media.",
