@@ -26,7 +26,7 @@ import { attachTripleKeyListener, normalizeTripleKeyMap } from "../lib/tripleKey
 import { SelectionEngineChoice } from "../lib/selectionEngineChoice";
 import { SelectionPopover, type PopoverOpenOptions } from "../lib/selectionPopover";
 import { getBrowserRuntime, loadSettings, sendBgMessage } from "../lib/storage";
-import { normalizeSelectionTranslateEngine } from "../lib/types";
+import { normalizeSelectionEngines, normalizeSelectionTranslateEngine } from "../lib/types";
 import type {
   BilingualDisplayMode,
   DifficultMode,
@@ -77,15 +77,25 @@ export default defineContentScript({
     const imageOverlay = new ImageOverlay();
     const spotlight = new KnowledgeSpotlight();
     const inputTranslator = new InputTranslator();
-    const popover = new SelectionPopover(new SelectionEngineChoice(() => settings, async (engine) => {
-      const result = await sendBgMessage<{ ok: boolean; settings?: ExtSettings }>({
-        type: "SIP_SAVE_SETTINGS", patch: { selectionTranslateEngine: engine },
-      });
-      if (!result?.ok || result.settings?.selectionTranslateEngine !== engine) {
-        throw new Error("划词默认未保存");
-      }
-      settings = { ...settings, selectionTranslateEngine: engine };
-    }));
+    const popover = new SelectionPopover(new SelectionEngineChoice(
+      () => settings,
+      async (engine) => {
+        const result = await sendBgMessage<{ ok: boolean; settings?: ExtSettings }>({
+          type: "SIP_SAVE_SETTINGS", patch: { selectionTranslateEngine: engine },
+        });
+        if (!result?.ok || result.settings?.selectionTranslateEngine !== engine) {
+          throw new Error("划词默认未保存");
+        }
+        settings = { ...settings, selectionTranslateEngine: engine };
+      },
+      async (engines) => {
+        const result = await sendBgMessage<{ ok: boolean; settings?: ExtSettings }>({
+          type: "SIP_SAVE_SETTINGS", patch: { selectionEngines: engines },
+        });
+        if (!result?.ok) throw new Error("划词多引擎偏好未保存");
+        settings = { ...settings, selectionEngines: result.settings?.selectionEngines ?? engines };
+      },
+    ));
     const pdfBanner = new PdfBanner();
 
     attachTripleKeyListener(
@@ -876,9 +886,15 @@ export default defineContentScript({
         case "SIP_SETTINGS_UPDATED":
           if (msg.settings) {
             applySettings(msg.settings as ExtSettings);
-          } else if ("selectionTranslateEngine" in msg) {
+          } else if ("selectionTranslateEngine" in msg || "selectionEngines" in msg) {
             settings = {
-              ...settings, selectionTranslateEngine: normalizeSelectionTranslateEngine(msg.selectionTranslateEngine),
+              ...settings,
+              ...("selectionTranslateEngine" in msg
+                ? { selectionTranslateEngine: normalizeSelectionTranslateEngine(msg.selectionTranslateEngine) }
+                : {}),
+              ...("selectionEngines" in msg
+                ? { selectionEngines: normalizeSelectionEngines(msg.selectionEngines) }
+                : {}),
             };
             popover.refreshEnginePreference();
           }

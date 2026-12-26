@@ -28,6 +28,7 @@ import {
   translateBatch,
   updateHighlightNote,
   updateHighlightTranslation,
+  warmBridgeAi,
 } from "../sipBridge.ts";
 import { standaloneLookup, standaloneTranslateBatch } from "../standaloneTranslate.ts";
 import { loadSettings } from "../storage.ts";
@@ -551,12 +552,44 @@ export async function routedAskStream(
   },
   callbacks?: AskStreamCallbacks,
 ): Promise<PageAskResponse> {
-  const status = await getRuntimeStatus();
   const settings = await loadSettings();
   const route = resolveScenarioRoute("ask", settings);
   const providerId = payload.providerId || route.providerId;
   const model = payload.model || route.model;
   const effort = payload.effort || route.effort;
+
+  // Stale-while-revalidate: if Sip was connected recently, start streaming immediately without
+  // blocking on a round-trip health check; refresh bridge status silently in background.
+  if (cachedBridge?.status.connected && !payload.images?.length) {
+    if (Date.now() - cachedBridge.ts >= BRIDGE_CACHE_MS) {
+      void getRuntimeStatus(true).catch(() => {});
+    }
+    let emitted = false;
+    try {
+      const res = await askPageStream(
+        { ...payload, providerId, model, effort },
+        {
+          ...callbacks,
+          onDelta: (chunk) => {
+            emitted = true;
+            callbacks?.onDelta?.(chunk);
+          },
+          onThink: (chunk) => {
+            emitted = true;
+            callbacks?.onThink?.(chunk);
+          },
+        },
+      );
+      if (res.ok || emitted || callbacks?.signal?.aborted) return res;
+    } catch {
+      if (emitted || callbacks?.signal?.aborted) {
+        return { ok: false, error: "连接中断，请重试" };
+      }
+      invalidateBridgeCache();
+    }
+  }
+
+  const status = await getRuntimeStatus();
   if (status.connected && !payload.images?.length) {
     return await askPageStream({ ...payload, providerId, model, effort }, callbacks);
   }
@@ -588,6 +621,36 @@ export async function routedAskStream(
     return await askPageStream({ ...payload, providerId, model, effort }, callbacks);
   }
   return { ok: false, error: "provider_required" };
+}
+
+let lastWarmAt = 0;
+let lastWarmKey = "";
+
+export async function routedWarmAi(payload?: {
+  providerId?: string;
+  model?: string;
+}): Promise<{ ok: boolean }> {
+  const key = `${payload?.providerId ?? ""}|${payload?.model ?? ""}`;
+  const now = Date.now();
+  if (key === lastWarmKey && now - lastWarmAt < 5000) return { ok: true };
+  lastWarmKey = key;
+  lastWarmAt = now;
+  const status = await getRuntimeStatus();
+  if (status.connected) {
+    const ok = await warmBridgeAi(payload);
+    return { ok };
+  }
+  const acc = await findAccountForChoice(payload?.providerId);
+  if (acc?.baseUrl) {
+    try {
+      const origin = new URL(acc.baseUrl).origin;
+      void fetch(origin, { method: "HEAD", mode: "no-cors" }).catch(() => {});
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+  return { ok: false };
 }
 
 export async function routedAnalyze(payload: {

@@ -73,6 +73,7 @@ import {
   routedVocabAdd,
   routedVocabFamiliarity,
   routedVocabIndex,
+  routedWarmAi,
   routedVocabKnown,
   syncLocalStoreWithSip,
 } from "../lib/standalone/runtimeRouter.ts";
@@ -607,10 +608,20 @@ async function handleMessage(
     case "SIP_SAVE_SETTINGS": {
       const patch = (msg.patch ?? {}) as Record<string, unknown>;
       const next = await saveSettings(patch);
-      const selectionEngineOnly = Object.keys(patch).length === 1 && "selectionTranslateEngine" in patch;
-      void broadcastToTabs(selectionEngineOnly
-        ? { type: "SIP_SETTINGS_UPDATED", selectionTranslateEngine: next.selectionTranslateEngine }
-        : { type: "SIP_SETTINGS_UPDATED", settings: next });
+const selectionEngineOnly =
+        Object.keys(patch).length === 1 &&
+        ("selectionTranslateEngine" in patch || "selectionEngines" in patch);
+      void broadcastToTabs(
+        selectionEngineOnly
+          ? {
+              type: "SIP_SETTINGS_UPDATED",
+              ...("selectionTranslateEngine" in patch
+                ? { selectionTranslateEngine: next.selectionTranslateEngine }
+                : {}),
+              ...("selectionEngines" in patch ? { selectionEngines: next.selectionEngines } : {}),
+            }
+          : { type: "SIP_SETTINGS_UPDATED", settings: next },
+      );
       return { ok: true, settings: next };
     }
     case "SIP_STANDALONE_CONFIG_GET": {
@@ -947,6 +958,11 @@ async function handleMessage(
       });
     case "SIP_AI_CATALOG":
       return await routedFetchAiCatalog();
+    case "SIP_AI_WARM":
+      return await routedWarmAi({
+        providerId: typeof msg.providerId === "string" ? msg.providerId : undefined,
+        model: typeof msg.model === "string" ? msg.model : undefined,
+      });
     case "SIP_VOCAB_SPEAK":
       return await speakVocabWord(
         String(msg.word ?? ""),

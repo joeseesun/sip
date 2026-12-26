@@ -10,6 +10,16 @@ export type TranslateEngine = (typeof TRANSLATE_ENGINES)[number];
 export function normalizeSelectionTranslateEngine(value: unknown): TranslateEngine | null {
   return TRANSLATE_ENGINES.find((engine) => engine === value) ?? null;
 }
+
+export function normalizeSelectionEngines(value: unknown): TranslateEngine[] | null {
+  if (!Array.isArray(value)) return null;
+  const seen = new Set<TranslateEngine>();
+  for (const item of value) {
+    const engine = normalizeSelectionTranslateEngine(item);
+    if (engine) seen.add(engine);
+  }
+  return seen.size > 0 ? Array.from(seen) : null;
+}
 export const SELECTION_ACTION_MODES = ["off", "toolbar", "instant"] as const;
 export type SelectionActionMode = (typeof SELECTION_ACTION_MODES)[number];
 
@@ -59,6 +69,7 @@ export interface ExtSettings {
   token: string;
   translateEngine: TranslateEngine;
   selectionTranslateEngine: TranslateEngine | null;
+  selectionEngines: TranslateEngine[] | null;
   selectionActionMode: SelectionActionMode;
   translatePersona: TranslatePersona;
   glossary: GlossaryEntry[];
@@ -107,6 +118,7 @@ export const DEFAULT_EXT_SETTINGS: ExtSettings = {
   token: "",
   translateEngine: "auto",
   selectionTranslateEngine: null,
+  selectionEngines: null,
   selectionActionMode: "off",
   translatePersona: "standard",
   glossary: [],
@@ -388,6 +400,8 @@ export interface PageAskResponse {
   providerId?: string;
   model?: string;
   isCli?: boolean;
+  ttftMs?: number;
+  cached?: boolean;
   durationMs?: number;
   error?: string;
 }

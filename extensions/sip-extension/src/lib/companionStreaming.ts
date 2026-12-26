@@ -171,10 +171,12 @@ export function createStreamPacer(onUpdate: (revealed: string) => void): StreamP
           onUpdate("");
         }
       }
-      if (revealedLen === 0 && fullText.length <= 20) {
+      if (revealedLen === 0 && fullText.length > 0) {
         lastTickAt = Date.now();
         lastEmitAt = lastTickAt;
-        emit(fullText);
+        const firstLen = fullText.length <= 32 ? fullText.length : advanceRevealLength(0, fullText, 24, 360);
+        emit(firstLen >= fullText.length ? fullText : fullText.slice(0, firstLen));
+        if (revealedLen < fullText.length) scheduleTick();
         return;
       }
       if (revealedLen < fullText.length) {

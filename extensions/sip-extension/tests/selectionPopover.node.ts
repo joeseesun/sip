@@ -21,7 +21,7 @@ import type { LookupResponse } from "../src/lib/types.ts";
 
 function makeChoice(engine: "auto" | "google" | "microsoft" | "bilibili" | "ai" = "microsoft") {
   const choice = new SelectionEngineChoice(
-    () => ({ translateEngine: engine, selectionTranslateEngine: null }),
+    () => ({ translateEngine: engine, selectionTranslateEngine: null, selectionEngines: null }),
     async () => {},
   );
   choice.begin();
@@ -89,11 +89,11 @@ test("currentTranslation falls back to compareResult when primary lookup fails",
   assert.equal(currentTranslation({ ok: false, error: "fail" }, { ...state, loading: true }), "");
 });
 
-test("lookupCardView renders clean popover without redundant default bar and exposes engine menu trigger", () => {
+test("lookupCardView renders 1-line collapsible original, Bob-style checkbox multi-engine stack, and inline TTS bar", () => {
   const choice = makeChoice("microsoft");
   const opts: PopoverOpenOptions = {
-    text: "A clear record makes the change easier to follow",
-    sentence: "A clear record makes the change easier to follow when revising.",
+    text: "A clear record makes the change easier to follow when revising complex drafts.",
+    sentence: "A clear record makes the change easier to follow when revising complex drafts.",
     rect: fakeRect(20, 40, 200, 22),
     sourceKind: "web",
     sourceUrl: "https://example.com/article",
@@ -110,26 +110,52 @@ test("lookupCardView renders clean popover without redundant default bar and exp
   const { document } = parseHTML(`<div>${view.html}</div>`);
   assert.ok(!view.html.includes("划词默认"));
   assert.ok(!view.html.includes("设为默认"));
+  // 单行可折叠原文条默认收起
+  const origBtn = document.querySelector("[data-act='toggle-orig']");
+  assert.ok(origBtn);
+  assert.equal(origBtn.getAttribute("aria-expanded"), "false");
+  assert.ok(!origBtn.classList.contains("expanded"));
+  // 引擎菜单触发器与复选框
   const trigger = document.querySelector("[data-act='toggle-engine-menu']");
   assert.ok(trigger);
   assert.match(trigger.textContent || "", /微软翻译/);
   assert.equal(document.querySelector("[role='menu']"), null);
+  assert.equal(document.querySelector("[data-act='compare']"), null);
 
+  // 展开原文 + 勾选两个引擎并行翻译 + 内联朗读条
+  choice.toggleEngine("google");
   const openView = lookupCardView(
     opts,
     data,
     {
       loading: false,
+      origExpanded: true,
       engineMenuOpen: true,
-      compareOpen: true,
-      compareEngine: "google",
-      compareResult: { ok: true, engine: "google", translation: "清楚记录更便于跟踪变更。" },
+      preferredEngine: "microsoft",
+      engineResults: {
+        microsoft: { engine: "microsoft", loading: false, data },
+        google: {
+          engine: "google",
+          loading: false,
+          data: { ok: true, engine: "google", engineLabel: "谷歌翻译", translation: "清楚记录更便于跟踪变更。" },
+        },
+      },
+      tts: { status: "playing", mode: "local", currentIndex: 1, total: 2, modelLabel: "Kokoro" },
     },
     choice,
   );
   const openDoc = parseHTML(`<div>${openView.html}</div>`).document;
+  assert.equal(openDoc.querySelector("[data-act='toggle-orig']")?.getAttribute("aria-expanded"), "true");
   assert.ok(openDoc.querySelector("[role='menu']"));
-  assert.ok(openView.html.includes("用这版"));
+  const checks = openDoc.querySelectorAll("[role='menuitemcheckbox'][aria-checked='true']");
+  assert.equal(checks.length, 2);
+  assert.equal(openDoc.querySelectorAll("[data-engine-block]").length, 2);
+  assert.ok(openDoc.querySelector("[data-adopt-engine='google']"));
+  assert.ok(openDoc.querySelector("[data-copy-engine='google']"));
+  assert.ok(openDoc.querySelector(".tts-bar"));
+  assert.match(openDoc.querySelector(".tts-bar")?.textContent || "", /Kokoro · 1\/2/);
+  assert.ok(openDoc.querySelector("[data-act='tts-toggle-pause']"));
+  assert.ok(openDoc.querySelector("[data-act='tts-stop']"));
 });
 
 test("translatedCardHtml preserves status text and bilingual save action", () => {

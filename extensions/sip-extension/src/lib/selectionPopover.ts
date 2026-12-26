@@ -1,21 +1,23 @@
 /**
- * [INPUT]: 原文和译文选区、卡片模板与 Sip 学习服务。
- * [OUTPUT]: 按选区朗读。支持按需展开自定义引擎切换菜单、在本次选区内交换两版译文，以及快速追问并将原文、译文与问题一并交给侧边栏/抽屉。复制、划线和重试使用切换后的结果。已存划线由读者决定是否更新译文。
- * [POS]: 网页与字幕共用的选区卡控制器，负责焦点、菜单关闭、追问交接、操作和异步回包。
+ * [INPUT]: 原文和译文选区、卡片模板、多引擎并行勾选与 Sip 学习服务。
+ * [OUTPUT]: 在同一卡片内联朗读（不再弹出悬浮窗）。支持单行折叠原文点击展开、Bob 式多引擎勾选并行对照与选用，以及快速追问并将原文、译文与问题一并交给侧边栏/抽屉。复制、划线和重试使用选用结果。
+ * [POS]: 网页与字幕共用的选区卡控制器，负责焦点、菜单关闭、并行请求、内联朗读与追问交接。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { readLocal } from "./voicePanel.ts";
 import { speakEnglishWithBestVoice } from "./companionPresentation.ts";
+import { createInlineTtsPlayer } from "./inlineTtsPlayer.ts";
 import type { TranslatedSelection } from "./selectionAnchor.ts";
-import { comparisonEngine, SELECTION_ENGINE_LABELS, type SelectionEngineChoice } from "./selectionEngineChoice.ts";
+import { SELECTION_ENGINE_LABELS, type SelectionEngineChoice } from "./selectionEngineChoice.ts";
 import { bindSavedEdits } from "./selectionSavedEdits.ts";
 import {
   computePopoverPosition,
   currentTranslation,
+  lookupTextResult,
   selectionLookup,
   isShortEnglishTerm,
   makeHighlightExternalId,
   type CardUiState,
+  type EngineLookupSlot,
   type PopoverOpenOptions,
 } from "./selectionPopoverModel.ts";
 import { lookupCardView, replacePopoverCardHtml, SELECTION_POPOVER_CSS, translatedCardHtml } from "./selectionPopoverView.ts";
@@ -25,6 +27,7 @@ import type {
   LookupResponse,
   SelectionAskPayload,
   SentenceAnalysisResponse,
+  TranslateEngine,
   WebHighlightItem,
   WordAtlasData,
   WordMemoryTipsResponse,
@@ -51,7 +54,12 @@ export class SelectionPopover {
   private cardState: CardUiState = { loading: false };
   private activeAudio: HTMLAudioElement | null = null;
   private requestSeq = 0;
-  private compareSeq = 0;
+  private copiedTimer: number | undefined;
+  private engineSeqs = new Map<TranslateEngine, number>();
+  private readonly ttsPlayer = createInlineTtsPlayer((tts) => {
+    this.cardState = { ...this.cardState, tts };
+    if (this.cardEl && this.currentOpts) this.renderCard(this.cardEl);
+  });
   private openedUrl = "";
   private previousFocus: HTMLElement | null = null;
   private pinned = false;
@@ -184,6 +192,7 @@ export class SelectionPopover {
   }
 
   private stopAudio(): void {
+    this.ttsPlayer.stop();
     if (this.activeAudio) {
       try {
         this.activeAudio.pause();
@@ -250,16 +259,27 @@ export class SelectionPopover {
     if (focused !== this.host) this.previousFocus = focused instanceof HTMLElement ? focused : null;
     this.stopAudio();
     this.requestSeq += 1;
-    this.compareSeq += 1;
+    this.engineSeqs.clear();
+    clearTimeout(this.copiedTimer);
     this.currentOpts = opts;
     this.openedUrl = location.href;
     this.engineChoice.begin();
     this.currentData = null;
     this.pinned = keepPinned;
     this.customPos = keepPos;
+    const activeEngines = this.engineChoice.activeEngines;
+    const engineResults: Partial<Record<TranslateEngine, EngineLookupSlot>> = {};
+    for (const eng of activeEngines) {
+      engineResults[eng] = { engine: eng, loading: !opts.translatedSelection, data: null };
+    }
     this.cardState = {
       loading: !opts.translatedSelection,
       atlasLoading: !opts.translatedSelection && isShortEnglishTerm(opts.text),
+      origExpanded: false,
+      engineResults,
+      preferredEngine: activeEngines[0],
+      copiedEngine: null,
+      tts: { status: "idle", currentIndex: 0, total: 0 },
       hlColor: "amber",
       pinned: this.pinned,
     };
@@ -281,7 +301,7 @@ export class SelectionPopover {
     card.addEventListener("click", (ev) => {
       if (!this.cardState.engineMenuOpen) return;
       const target = ev.target as HTMLElement | null;
-      if (target?.closest(".engine-menu, [data-act='toggle-engine-menu']")) return;
+      if (target?.closest(".engine-menu, [data-act='toggle-engine-menu'], [data-engine]")) return;
       this.cardState = { ...this.cardState, engineMenuOpen: false };
       this.renderCard(card);
     });
@@ -365,6 +385,8 @@ export class SelectionPopover {
     this.pinned = false;
     this.customPos = null;
     this.requestSeq += 1;
+    this.engineSeqs.clear();
+    clearTimeout(this.copiedTimer);
     this.stopAudio();
     this.currentOpts = null;
     this.currentData = null;
@@ -407,12 +429,91 @@ export class SelectionPopover {
     }
   }
 
+  private async fetchSingleEngine(
+    card: HTMLElement,
+    opts: PopoverOpenOptions,
+    engine: TranslateEngine,
+    isPrimary: boolean,
+    parentSeq: number,
+  ): Promise<void> {
+    const engSeq = (this.engineSeqs.get(engine) ?? 0) + 1;
+    this.engineSeqs.set(engine, engSeq);
+    const startedUrl = this.openedUrl;
+    const isTerm = isShortEnglishTerm(opts.text);
+    const phraseCandidates =
+      isPrimary && isTerm && opts.sentence ? extractPhraseCandidates(opts.sentence, opts.text) : [];
+
+    const currentResults = { ...(this.cardState.engineResults ?? {}) };
+    currentResults[engine] = { engine, loading: true, data: null };
+    this.cardState = {
+      ...this.cardState,
+      engineResults: currentResults,
+      ...(isPrimary ? { loading: true } : {}),
+    };
+    this.renderCard(card);
+
+    let res: LookupResponse;
+    try {
+      res = await sendBgMessage<LookupResponse>({
+        ...selectionLookup(opts, engine),
+        ...(phraseCandidates.length ? { phraseCandidates } : {}),
+      });
+      if (
+        parentSeq !== this.requestSeq ||
+        engSeq !== this.engineSeqs.get(engine) ||
+        location.href !== startedUrl ||
+        !this.engineChoice.activeEngines.includes(engine)
+      ) {
+        return;
+      }
+      if (isPrimary && isTerm && res && !res.ok && !res.offline && res.errorCode !== "dictionary_miss") {
+        const local = await sendBgMessage<LookupResponse>({
+          type: "SIP_LOOKUP",
+          text: opts.text,
+          offlineOnly: true,
+        }).catch(() => null);
+        if (
+          parentSeq !== this.requestSeq ||
+          engSeq !== this.engineSeqs.get(engine) ||
+          location.href !== startedUrl
+        ) {
+          return;
+        }
+        if (local?.engine === "offline" || local?.errorCode === "dictionary_miss") res = local;
+      }
+    } catch (e) {
+      if (
+        parentSeq !== this.requestSeq ||
+        engSeq !== this.engineSeqs.get(engine) ||
+        location.href !== startedUrl ||
+        !this.engineChoice.activeEngines.includes(engine)
+      ) {
+        return;
+      }
+      res = {
+        ok: false,
+        error: e instanceof Error ? e.message : "查询失败，请确认 Sip 客户端已运行",
+      };
+    }
+
+    const nextResults = { ...(this.cardState.engineResults ?? {}) };
+    nextResults[engine] = { engine, loading: false, data: res };
+    const preferred = this.cardState.preferredEngine ?? this.engineChoice.current;
+    if (isPrimary || preferred === engine || !this.currentData) {
+      this.currentData = res;
+    }
+    this.cardState = {
+      ...this.cardState,
+      engineResults: nextResults,
+      ...(isPrimary ? { loading: false } : {}),
+    };
+    this.renderCard(card);
+  }
+
   private async fetchLookup(card: HTMLElement, opts: PopoverOpenOptions): Promise<void> {
     const seq = ++this.requestSeq;
     const startedUrl = this.openedUrl;
     const isTerm = isShortEnglishTerm(opts.text);
-    const phraseCandidates =
-      isTerm && opts.sentence ? extractPhraseCandidates(opts.sentence, opts.text) : [];
 
     if (isTerm) {
       this.cardState = { ...this.cardState, atlasLoading: true };
@@ -433,38 +534,32 @@ export class SelectionPopover {
         });
     }
 
-    try {
-      let res = await sendBgMessage<LookupResponse>({
-        ...selectionLookup(opts, this.engineChoice.current),
-        phraseCandidates,
-      });
-      if (seq !== this.requestSeq || location.href !== startedUrl) return;
-      if (isTerm && res && !res.ok && !res.offline && res.errorCode !== "dictionary_miss") {
-        const local = await sendBgMessage<LookupResponse>({
-          type: "SIP_LOOKUP", text: opts.text, offlineOnly: true,
-        }).catch(() => null);
-        if (seq !== this.requestSeq || location.href !== startedUrl) return;
-        if (local?.engine === "offline" || local?.errorCode === "dictionary_miss") res = local;
-      }
-      this.currentData = res;
-      this.cardState = { ...this.cardState, loading: false };
-      this.renderCard(card);
-    } catch (e) {
-      if (seq !== this.requestSeq || location.href !== startedUrl) return;
-      this.currentData = {
-        ok: false,
-        error: e instanceof Error ? e.message : "查询失败，请确认 Sip 客户端已运行",
-      };
-      this.cardState = { ...this.cardState, loading: false };
-      this.renderCard(card);
-    }
+    const engines = this.engineChoice.activeEngines.length
+      ? [...this.engineChoice.activeEngines]
+      : [this.engineChoice.current];
+    await Promise.all(
+      engines.map((eng, idx) => this.fetchSingleEngine(card, opts, eng, idx === 0, seq)),
+    );
   }
 
   private async retryLookup(card: HTMLElement, opts: PopoverOpenOptions): Promise<void> {
-    this.compareSeq += 1;
+    const engines = this.engineChoice.activeEngines.length
+      ? [...this.engineChoice.activeEngines]
+      : [this.engineChoice.current];
+    const engineResults: Partial<Record<TranslateEngine, EngineLookupSlot>> = {};
+    for (const eng of engines) {
+      engineResults[eng] = { engine: eng, loading: true, data: null };
+    }
     this.cardState = {
-      ...this.cardState, loading: true, statusText: undefined, statusTone: undefined,
-      compareOpen: false, compareResult: null, compareEngine: undefined, compareLoading: false,
+      ...this.cardState,
+      loading: true,
+      engineResults,
+      statusText: undefined,
+      statusTone: undefined,
+      compareOpen: false,
+      compareResult: null,
+      compareEngine: undefined,
+      compareLoading: false,
       translationMessage: undefined,
     };
     this.renderCard(card);
@@ -670,32 +765,127 @@ export class SelectionPopover {
       this.cardState = { ...this.cardState, pinned: this.pinned };
       this.renderCard(card);
     });
+    card.querySelector("[data-act='toggle-orig']")?.addEventListener("click", () => {
+      this.cardState = { ...this.cardState, origExpanded: !this.cardState.origExpanded };
+      this.renderCard(card);
+    });
     card.querySelector("[data-act='toggle-engine-menu']")?.addEventListener("click", () => {
       this.cardState = { ...this.cardState, engineMenuOpen: !this.cardState.engineMenuOpen };
       this.renderCard(card);
     });
+    const removeEngine = (engine: TranslateEngine) => {
+      const res = this.engineChoice.toggleEngine(engine);
+      if (!res.changed) return;
+      const nextResults = { ...(this.cardState.engineResults ?? {}) };
+      delete nextResults[engine];
+      const nextPrimary = this.engineChoice.current;
+      const nextPreferred =
+        this.cardState.preferredEngine === engine ? nextPrimary : this.cardState.preferredEngine ?? nextPrimary;
+      const nextData = nextResults[nextPreferred]?.data ?? nextResults[nextPrimary]?.data ?? this.currentData;
+      this.currentData = nextData;
+      this.cardState = {
+        ...this.cardState,
+        engineResults: nextResults,
+        preferredEngine: nextPreferred,
+        loading: nextResults[nextPrimary]?.loading ?? false,
+        translationMessage: undefined,
+      };
+      this.renderCard(card);
+    };
     card.querySelectorAll<HTMLButtonElement>("[data-engine]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const engine = normalizeSelectionTranslateEngine(btn.dataset.engine);
-        this.cardState = { ...this.cardState, engineMenuOpen: false };
-        if (engine && this.engineChoice.select(engine)) void this.retryLookup(card, opts);
-        else this.renderCard(card);
+        if (!engine) return;
+        const already = this.engineChoice.activeEngines.includes(engine);
+        if (already) {
+          removeEngine(engine);
+          return;
+        }
+        const toggled = this.engineChoice.toggleEngine(engine);
+        if (!toggled.changed) return;
+        const nextResults = { ...(this.cardState.engineResults ?? {}) };
+        nextResults[engine] = { engine, loading: true, data: null };
+        this.cardState = { ...this.cardState, engineResults: nextResults };
+        this.renderCard(card);
+        void this.fetchSingleEngine(card, opts, engine, false, this.requestSeq);
+      });
+    });
+    card.querySelectorAll<HTMLButtonElement>("[data-remove-engine]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const engine = normalizeSelectionTranslateEngine(btn.dataset.removeEngine);
+        if (engine) removeEngine(engine);
+      });
+    });
+    card.querySelectorAll<HTMLButtonElement>("[data-adopt-engine]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const engine = normalizeSelectionTranslateEngine(btn.dataset.adoptEngine);
+        if (!engine) return;
+        const slot = this.cardState.engineResults?.[engine];
+        if (!slot?.data || !lookupTextResult(slot.data)) return;
+        this.engineChoice.setPrimary(engine);
+        this.currentData = slot.data;
+        this.cardState = {
+          ...this.cardState,
+          preferredEngine: engine,
+          statusText: undefined,
+          translationMessage: undefined,
+        };
+        this.renderCard(card);
+      });
+    });
+    card.querySelectorAll<HTMLButtonElement>("[data-retry-engine]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const engine = normalizeSelectionTranslateEngine(btn.dataset.retryEngine);
+        if (!engine) return;
+        const isPrimary = this.engineChoice.activeEngines[0] === engine;
+        void this.fetchSingleEngine(card, opts, engine, isPrimary, this.requestSeq);
+      });
+    });
+    card.querySelectorAll<HTMLButtonElement>("[data-copy-engine]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const engine = normalizeSelectionTranslateEngine(btn.dataset.copyEngine);
+        if (!engine) return;
+        const txt = lookupTextResult(this.cardState.engineResults?.[engine]?.data);
+        if (!txt) return;
+        const copied = await navigator.clipboard?.writeText(txt).then(() => true, () => false);
+        if (this.currentOpts !== opts || location.href !== this.openedUrl) return;
+        if (copied) {
+          clearTimeout(this.copiedTimer);
+          this.cardState = { ...this.cardState, copiedEngine: engine };
+          this.renderCard(card);
+          this.copiedTimer = window.setTimeout(() => {
+            if (this.cardState.copiedEngine === engine) {
+              this.cardState = { ...this.cardState, copiedEngine: null };
+              if (this.cardEl && this.currentOpts === opts) this.renderCard(this.cardEl);
+            }
+          }, 1400);
+        } else {
+          this.cardState = { ...this.cardState, statusText: "未能复制，请选中文字复制", statusTone: "err" };
+          this.renderCard(card);
+        }
       });
     });
     const followupInput = card.querySelector<HTMLInputElement>("[data-role='quick-followup']");
     if (followupInput) {
+      let warmedOnType = false;
       followupInput.addEventListener("input", () => {
         this.cardState.followupDraft = followupInput.value;
         card.querySelector<HTMLButtonElement>("[data-act='followup-send']")?.classList.toggle(
           "has-text",
           Boolean(followupInput.value.trim()),
         );
+        if (!warmedOnType && followupInput.value.trim()) {
+          warmedOnType = true;
+          void sendBgMessage({ type: "SIP_AI_WARM" }).catch(() => {});
+        }
       });
     }
     card.querySelector("[data-act='followup-send']")?.addEventListener("click", () => {
-      const translation = (currentTranslation(this.currentData, this.cardState) || this.currentData?.dict?.meaning || "").trim() || undefined;
+      const preferredEng = this.cardState.preferredEngine ?? this.engineChoice.current;
+      const preferredData = this.cardState.engineResults?.[preferredEng]?.data ?? this.currentData;
+      const translation = (currentTranslation(this.currentData, this.cardState) || preferredData?.dict?.meaning || "").trim() || undefined;
       const engineLabel = translation
-        ? (this.currentData?.engineLabel || this.currentData?.engine || SELECTION_ENGINE_LABELS[this.engineChoice.current])
+        ? (preferredData?.engineLabel || preferredData?.engine || SELECTION_ENGINE_LABELS[preferredEng])
         : undefined;
       const question = (this.cardState.followupDraft ?? "").trim() || undefined;
       const payload: SelectionAskPayload = {
@@ -772,39 +962,6 @@ export class SelectionPopover {
       });
     });
 
-    card.querySelector("[data-act='compare']")?.addEventListener("click", async () => {
-      const compareSeq = ++this.compareSeq;
-      if (this.cardState.compareOpen) {
-        this.cardState = { ...this.cardState, compareOpen: false, compareResult: null, compareLoading: false };
-        this.renderCard(card);
-        return;
-      }
-      const engine = comparisonEngine(this.engineChoice.current, data?.engine);
-      this.cardState = { ...this.cardState, compareOpen: true, compareEngine: engine, compareLoading: true };
-      this.renderCard(card);
-      const res = await sendBgMessage<LookupResponse>(selectionLookup(opts, engine)).catch(() => null);
-      if (compareSeq !== this.compareSeq || this.currentOpts !== opts || location.href !== this.openedUrl) return;
-      this.cardState = {
-        ...this.cardState,
-        compareLoading: false,
-        compareResult: res,
-      };
-      this.renderCard(card);
-    });
-
-    card.querySelector("[data-act='use-comparison']")?.addEventListener("click", () => {
-      const { compareResult, compareEngine, loading, savingHighlight, updatingTranslation } = this.cardState;
-      if (loading || savingHighlight || updatingTranslation || !compareEngine || !compareResult?.ok) return;
-      const previous = this.engineChoice.current;
-      this.engineChoice.select(compareEngine);
-      this.cardState = {
-        ...this.cardState, compareEngine: previous, compareResult: this.currentData,
-        statusText: undefined, translationMessage: undefined,
-      };
-      this.currentData = compareResult;
-      this.renderCard(card);
-    });
-
     card.querySelector("[data-act='save-phrase']")?.addEventListener("click", async () => {
       if (!data?.phrase) return;
       const res = await sendBgMessage<{ ok?: boolean }>({
@@ -842,8 +999,13 @@ export class SelectionPopover {
     card.querySelector("[data-act='close']")?.addEventListener("click", () => this.hide());
     card.querySelector("[data-act='speak']")?.addEventListener("click", (event) => {
       if (!event.isTrusted) return;
-      if (isShortEnglishTerm(opts.text)) speakText(opts.text);
-      else readLocal("selection",opts.text);
+      this.ttsPlayer.toggle(opts.text, isShortEnglishTerm(opts.text));
+    });
+    card.querySelector("[data-act='tts-toggle-pause']")?.addEventListener("click", () => {
+      this.ttsPlayer.pauseOrResume();
+    });
+    card.querySelector("[data-act='tts-stop']")?.addEventListener("click", () => {
+      this.ttsPlayer.stop();
     });
     card.querySelector("[data-act='toggle-contexts']")?.addEventListener("click", () => {
       this.cardState = { ...this.cardState, contextsOpen: !this.cardState.contextsOpen };

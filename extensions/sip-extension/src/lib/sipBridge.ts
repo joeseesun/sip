@@ -574,6 +574,8 @@ export async function askPageStream(
   let providerId: string | undefined;
   let model: string | undefined;
   let durationMs: number | undefined;
+  let ttftMs: number | undefined;
+  let cached: boolean | undefined;
   let finalResult: PageAskResponse | null = null;
 
   const dispatchBlock = (block: string) => {
@@ -610,6 +612,8 @@ export async function askPageStream(
     } else if (eventName === "done") {
       const finalAnswer = typeof data.answer === "string" && data.answer.trim() ? data.answer : answer.trim();
       durationMs = typeof data.durationMs === "number" ? data.durationMs : durationMs;
+      ttftMs = typeof data.ttftMs === "number" ? data.ttftMs : ttftMs;
+      cached = typeof data.cached === "boolean" ? data.cached : cached;
       engineLabel = typeof data.engineLabel === "string" ? data.engineLabel : engineLabel;
       isCli = typeof data.isCli === "boolean" ? data.isCli : isCli;
       providerId = typeof data.providerId === "string" ? data.providerId : providerId;
@@ -621,6 +625,8 @@ export async function askPageStream(
         isCli,
         providerId,
         model,
+        ttftMs,
+        cached,
         durationMs,
       };
     } else if (eventName === "error") {
@@ -648,9 +654,39 @@ export async function askPageStream(
 
   if (finalResult) return finalResult;
   if (answer.trim()) {
-    return { ok: true, answer: answer.trim(), engineLabel, isCli, providerId, model, durationMs };
+    return { ok: true, answer: answer.trim(), engineLabel, isCli, providerId, model, ttftMs, cached, durationMs };
   }
   return { ok: false, error: "未收到有效流式回答" };
+}
+
+/** Fire-and-forget bridge pre-warm for CLI/ACP process pools and API TLS sockets. */
+export async function warmBridgeAi(payload?: {
+  providerId?: string;
+  model?: string;
+}): Promise<boolean> {
+  try {
+    const settings = await loadSettings();
+    if (!settings.token) return false;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 3000);
+    try {
+      const res = await fetch(`${normalizeBridgeUrl(settings.bridgeUrl)}/api/ext/ai/warm`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${settings.token}`,
+          "X-Sip-Extension": "1",
+        },
+        body: JSON.stringify(payload ?? {}),
+        signal: ac.signal,
+      });
+      return res.ok;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return false;
+  }
 }
 
 export async function importPdfUrl(

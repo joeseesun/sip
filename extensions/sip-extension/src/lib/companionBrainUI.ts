@@ -364,7 +364,9 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
   function formatTraceSummary(item: CompanionQuestion): string {
     if (!item.engineLabel) return "";
     const parts = [escapeHtml(item.engineLabel)];
-    if (typeof item.ttftMs === "number" && item.ttftMs > 0) {
+    if (item.cached) {
+      parts.push("秒出");
+    } else if (typeof item.ttftMs === "number" && item.ttftMs > 0) {
       parts.push(`首字 ${(item.ttftMs / 1000).toFixed(1)}s`);
     }
     if (typeof item.durationMs === "number" && item.durationMs > 0) {
@@ -374,6 +376,22 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
       parts.push(`${item.answer.length} 字`);
     }
     return parts.join(" · ");
+  }
+
+  let lastExtWarmKey = "";
+  let lastExtWarmAt = 0;
+  function warmActiveModel(): void {
+    const m = currentModel();
+    const key = `${m?.providerId ?? ""}|${m?.model ?? ""}`;
+    const now = Date.now();
+    if (key === lastExtWarmKey && now - lastExtWarmAt < 5000) return;
+    lastExtWarmKey = key;
+    lastExtWarmAt = now;
+    void sendBgMessage({
+      type: "SIP_AI_WARM",
+      ...(m?.providerId ? { providerId: m.providerId } : {}),
+      ...(m?.model ? { model: m.model } : {}),
+    }).catch(() => {});
   }
 
   function updateJumpPill(visible: boolean, isStreaming: boolean): void {
@@ -948,6 +966,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
         if (page) {
           if (!catalog) void loadCatalog();
           if (!ambient) void runAmbient();
+          if (activeTab === "ai") warmActiveModel();
           if (activeTab === "notes") void loadHighlights();
           if (activeTab === "vocab") void runVocabScan();
         }
@@ -1891,6 +1910,9 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
       });
       const canAsk = Boolean((pageCtx && attachPage && pageReadingText(pageCtx).trim()) || extraContexts.length > 0);
       if (canAsk) voice.attach(askInput, session);
+      askInput.addEventListener("focus", () => {
+        warmActiveModel();
+      });
       askInput.addEventListener("keydown", () => {
         markComposerTyping();
       });
@@ -2452,6 +2474,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
           type: "SIP_SAVE_SETTINGS",
           patch: { companionModelKey: selectedModelKey, companionEffort: selectedEffort },
         });
+        warmActiveModel();
         renderedStatus(cur ? `已切换：${cur.shortLabel}` : "已切换模型");
       }),
     );

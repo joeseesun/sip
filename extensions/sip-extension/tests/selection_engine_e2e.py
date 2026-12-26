@@ -1,6 +1,6 @@
 """
 [INPUT]: 构建后的 Chrome MV3、Playwright 和翻译失败回环夹具。
-[OUTPUT]: 验证选区卡无蓝框、无「划词默认」冗余栏、按需自定义引擎菜单切换、对比避开相同服务与交换结果，以及快速追问打开伴读抽屉/侧栏并带入译文轮次。
+[OUTPUT]: 验证选区卡无蓝框、单行可折叠原文、Bob 式多引擎勾选并行对照与持久化、选用结果不重查、卡片内联朗读不弹新悬浮窗，以及快速追问交接。
 [POS]: 从扩展界面操作实际浏览器存储。隔离用户配置、桌面端和外部请求。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
@@ -26,17 +26,16 @@ def open_engine_menu(card):
     trigger = card.locator("[data-act='toggle-engine-menu']")
     if trigger.get_attribute("aria-expanded") != "true":
         trigger.click()
-    menu = card.get_by_role("menu", name="切换翻译引擎")
+    menu = card.get_by_role("menu", name="选择翻译引擎")
     expect(menu).to_be_visible()
     return menu
 
 
-def choose(page, card, engine):
+def toggle_engine(card, engine):
     menu = open_engine_menu(card)
     button = menu.locator(f"[data-engine='{engine}']")
-    button.focus()
-    page.keyboard.press("Enter")
-    expect(menu).to_have_count(0)
+    button.click()
+    return menu
 
 
 def close(page, card):
@@ -63,7 +62,6 @@ def run(extension, evidence):
             page = context.pages[0]
             worker = context.service_workers[0] if context.service_workers else context.wait_for_event("serviceworker")
             set_settings(worker, origin, translateEngine="microsoft", inputTranslateEnabled=True, youtubeDualSubEnabled=True)
-            initial = read_settings(worker)
             open_article(page, origin)
             card = select(page, "#quote-second")
             expect(card).to_be_focused()
@@ -71,62 +69,77 @@ def run(extension, evidence):
             expect(card.get_by_text("划词默认")).to_have_count(0)
             expect(card.get_by_text("设为默认")).to_have_count(0)
             expect(card.get_by_text("跟随网页")).to_have_count(0)
+            expect(card.get_by_role("button", name="对比", exact=True)).to_have_count(0)
+            # 原文默认单行折叠，点击可展开再收起
+            orig = card.locator("[data-act='toggle-orig']")
+            expect(orig).to_be_visible()
+            expect(orig).to_have_attribute("aria-expanded", "false")
+            orig.click()
+            expect(orig).to_have_attribute("aria-expanded", "true")
+            page.screenshot(path=evidence / "01-expanded-orig.png")
+            orig.click()
+            expect(orig).to_have_attribute("aria-expanded", "false")
+
             expect(card.get_by_text(PRIMARY, exact=True)).to_be_visible()
             expect(card.locator("[data-act='toggle-engine-menu']")).to_contain_text("翻译 · 微软翻译")
             assert bridge["lookups"][-1]["engine"] == "microsoft"
             page.screenshot(path=evidence / "01-clean-popover-no-blue-ring.png")
 
-            # 按需展开自定义菜单临时切换，不修改存储偏好
+            # 点击内联朗读：在同卡片内出现朗读条，不创建第二个 .sip-ext-root 浮层
+            roots_before = page.locator("aside.sip-ext-root").count()
+            card.get_by_role("button", name="内联朗读选文", exact=True).click()
+            expect(card.locator(".tts-bar")).to_be_visible()
+            assert page.locator("aside.sip-ext-root").count() == roots_before
+            page.screenshot(path=evidence / "02-inline-tts.png")
+            card.get_by_role("button", name="停止朗读").first.click()
+            expect(card.locator(".tts-bar")).to_have_count(0)
+
+            # Bob 式多引擎勾选：勾选谷歌立即并行翻译，显示两张堆叠卡片
             menu = open_engine_menu(card)
-            expect(menu.get_by_role("menuitemradio", name="谷歌", exact=True)).to_be_visible()
-            expect(menu.get_by_role("menuitemradio", name="微软", exact=True)).to_be_visible()
-            page.screenshot(path=evidence / "02-engine-menu-open.png")
+            expect(menu.get_by_role("menuitemcheckbox", name="微软")).to_have_attribute("aria-checked", "true")
+            expect(menu.get_by_role("menuitemcheckbox", name="谷歌")).to_have_attribute("aria-checked", "false")
+            menu.locator("[data-engine='google']").click()
+            expect(menu.locator("[data-engine='google']")).to_have_attribute("aria-checked", "true")
+            expect(card.locator("[data-engine-block='microsoft']")).to_be_visible()
+            expect(card.locator("[data-engine-block='google']")).to_be_visible()
+            expect(card.locator("[data-engine-block='microsoft']").get_by_text(PRIMARY, exact=True)).to_be_visible()
+            expect(card.locator("[data-engine-block='google']").get_by_text(COMPARISON, exact=True)).to_be_visible()
+            page.screenshot(path=evidence / "02-multi-engine-bob.png")
             # Esc 先收起菜单而不关闭卡片
             page.keyboard.press("Escape")
             expect(menu).to_have_count(0)
             expect(card).to_be_visible()
             expect(card.locator("[data-act='toggle-engine-menu']")).to_be_focused()
+            expect(card.locator("[data-act='toggle-engine-menu']")).to_contain_text("已选 2 个引擎")
 
-            choose(page, card, "google")
-            expect(card.get_by_text(COMPARISON, exact=True)).to_be_visible()
-            expect(card.locator("[data-act='toggle-engine-menu']")).to_contain_text("翻译 · 微软翻译")
-            assert read_settings(worker) == initial
-            close(page, card)
-
-            # 在设置里固定划词默认引擎后，卡片仍保持精简并按默认请求
-            worker.evaluate("""async ([key, engine]) => {
-              const all = await chrome.storage.local.get(key);
-              await chrome.storage.local.set({ [key]: { ...all[key], selectionTranslateEngine: engine } });
-            }""", [KEY, "google"])
-            page.reload()
-            expect(page.get_by_role("button", name="Sip 快捷菜单")).to_be_visible()
-            card = select(page, "#quote-second")
-            expect(card.get_by_text(COMPARISON, exact=True)).to_be_visible()
-            assert bridge["lookups"][-1]["engine"] == "google"
-            # 请求谷歌，实际返回微软。用第三家对比，不重复请求前两家。
-            card.get_by_role("button", name="对比", exact=True).click()
-            adopt = card.get_by_role("button", name="用这版", exact=True)
-            expect(adopt).to_be_visible()
-            assert bridge["lookups"][-1]["engine"] == "bilibili"
+            # 选用第二版不重新请求
             queries = len(bridge["lookups"])
-            adopt.focus()
-            page.keyboard.press("Enter")
-            expect(card.locator(".main-tr")).to_have_text(PRIMARY)
-            expect(adopt).to_be_focused()
-            expect(card.get_by_role("button", name="复制", exact=True)).to_be_enabled()
+            adopt = card.locator("[data-adopt-engine='google']")
+            expect(adopt).to_be_visible()
             adopt.click()
-            expect(card.locator(".main-tr")).to_have_text(COMPARISON)
+            expect(card.locator("[data-engine-block='google'] .main-tr")).to_have_text(COMPARISON)
+            expect(card.locator("[data-engine-block='microsoft'] .tr-adopt")).to_be_visible()
             assert len(bridge["lookups"]) == queries
-            assert read_settings(worker)["selectionTranslateEngine"] == "google"
-            print("PASS clean popover, no blue outline, menu toggle, Escape layered close, compare & swap")
-
-            choose(page, card, "ai")
-            expect(adopt).to_have_count(0)
-            card.get_by_role("button", name="对比", exact=True).click()
-            expect(card.get_by_text("对比 · 微软翻译", exact=True)).to_be_visible()
-            expect(card.get_by_text(COMPARISON, exact=True)).to_be_visible()
-            assert read_settings(worker)["selectionTranslateEngine"] == "google"
+            assert read_settings(worker)["selectionEngines"] == ["microsoft", "google"]
             close(page, card)
+
+            # 新开选区自动按已勾选的两引擎并行翻译
+            before_reopen = len(bridge["lookups"])
+            card = select(page, "#para-two")
+            expect(card.locator("[data-engine-block='microsoft']")).to_be_visible()
+            expect(card.locator("[data-engine-block='google']")).to_be_visible()
+            expect(card.locator("[data-engine-block='google']")).to_contain_text(COMPARISON)
+            recent_engines = {r["engine"] for r in bridge["lookups"][before_reopen:]}
+            assert {"microsoft", "google"}.issubset(recent_engines), recent_engines
+            # 从块头直接移除谷歌，恢复单引擎视图并更新持久化
+            card.locator("[data-remove-engine='google']").click()
+            expect(card.locator("[data-engine-block]")).to_have_count(0)
+            expect(card.locator(".main-tr")).to_have_text(PRIMARY)
+            expect(card.locator("[data-act='toggle-engine-menu']")).to_contain_text("翻译 · 微软翻译")
+            assert read_settings(worker)["selectionEngines"] is None
+            close(page, card)
+
+            print("PASS 1-line collapsible original, inline TTS, Bob multi-engine parallel & persistence")
 
             mode(page, "仅译")
             expect(page.locator("#para-one > .sip-ext-tr")).to_have_text(PRIMARY)
@@ -150,7 +163,7 @@ def run(extension, evidence):
             page.bring_to_front()
             worker.evaluate("""async ([key, engine]) => {
               const all = await chrome.storage.local.get(key);
-              await chrome.storage.local.set({ [key]: { ...all[key], selectionTranslateEngine: engine } });
+              await chrome.storage.local.set({ [key]: { ...all[key], selectionTranslateEngine: engine, selectionEngines: null } });
             }""", [KEY, None])
             open_article(page, origin)
             card = select(page, "#para-two")
@@ -175,10 +188,6 @@ def run(extension, evidence):
             page.screenshot(path=evidence / "03-pinned-and-dragged.png")
             before_lookups = len(bridge["lookups"])
             card.get_by_role("button", name="重新翻译", exact=True).click()
-            page.wait_for_function(
-                "(expected) => true",
-                arg=before_lookups,
-            )
             expect(card.get_by_text(PRIMARY, exact=True)).to_be_visible()
             assert len(bridge["lookups"]) == before_lookups + 1
             print("PASS pin keeps open on outside click, drag repositions, regenerate retries lookup")
@@ -188,7 +197,6 @@ def run(extension, evidence):
             followup.fill("啥意思")
             followup.press("Enter")
             expect(card).to_have_count(0)
-            # 无侧栏环境下回退网页抽屉；若 Chrome 允许 sidePanel.open 则由后台接管
             page.wait_for_timeout(200)
             print("PASS quick followup handoff closes popover cleanly")
         finally:
@@ -196,7 +204,7 @@ def run(extension, evidence):
 
 
 if __name__ == "__main__":
-    parser = ArgumentParser(description="核验精简选区卡、自定义引擎菜单与快速追问交接")
+    parser = ArgumentParser(description="核验精简选区卡、Bob 多引擎并行与内联朗读")
     parser.add_argument("--extension", type=Path, default=Path(".output/chrome-mv3"))
     parser.add_argument("--evidence", type=Path, required=True)
     args = parser.parse_args()

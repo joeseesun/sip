@@ -4,6 +4,7 @@
  * [POS]: 网页划线与选区卡复用几何和来源判断。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import type { InlineTtsState } from "./inlineTtsPlayer.ts";
 import type { TranslatedSelection } from "./selectionAnchor.ts";
 import type {
   LookupResponse,
@@ -15,11 +16,36 @@ import type {
   WordMemoryTipsResponse,
 } from "./types.ts";
 
+export interface EngineLookupSlot {
+  engine: TranslateEngine;
+  loading: boolean;
+  data: LookupResponse | null;
+}
+
 export function lookupTextResult(data: LookupResponse | null | undefined): string {
   return data?.ok ? data.translation?.trim() || data.meaning?.trim() || "" : "";
 }
 
 export function currentTranslation(data: LookupResponse | null, state: CardUiState): string {
+  if (state.engineResults) {
+    if (state.preferredEngine) {
+      const slot = state.engineResults[state.preferredEngine];
+      if (slot && !slot.loading) {
+        const preferred = lookupTextResult(slot.data);
+        if (preferred) return preferred;
+      }
+    }
+    if (!state.loading) {
+      const primary = lookupTextResult(data);
+      if (primary) return primary;
+    }
+    for (const slot of Object.values(state.engineResults)) {
+      if (slot && !slot.loading) {
+        const text = lookupTextResult(slot.data);
+        if (text) return text;
+      }
+    }
+  }
   if (state.loading) return "";
   return lookupTextResult(data) || lookupTextResult(state.compareResult);
 }
@@ -155,6 +181,11 @@ export interface CardUiState {
   compareResult?: LookupResponse | null;
   compareLoading?: boolean;
   engineMenuOpen?: boolean;
+  origExpanded?: boolean;
+  engineResults?: Partial<Record<TranslateEngine, EngineLookupSlot>>;
+  preferredEngine?: TranslateEngine;
+  copiedEngine?: TranslateEngine | null;
+  tts?: InlineTtsState;
   followupDraft?: string;
   pinned?: boolean;
   dragging?: boolean;

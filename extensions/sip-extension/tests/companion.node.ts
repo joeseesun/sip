@@ -46,6 +46,7 @@ function fixtures(t: TestContext, sends?: (message: Record<string, unknown>) => 
         if (message.type === "SIP_AI_CATALOG") return { ok: false };
         if (message.type === "SIP_AMBIENT_SEARCH") return { ok: true, connections: [], hits: [] };
         if (message.type === "SIP_SAVE_SETTINGS") return { ok: true };
+        if (message.type === "SIP_AI_WARM") return { ok: true };
         assert.ok(sends, "unexpected request from fixture");
         return await sends(message);
       },
@@ -186,6 +187,7 @@ test("同步 Sip 本机 CLI Agent 与云端模型并在提问时透传 providerI
         if (message.type === "SIP_GET_SETTINGS") return {};
         if (message.type === "SIP_AMBIENT_SEARCH") return { ok: true, connections: [], hits: [] };
         if (message.type === "SIP_SAVE_SETTINGS") return { ok: true };
+        if (message.type === "SIP_AI_WARM") return { ok: true };
         if (message.type === "SIP_AI_CATALOG") {
           return {
             ok: true,
@@ -749,4 +751,44 @@ test("AI 回答渲染 Markdown 并消费已发送的选文引用", async (t) => 
   assert.equal(mdEl.querySelector("strong")?.textContent, "译法拆解");
   assert.equal(mdEl.querySelector("ul li code")?.textContent, "工作流");
   assert.equal(mdEl.textContent?.includes("**译法拆解**"), false);
+});
+
+test("createStreamPacer 首包零延迟直出，且 cached 回答在 trace 显示秒出并触发 SIP_AI_WARM", async (t) => {
+  const { createStreamPacer } = await import("../src/lib/companionStreaming.ts");
+  const emitted: string[] = [];
+  const pacer = createStreamPacer((txt) => emitted.push(txt));
+  const burst = "这是一段超过三十二个字符的首个流式响应分片，用于验证浏览器侧栏零延迟首字直出能力。";
+  pacer.setTarget(burst, true);
+  assert.ok(emitted.length >= 1 && emitted[0].length > 0, "expected synchronous first-token emit");
+  assert.ok(burst.startsWith(emitted[0]));
+  pacer.dispose();
+
+  const warmCalls: Record<string, unknown>[] = [];
+  const { root, element, window } = fixtures(t, (message) => {
+    if (message.type === "SIP_AI_ASK") {
+      return { ok: true, answer: "缓存秒回答案", engineLabel: "AI · fast", cached: true, ttftMs: 2, durationMs: 2 };
+    }
+    return { ok: true };
+  });
+  const g = globalThis as unknown as { browser: { runtime: { sendMessage: (m: Record<string, unknown>) => Promise<unknown> } } };
+  const origSend = g.browser.runtime.sendMessage;
+  g.browser.runtime.sendMessage = async (m) => {
+    if (m.type === "SIP_AI_WARM") {
+      warmCalls.push(m);
+      return { ok: true };
+    }
+    return await origSend(m);
+  };
+  const ui = mountCompanionBrainUI({ root, getPageContext: async () => source("warm") });
+  t.after(ui.dispose);
+  await settle();
+  await settle();
+  assert.ok(warmCalls.length >= 1, "expected SIP_AI_WARM on AI tab load");
+  const input = element<HTMLTextAreaElement>("textarea[name='q']");
+  input.value = "总结";
+  input.dispatchEvent(new window.Event("input"));
+  element<HTMLFormElement>("form[data-form='ask']").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle();
+  await settle();
+  assert.match(root.querySelector("[data-stream-trace]")?.textContent ?? "", /秒出/);
 });

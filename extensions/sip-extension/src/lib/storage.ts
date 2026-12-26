@@ -8,6 +8,7 @@ import {
   AI_SCENARIO_IDS,
   DEFAULT_EXT_SETTINGS,
   normalizeSelectionActionMode,
+  normalizeSelectionEngines,
   normalizeSelectionTranslateEngine,
   type AiScenarioId,
   type AiScenarioRoute,
@@ -77,6 +78,7 @@ export async function loadSettings(): Promise<ExtSettings> {
         ? saved.hiddenPillDomains.filter((entry) => typeof entry === "string")
         : [],
       selectionTranslateEngine: normalizeSelectionTranslateEngine(saved.selectionTranslateEngine),
+      selectionEngines: normalizeSelectionEngines(saved.selectionEngines),
       selectionActionMode: normalizeSelectionActionMode(saved.selectionActionMode),
       autoBilingualDomains: Array.isArray(saved.autoBilingualDomains)
         ? saved.autoBilingualDomains
@@ -112,6 +114,7 @@ export function saveSettings(patch: Partial<ExtSettings>): Promise<ExtSettings> 
     const current = await loadSettings();
     const next: ExtSettings = { ...current, ...patch };
     next.selectionTranslateEngine = normalizeSelectionTranslateEngine(next.selectionTranslateEngine);
+    next.selectionEngines = normalizeSelectionEngines(next.selectionEngines);
     next.selectionActionMode = normalizeSelectionActionMode(next.selectionActionMode);
     next.aiScenarios = normalizeAiScenarios(next.aiScenarios);
     const area = getStorageArea();

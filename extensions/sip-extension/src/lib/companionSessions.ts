@@ -27,6 +27,7 @@ export interface CompanionQuestion {
   thinkStartedAt?: number;
   thinkDurationMs?: number;
   ttftMs?: number;
+  cached?: boolean;
   stopped?: boolean;
   lastOptions?: CompanionAskOptions;
 }
@@ -259,6 +260,8 @@ export function createCompanionSessions(
             item.answer = finalAns.trim() ? finalAns : undefined;
             if (typeof msg.engineLabel === "string") item.engineLabel = msg.engineLabel;
             if (typeof msg.isCli === "boolean") item.isCli = msg.isCli;
+            if (typeof msg.cached === "boolean") item.cached = msg.cached;
+            if (typeof msg.ttftMs === "number" && msg.ttftMs > 0) item.ttftMs = msg.ttftMs;
             item.durationMs = typeof msg.durationMs === "number" ? msg.durationMs : Date.now() - startedAt;
             if (!item.answer) {
               item.error = "未收到有效回答，请重试";
@@ -309,6 +312,8 @@ export function createCompanionSessions(
         item.answer = result.answer;
         item.engineLabel = result.engineLabel;
         item.isCli = result.isCli;
+        if (typeof result.ttftMs === "number" && result.ttftMs > 0) item.ttftMs = result.ttftMs;
+        if (typeof result.cached === "boolean") item.cached = result.cached;
         item.durationMs = result.durationMs;
       } else {
         item.answer = undefined;
