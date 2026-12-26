@@ -1,6 +1,6 @@
 """
 [INPUT]: Chrome MV3 产物、Playwright Chromium 和空白用户目录。
-[OUTPUT]: 实测先拼图后图钉、重播、跳过、弹窗入口、固定与取消、重载。
+[OUTPUT]: 实测侧栏注册、备用图解、提醒、双语试读、固定与取消、重载。
 [POS]: 只切换隔离配置中本扩展的工具栏开关。阻断外部连接。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
@@ -38,6 +38,17 @@ def run(extension, evidence):
             expect(guide.locator("#app")).to_have_attribute("data-pinned", "false")
             assert len([p for p in ctx.pages if p.url == url]) == 1
             print(ctx.browser.version, ext_id, worker.evaluate("chrome.runtime.getManifest().version"))
+            expect(guide.locator("#start")).to_be_enabled()
+            options = guide.evaluate("async()=>chrome.sidePanel.getOptions({tabId:(await chrome.tabs.getCurrent()).id})")
+            assert options["path"].startswith("welcome.html?panel=")
+            assert worker.evaluate("chrome.sidePanel.getOptions({})")["path"] == "sidepanel.html"
+            guide.screenshot(path=evidence / "welcome.png")
+            guide.locator("#cat").click()
+            expect(guide.locator(".smile")).to_be_visible()
+            invite = guide
+            with ctx.expect_page() as opened:
+                invite.locator("#manual").click()
+            guide = opened.value
             puzzle = guide.locator(".puzzle")
             menu = guide.locator("#extensions-list")
             pin = guide.locator(".pin")
@@ -84,18 +95,32 @@ def run(extension, evidence):
             with guide.expect_event("close"):
                 guide.locator("#skip").press("Space")
 
+            with invite.expect_event("close"):
+                invite.locator("#skip").click()
+            assert worker.evaluate("chrome.storage.local.get('sip_pin_reminder')")["sip_pin_reminder"] == "waiting"
+            worker.evaluate("chrome.storage.local.set({sip_pin_reminder:'ready'})")
             popup = ctx.new_page()
             popup.set_viewport_size({"width": 348, "height": 600})
             popup.goto(base + "/popup.html")
             link = popup.get_by_role("link", name="如何固定")
             expect(link).to_be_visible()
+            dismiss = popup.get_by_role("button", name="不再提醒")
+            expect(dismiss).to_be_visible()
             popup.screenshot(path=evidence / "popup.png", full_page=True)
+            dismiss.click()
+            popup.reload()
+            expect(link).to_be_visible()
+            expect(dismiss).to_have_count(0)
             with ctx.expect_page() as opened:
                 link.click()
             guide = opened.value
             expect(guide).to_have_url(url)
             with ctx.expect_page() as opened:
-                guide.locator("#details").click()
+                guide.locator("#manual").click()
+            manual = opened.value
+            with ctx.expect_page() as opened:
+                manual.locator("#details").click()
+            manual.close()
             details = opened.value
             expect(details).to_have_url(f"chrome://extensions/?id={ext_id}")
             toggle = details.locator("#pin-to-toolbar")
@@ -106,8 +131,12 @@ def run(extension, evidence):
             details.close()
             guide.emulate_media(color_scheme="dark")
             expect(guide.locator(".smile")).to_be_visible()
-            guide.evaluate("document.getAnimations().forEach(a => a.finish())")
+            guide.emulate_media(reduced_motion="reduce")
             guide.screenshot(path=evidence / "pinned.png")
+            guide.locator("#try").click()
+            expect(guide.locator("#lesson [lang=zh]").first).to_be_hidden()
+            guide.locator("#translate").click()
+            expect(guide.locator("#lesson [lang=zh]").first).to_be_visible()
             with guide.expect_event("close"):
                 guide.locator("#finish").click()
             popup.reload()

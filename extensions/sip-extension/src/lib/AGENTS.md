@@ -1,7 +1,7 @@
 # extensions/sip-extension/src/lib/
 > L2 | Parent: ../../AGENTS.md
 
-toolbarPin.ts: 读取 Chrome 固定状态。仅首装打开指南。弹窗提供手动入口。
+toolbarPin.ts: 读取 Chrome 固定状态。仅首装打开指南。跳过后首次成功使用时排入一次提醒。
 voiceClient.ts: 读取模型偏好，按静音切分采样，维护字幕绝对时间并导出 SRT。
 voiceSettings.ts: 展开时读取本机模型与进度。用户确认后下载。
 voicePanel.ts: 在来源页控制播放和转写。独立扩展页读取用户选取的文件。
@@ -36,7 +36,7 @@ companionBrainUI.ts: 侧栏和抽屉共用学习助理和问答框。换来源�
 companionDrawer.ts: 封闭影子树隔离听写和草稿。传递选文和定位回调。会话跨抽屉开关恢复并跟随当前地址。
 clipReceipt.ts: ClipDocument 携带可选的正文范围和首发时间。合并来源页的剪藏请求。回执按保存编号打开，失败在原页重试。
 knowledgeSpotlight.ts: 在网页内检索 Sip 知识库并展示按类型筛选的结果。
-sipMark.ts: 按显示尺寸生成同一折带 S。工具栏导出与网页入口共用。
+sipMark.ts: 按显示尺寸生成橙底歪头猫。工具栏导出与网页入口共用。
 floatingPill.ts: 显示阅读入口和快捷菜单。展开隐藏选项后，按本页、此站或所有网站请求隐藏。卸载时移除监听。剪藏交给来源页回执。
 readability.ts: 估算阅读量，识别 PDF 与 arXiv 入口。
 pdfBanner.ts: 在网页显示 PDF 导入入口，交给后台打开。

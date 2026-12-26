@@ -8,7 +8,7 @@ tsconfig.json: 继承 WXT 类型，允许运行时导入 TypeScript 测试依赖
 wxt.config.ts: 按浏览器声明权限和命令。只在 Chrome 声明侧边栏。
 src/entrypoints/: [浏览器入口](src/entrypoints/AGENTS.md)。连接网页、工具栏、原生侧边栏和后台。
 src/lib/: [扩展业务模块](src/lib/AGENTS.md)。负责正文、学习交互和本机桥接。
-public/icon/: 为浏览器提供 16 到 128 像素的折带 S。
+public/icon/: 为浏览器提供 16 到 128 像素的橙底歪头猫。
 scripts/icons.mjs: 从 src/lib/sipMark.ts 导出图标。只在更新图标时需要 librsvg。
 public/yt-hook.js: 从网页播放器向隔离内容脚本转发字幕数据。
 scripts/check-manifest.mjs: 核对固定指南仅随 Chrome 打包。核对浏览器和 Safari 宿主的 manifest、工具栏倍率和 PNG 实际尺寸。
@@ -28,8 +28,8 @@ tests/companion.node.ts: 驱动侧栏和伴读按钮。验证对读与单句上�
 tests/highlightPractice.node.ts: 校验来源标签、练习回执编号、旧版响应与多标签先后点击。
 tests/clipReceipt.node.ts: 验证新旧握手与连接失败。验证并发剪藏、原页重试和按已有编号打开。
 tests/companionShortcut.node.ts: 验证侧栏在命令回调内接收标签。覆盖 Safari 抽屉和失效标签。
-tests/toolbar_pin_e2e.py: 使用隔离 Chromium 验证首装、跳过、固定、取消与重载。
-tests/toolbarPin.node.ts: 覆盖升级、已固定、查询失败和 Safari 隔离。
+tests/toolbar_pin_e2e.py: 在隔离 Chromium 验证侧栏路径、拼图、跳过、固定、试读与重载。
+tests/toolbarPin.node.ts: 覆盖升级、已固定、查询失败、提醒条件和 Safari 隔离。
 tests/icons_e2e.py: 从 Chromium 的扩展详情和弹窗检查图源。验证首屏操作、偏好折叠、默认隐藏、三种隐藏范围、站点恢复和写入失败重试。覆盖五档缩放、图标拖动、焦点和小窗边界。
 tests/command_shortcuts_macos.py: 只向临时 Chromium 发送原生按键。核对伴读侧栏、原页回退与剪藏回执。
 tests/selection_keyboard_e2e.py: 用窄窗核验选文键盘焦点、批注草稿与滚动。
