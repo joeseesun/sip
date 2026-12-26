@@ -1,9 +1,22 @@
 /**
- * [INPUT]: AI 回答原始 Markdown 字符串（含可选 `<think>` 块与 `• ` 项目符号）。
+ * [INPUT]: highlight.js 按声明语言着色。markdown-it 解析 GFM 表格、嵌套块与行内语法。AI 回答原始 Markdown 字符串（含可选 `<think>` 块与 `• ` 项目符号）。
  * [OUTPUT]: 安全转义后的 HTML，支持标题、加粗、斜体、删除线、行内代码、可复制围栏代码块、有序/无序及嵌套列表、无左竖线引用块、GFM 表格、安全外链与思考过程折叠。
- * [POS]: 侧栏与网页抽屉渲染 AI 回答的零依赖呈现工具。
+ * [POS]: 侧栏与网页抽屉渲染 AI 回答的呈现工具。每个顶层块对应一个 DOM 节点。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+
+import MarkdownIt from "markdown-it";
+import hljs from "highlight.js/lib/core";
+import javascript from "highlight.js/lib/languages/javascript";
+import typescript from "highlight.js/lib/languages/typescript";
+import python from "highlight.js/lib/languages/python";
+import json from "highlight.js/lib/languages/json";
+import bash from "highlight.js/lib/languages/bash";
+import sql from "highlight.js/lib/languages/sql";
+
+for (const [name, syntax] of Object.entries({javascript, typescript, python, json, bash, sql})) {
+  hljs.registerLanguage(name, syntax);
+}
 
 function escapeHtml(raw: string): string {
   return String(raw ?? "")
@@ -13,26 +26,40 @@ function escapeHtml(raw: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function escapeAttr(raw: string): string {
-  return escapeHtml(raw).replace(/'/g, "&#39;");
-}
-
 export function splitThinkContent(raw: string): { think: string; answer: string } {
   const text = String(raw ?? "");
-  const parts: string[] = [];
-  let answer = text.replace(/<think>([\s\S]*?)<\/think>/gi, (_m, inner: string) => {
-    const cleaned = inner.trim();
-    if (cleaned) parts.push(cleaned);
-    return "\n\n";
-  });
-  // Handle unclosed trailing <think> tag during partial output
-  const openMatch = /<think>([\s\S]*)$/i.exec(answer);
-  if (openMatch) {
-    const cleaned = openMatch[1].trim();
-    if (cleaned) parts.push(cleaned);
-    answer = answer.slice(0, openMatch.index);
+  if (!/<think>/i.test(text)) return { think: "", answer: text.trim() };
+  // 代码里的示例标签必须按原文显示，不能把后面的正文折叠掉。
+  let marker = "";
+  let inside = false;
+  let think = "";
+  let answer = "";
+  for (const line of text.split(/(?<=\n)/)) {
+    const fence = /^[ \t]*(`{3,}|~{3,})/.exec(line);
+    if (fence || marker) {
+      if (!marker) marker = fence![1];
+      else if (fence?.[1].startsWith(marker) && !line.slice(fence[0].length).trim()) marker = "";
+      if (inside) think += line;
+      else answer += line;
+      continue;
+    }
+    let ticks = "";
+    for (const piece of line.split(/(`+|<\/?think>)/gi)) {
+      if (piece.startsWith("`")) {
+        if (!ticks || ticks === piece) ticks = ticks ? "" : piece;
+      }
+      if (!ticks && !inside && /^<think>$/i.test(piece)) { inside = true; continue; }
+      if (!ticks && inside && /^<\/think>$/i.test(piece)) {
+        inside = false;
+        think = think.trimEnd() + "\n\n";
+        answer += "\n\n";
+        continue;
+      }
+      if (inside) think += piece;
+      else answer += piece;
+    }
   }
-  return { think: parts.join("\n\n").trim(), answer: answer.trim() };
+  return { think: think.trim(), answer: answer.trim() };
 }
 
 function normalizeBullets(raw: string): string {
@@ -66,110 +93,29 @@ function normalizeBullets(raw: string): string {
   return lines.join("\n");
 }
 
-function formatInline(raw: string): string {
-  // 1. Extract inline code spans before escaping / formatting so code stays verbatim
-  const codes: string[] = [];
-  let text = String(raw ?? "").replace(/(`+)([^`\n]+?)\1/g, (_m, _tick, code: string) => {
-    const idx = codes.length;
-    codes.push(`<code>${escapeHtml(code)}</code>`);
-    return `\uE001CODE${idx}\uE002`;
-  });
-
-  // 2. Escape all remaining text
-  text = escapeHtml(text);
-
-  // 3. Extract safe links `[label](url)` (only http/https allowed)
-  const links: string[] = [];
-  text = text.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (full, label: string, url: string) => {
-    const decoded = url.replace(/&amp;/g, "&").replace(/&quot;/g, '"');
-    if (!/^https?:\/\//i.test(decoded)) return full;
-    const idx = links.length;
-    links.push(
-      `<a href="${escapeAttr(decoded)}" target="_blank" rel="noopener noreferrer">${label}</a>`,
-    );
-    return `\uE001LINK${idx}\uE002`;
-  });
-
-  // 4. Bold, italic, strikethrough
-  text = text
-    .replace(/\*\*(?=\S)([^\n]*?\S)\*\*/g, "<strong>$1</strong>")
-    .replace(/__(?=\S)([^\n]*?\S)__/g, "<strong>$1</strong>")
-    .replace(/~~(?=\S)([^\n]*?\S)~~/g, "<del>$1</del>")
-    .replace(/(^|[^*\w])\*(?=\S)([^*\n]*?\S)\*(?!\w)/g, "$1<em>$2</em>");
-
-  // 5. Restore protected tokens
-  text = text
-    .replace(/\uE001LINK(\d+)\uE002/g, (_m, idx) => links[Number(idx)] ?? "")
-    .replace(/\uE001CODE(\d+)\uE002/g, (_m, idx) => codes[Number(idx)] ?? "");
-
-  return text;
-}
-
-function isTableSeparator(line: string): boolean {
-  const trimmed = line.trim();
-  if (!trimmed.includes("|") && !trimmed.includes("-")) return false;
-  const cells = splitTableRow(trimmed);
-  return cells.length > 0 && cells.every((c) => /^:?-{3,}:?$/.test(c.trim()));
-}
-
-function splitTableRow(line: string): string[] {
-  let s = line.trim();
-  if (s.startsWith("|")) s = s.slice(1);
-  if (s.endsWith("|")) s = s.slice(0, -1);
-  return s.split("|").map((c) => c.trim());
-}
-
-interface ListItem {
-  indent: number;
-  ordered: boolean;
-  text: string;
-}
-
-function parseListBlock(items: ListItem[]): string {
-  if (!items.length) return "";
-  let html = "";
-  let idx = 0;
-
-  const renderLevel = (baseIndent: number): string => {
-    if (idx >= items.length) return "";
-    const ordered = items[idx].ordered;
-    const tag = ordered ? "ol" : "ul";
-    let out = `<${tag}>`;
-    while (idx < items.length) {
-      const cur = items[idx];
-      if (cur.indent < baseIndent) break;
-      if (cur.indent === baseIndent && cur.ordered !== ordered) break;
-      if (cur.indent > baseIndent) {
-        out += renderLevel(cur.indent);
-        continue;
-      }
-      idx += 1;
-      out += `<li>${formatInline(cur.text)}`;
-      if (idx < items.length && items[idx].indent > baseIndent) {
-        out += renderLevel(items[idx].indent);
-      }
-      out += "</li>";
-    }
-    out += `</${tag}>`;
-    return out;
-  };
-
-  while (idx < items.length) {
-    html += renderLevel(items[idx].indent);
-  }
-  return html;
-}
-
-function isBlockStart(lines: string[], i: number): boolean {
-  const line = lines[i];
-  if (/^[ \t]*(`{3,}|~{3,})/.test(line)) return true;
-  if (/^#{1,4}\s+/.test(line)) return true;
-  if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) return true;
-  if (/^>\s?/.test(line)) return true;
-  if (/^(\s*)(?:[-*+]|\d+\.)\s+/.test(line)) return true;
-  if (line.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) return true;
-  return false;
-}
+// 仅输出排版标签。外部图片显示替代文字，阅读回答不请求第三方资源。
+const md = new MarkdownIt({ html: false, breaks: true, linkify: false, maxNesting: 32 });
+md.validateLink = url => /^https?:\/\//i.test(url);
+md.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
+  tokens[idx].attrSet("target", "_blank");
+  tokens[idx].attrSet("rel", "noopener noreferrer");
+  return self.renderToken(tokens, idx, options);
+};
+md.renderer.rules.image = (tokens, i) => escapeHtml(tokens[i].content || "图片");
+md.renderer.rules.s_open = () => "<del>";
+md.renderer.rules.s_close = () => "</del>";
+md.renderer.rules.table_open = () => '<div class="cb-md-table-wrap" tabindex="0" role="region" aria-label="表格"><table>';
+md.renderer.rules.table_close = () => "</table></div>";
+md.renderer.rules.fence = md.renderer.rules.code_block = (tokens, i, _options, env) => {
+  const token = tokens[i];
+  const language = token.info.trim().split(/\s+/)[0]?.toLowerCase() || "code";
+  const raw = token.content.replace(/\n$/, "");
+  // 只给已完成的短代码着色，不在每次增量上反复执行语法分析。
+  const code = !env?.streaming && raw.length <= 16000 && hljs.getLanguage(language)
+    ? hljs.highlight(raw, {language, ignoreIllegals: true}).value
+    : escapeHtml(raw);
+  return `<div class="cb-md-codewrap"><div class="cb-md-codehead"><span>${escapeHtml(language)}</span><button type="button" class="cb-md-copy" data-wrap-code aria-pressed="true">换行</button><button type="button" class="cb-md-copy" data-copy-code="1">复制</button></div><pre tabindex="0"><code>${code}</code></pre></div>`;
+};
 
 export function stabilizeStreamingMarkdown(raw: string): string {
   const text = String(raw ?? "");
@@ -196,7 +142,7 @@ export function stabilizeStreamingMarkdown(raw: string): string {
       }
     }
   }
-  // Leave unclosed fenced code blocks intact — renderBlocks auto-closes them cleanly.
+  // 未闭合的围栏交给解析器补齐。
   if (fenceChar) return lines.join("\n");
 
   const lastIdx = lines.length - 1;
@@ -227,132 +173,18 @@ export function stabilizeStreamingMarkdown(raw: string): string {
   return lines.join("\n");
 }
 
-function renderBlockList(markdown: string): string[] {
-  const normalized = normalizeBullets(markdown);
-  const lines = normalized.split("\n");
-  const out: string[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-    if (!line.trim()) {
-      i += 1;
-      continue;
-    }
-
-    // Fenced code block
-    const fence = line.match(/^[ \t]*(`{3,}|~{3,})([^\n]*)$/);
-    if (fence) {
-      const marker = fence[1];
-      const ch = marker[0];
-      const len = marker.length;
-      const lang = fence[2].trim().split(/\s+/)[0] || "";
-      const bodyLines: string[] = [];
-      i += 1;
-      while (i < lines.length) {
-        const closeMatch = lines[i].match(/^[ \t]*(`{3,}|~{3,})[ \t]*$/);
-        if (closeMatch && closeMatch[1][0] === ch && closeMatch[1].length >= len) {
-          i += 1;
-          break;
-        }
-        bodyLines.push(lines[i]);
-        i += 1;
-      }
-      const code = escapeHtml(bodyLines.join("\n"));
-      const label = escapeHtml(lang || "code");
-      out.push(
-        `<div class="cb-md-codewrap"><div class="cb-md-codehead"><span>${label}</span><button type="button" class="cb-md-copy" data-copy-code="1">复制</button></div><pre><code>${code}</code></pre></div>`,
-      );
-      continue;
-    }
-
-    // Heading (h1-h4)
-    const heading = line.match(/^(#{1,4})\s+(.+?)\s*#*$/);
-    if (heading) {
-      const level = heading[1].length;
-      out.push(`<h${level}>${formatInline(heading[2])}</h${level}>`);
-      i += 1;
-      continue;
-    }
-
-    // Horizontal rule
-    if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
-      out.push("<hr />");
-      i += 1;
-      continue;
-    }
-
-    // GFM Table
-    if (line.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
-      const headers = splitTableRow(line);
-      i += 2;
-      const rows: string[][] = [];
-      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
-        rows.push(splitTableRow(lines[i]));
-        i += 1;
-      }
-      const thead = `<thead><tr>${headers.map((h) => `<th>${formatInline(h)}</th>`).join("")}</tr></thead>`;
-      const tbody = rows.length
-        ? `<tbody>${rows.map((r) => `<tr>${headers.map((_, ci) => `<td>${formatInline(r[ci] ?? "")}</td>`).join("")}</tr>`).join("")}</tbody>`
-        : "";
-      out.push(`<div class="cb-md-table-wrap"><table>${thead}${tbody}</table></div>`);
-      continue;
-    }
-
-    // Blockquote
-    if (/^>\s?/.test(line)) {
-      const quoteLines: string[] = [];
-      while (i < lines.length && /^>\s?/.test(lines[i])) {
-        quoteLines.push(lines[i].replace(/^>\s?/, ""));
-        i += 1;
-      }
-      out.push(`<blockquote>${renderBlocks(quoteLines.join("\n"))}</blockquote>`);
-      continue;
-    }
-
-    // Ordered / Unordered List
-    const listMatch = line.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
-    if (listMatch) {
-      const items: ListItem[] = [];
-      while (i < lines.length) {
-        const cur = lines[i];
-        const lm = cur.match(/^(\s*)([-*+]|\d+\.)\s+(.*)$/);
-        if (lm) {
-          items.push({
-            indent: lm[1].replace(/\t/g, "  ").length,
-            ordered: /^\d+\./.test(lm[2]),
-            text: lm[3],
-          });
-          i += 1;
-          continue;
-        }
-        if (!cur.trim()) {
-          if (i + 1 < lines.length && /^(\s*)([-*+]|\d+\.)\s+/.test(lines[i + 1])) {
-            i += 1;
-            continue;
-          }
-          break;
-        }
-        break;
-      }
-      out.push(parseListBlock(items));
-      continue;
-    }
-
-    // Paragraph
-    const paraLines: string[] = [];
-    while (i < lines.length && lines[i].trim() && !isBlockStart(lines, i)) {
-      paraLines.push(lines[i]);
-      i += 1;
-    }
-    if (paraLines.length) {
-      out.push(`<p>${paraLines.map((pl) => formatInline(pl)).join("<br />")}</p>`);
-    } else {
-      i += 1;
-    }
+function renderBlockList(markdown: string, streaming = false): string[] {
+  const env = {streaming};
+  const tokens = md.parse(normalizeBullets(markdown), env);
+  const blocks: string[] = [];
+  let start = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i].level !== 0 || tokens[i].nesting === 1) continue;
+    const html = md.renderer.render(tokens.slice(start, i + 1), md.options, env).trim();
+    if (html) blocks.push(html);
+    start = i + 1;
   }
-
-  return out;
+  return blocks;
 }
 
 function renderBlocks(markdown: string): string {
@@ -363,29 +195,17 @@ export function splitMarkdownBlocks(markdown: string, streaming = false): string
   const { answer } = splitThinkContent(markdown);
   if (!answer) return [];
   const prepared = streaming ? stabilizeStreamingMarkdown(answer) : answer;
-  return renderBlockList(prepared);
+  return renderBlockList(prepared, streaming);
 }
 
 const STREAM_CARET_HTML = '<span class="cb-stream-caret" aria-hidden="true"></span>';
 
 export function appendStreamingCaret(blockHtml: string): string {
   if (!blockHtml) return STREAM_CARET_HTML;
-  // Insert caret inline inside the trailing text element when possible
-  if (/<\/(?:p|li|h[1-4]|em|strong|del|code|a|blockquote)>$/.test(blockHtml)) {
-    const match = /(<\/(?:li|ul|ol|p|h[1-4]|blockquote)>)+$/.exec(blockHtml);
-    if (match) {
-      const insertAt = match.index;
-      // Place caret right inside the innermost text closing tag (avoid after </ul> or </ol>)
-      const inner = blockHtml.slice(0, insertAt);
-      const tail = blockHtml.slice(insertAt);
-      if (tail.startsWith("</li>") || tail.startsWith("</p>") || /^<\/h[1-4]>/.test(tail) || tail.startsWith("</blockquote>")) {
-        return `${inner}${STREAM_CARET_HTML}${tail}`;
-      }
-    }
-  }
-  if (blockHtml.endsWith("</code></pre></div>")) {
-    return `${blockHtml.slice(0, -19)}${STREAM_CARET_HTML}</code></pre></div>`;
-  }
+  const end = /(?:<\/(?:p|li|ul|ol|h[1-6]|blockquote)>\s*)+$/.exec(blockHtml);
+  if (end) return blockHtml.slice(0, end.index) + STREAM_CARET_HTML + end[0];
+  const tail = "</code></pre></div>";
+  if (blockHtml.endsWith(tail)) return blockHtml.slice(0, -tail.length) + STREAM_CARET_HTML + tail;
   return `${blockHtml}${STREAM_CARET_HTML}`;
 }
 
@@ -432,7 +252,7 @@ export function renderCompanionMarkdown(
       })
     : "";
   const blocks = split.answer
-    ? renderBlockList(opts?.streaming ? stabilizeStreamingMarkdown(split.answer) : split.answer)
+    ? renderBlockList(opts?.streaming ? stabilizeStreamingMarkdown(split.answer) : split.answer, opts?.streaming)
     : [];
   if (opts?.streaming && blocks.length > 0) {
     blocks[blocks.length - 1] = appendStreamingCaret(blocks[blocks.length - 1]);

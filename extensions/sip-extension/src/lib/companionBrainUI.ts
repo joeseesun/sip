@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 读取侧栏或网页抽屉提供的当前网页，接收 Sip 后台回包（模型目录、问答、划线、闪电关联、生词、查词、剪藏与发音）。
- * [OUTPUT]: 渲染素白极简 + 橙色主提交按钮的常驻 3 Tab 伴读界面（AI 助手 / 笔记 / 学英语）：顶部无重复 Logo 与多余上下文条、当前网页清洗后作为胶囊收进 Codex/Claude Code/Cindy 风格多行输入舱顶部、左下幽灵胶囊切换本机 CLI/云端模型、语音输入紧挨发送键左侧、强命中记忆单行轻提示且过滤自引用，所有浮层支持点击外部与 Esc 关闭。
+ * [INPUT]: companionReading 提供共用对话排版和实时设置。读取侧栏或网页抽屉提供的当前网页，接收 Sip 后台回包（模型目录、问答、划线、闪电关联、生词、查词、剪藏与发音）。
+ * [OUTPUT]: 输入框可原位展开。伴读设置只展示排版、全局指令和完整设置入口。渲染素白极简 + 橙色主提交按钮的常驻 3 Tab 伴读界面（AI 助手 / 笔记 / 学英语）：顶部无重复 Logo 与多余上下文条、当前网页清洗后作为胶囊收进 Codex/Claude Code/Cindy 风格多行输入舱顶部、左下幽灵胶囊切换本机 CLI/云端模型、语音输入紧挨发送键左侧、强命中记忆单行轻提示且过滤自引用，所有浮层支持点击外部与 Esc 关闭。
  * [POS]: Chrome 侧栏与网页抽屉共用伴读控制器。会话按网页地址隔离，DOM 仅显示当前来源。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -48,6 +48,7 @@ import {
 import type { StudyPage } from "./companionStudy.ts";
 import { createCompanionVoice, voiceControls, voiceNotice } from "./companionVoice.ts";
 import { computeReadabilityStats } from "./readability.ts";
+import { createReading, readingControls } from "./companionReading.ts";
 import { getBrowserRuntime, sendBgMessage } from "./storage.ts";
 import type {
   AiCatalogResponse,
@@ -55,7 +56,6 @@ import type {
   CapturedHighlightPayload,
   EnglishLevel,
   ExtSettings,
-  GlossaryEntry,
   LookupResponse,
   PageContext,
   ReadabilityReport,
@@ -217,6 +217,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
 
   // 对话上下文与模型目录（从本机 Sip 读取）
   let attachPage = true;
+  let expandedSession: CompanionSession | null = null;
   let extraContexts: ExtraContextItem[] = [];
   let catalog: AiCatalogResponse | null = null;
   let catalogOptions: CatalogOption[] = [];
@@ -225,8 +226,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
   let selectedEffort = "";
   let personaId = "shiba-editor";
   let personaExplicit = false;
-  let chatFont: "sans" | "wenkai" | "serif" = "sans";
-  let chatFontSize = 13.5;
+  const reading = createReading(opts.root);
   let globalPrompt = "";
   let globalPromptOn = true;
   let modal: ModalKind = null;
@@ -258,6 +258,21 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     pointerDownInsideModal = Boolean(modal && targetElement(ev)?.closest(MODAL_CONTENT_SELECTOR));
   };
   const onRootClick = (ev: Event): void => {
+    // 流式回答会追加代码块，事件委托覆盖尚未结束的回答。
+    const wrap = targetElement(ev)?.closest<HTMLButtonElement>("[data-wrap-code]");
+    if (wrap) {
+      wrap.setAttribute("aria-pressed", String(wrap.getAttribute("aria-pressed") !== "true"));
+      return;
+    }
+    const copy = targetElement(ev)?.closest<HTMLButtonElement>("[data-copy-code]");
+    if (copy) {
+      const code = copy.closest(".cb-md-codewrap")?.querySelector("code")?.textContent ?? "";
+      void navigator.clipboard?.writeText(code).then(() => {
+        copy.textContent = "已复制";
+        window.setTimeout(() => { if (copy.isConnected) copy.textContent = "复制"; }, 1200);
+      }, () => { copy.textContent = "复制失败"; });
+      return;
+    }
     if (!modal) {
       pointerDownInsideModal = false;
       return;
@@ -426,12 +441,11 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
         return span;
       })();
       const last = mdEl.lastElementChild;
-      const target =
-        last.matches?.("ul,ol")
-          ? last.querySelector("li:last-of-type") ?? last
-          : last.classList?.contains("cb-md-codewrap")
-            ? last.querySelector("code") ?? last
-            : last;
+      let target = last;
+      while (target.lastElementChild && target.matches("ul,ol,blockquote, .cb-md-codewrap, pre, .cb-md-table-wrap,table,tbody,thead,tr")) {
+        target = target.lastElementChild;
+      }
+      if (target.matches("li") && target.lastElementChild?.matches("p")) target = target.lastElementChild;
       target.appendChild(caret);
     }
   }
@@ -571,7 +585,6 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
   let scanLoading = false;
   let scanError = "";
   let batchBusy = false;
-  let glossary: GlossaryEntry[] = [];
   let flashcardOpen = false;
   let flashIdx = 0;
   let flashFlipped = false;
@@ -863,6 +876,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     pageRevision += 1;
     statusMsg = "";
     render();
+    const readingRevision = reading.revision();
     await context.refresh(
       async () =>
         await Promise.all([
@@ -891,7 +905,6 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
           modal = null;
         }
         if (settings?.englishLevel && settings.englishLevel !== "off") vocabLevel = settings.englishLevel;
-        if (Array.isArray(settings?.glossary)) glossary = settings.glossary;
         if (settings?.companionModelKey) {
           selectedModelKey = settings.companionModelKey;
         } else {
@@ -906,8 +919,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
           personaId = settings.companionPersonaId;
           personaExplicit = true;
         }
-        if (settings?.companionFont) chatFont = settings.companionFont;
-        if (typeof settings?.companionFontSize === "number") chatFontSize = settings.companionFontSize;
+        if (settings && reading.revision() === readingRevision) reading.update(settings);
         if (typeof settings?.companionGlobalPrompt === "string") globalPrompt = settings.companionGlobalPrompt;
         if (typeof settings?.companionGlobalPromptOn === "boolean") globalPromptOn = settings.companionGlobalPromptOn;
 
@@ -1161,7 +1173,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
               <div data-stream-think>${buildThinkHtmlForItem(item).html}</div>
               <div class="cb-md" data-stream-md>${
                 item.answer
-                  ? renderCompanionMarkdown(item.answer, {
+                  ? renderCompanionMarkdown(splitThinkContent(item.answer).answer, {
                       streaming: Boolean(item.pending),
                       thinking: "",
                     })
@@ -1214,7 +1226,6 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
           <span class="cb-row" style="gap:5px;">${cbIcon("penLine", 13)}快速记笔记</span>
           <div class="cb-row" style="gap:4px;">
             <button type="button" class="cb-act-pill" data-act="reload-hl">${cbIcon("refresh", 11)}刷新</button>
-            <button type="button" class="cb-chip" data-act="export-hl-md" style="height:21px;font-size:10px;">复制 MD</button>
           </div>
         </div>
         ${
@@ -1487,6 +1498,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
   }
 
   function renderComposer(pageCtx: PageContext, session: CompanionSession): string {
+    const expanded = expandedSession === session;
     const askLoading = (session.questions ?? []).some((q) => q.pending);
     const canAsk = Boolean((attachPage && pageReadingText(pageCtx).trim()) || extraContexts.length > 0);
     const m = currentModel();
@@ -1500,8 +1512,10 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
 
     return `
       <div class="cb-foot">
-        <form class="cb-composer" data-form="ask">
-          <div class="cb-ctx-row">
+        <button type="button" class="cb-jump-bottom" data-act="jump-bottom" aria-label="回到底部">${cbIcon("arrowDown", 12)}<span data-jump-label>回到底部</span></button>
+        ${modal === "slash" || modal === "mention" ? renderModal() : ""}
+        <form class="cb-composer${expanded ? " expanded" : ""}" data-form="ask">
+          <div class="cb-ctx-head"><div class="cb-ctx-row">
             ${
               attachPage
                 ? `<span class="cb-ctx-pill">${cbIcon("globe", 10)}<span class="cb-page-title">${escapeHtml(cleanedTitle)}</span><button type="button" data-act="toggle-page-ctx" data-tip="移除网页上下文" aria-label="移除网页上下文">${cbIcon("x", 10)}</button></span>`
@@ -1512,7 +1526,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
                 (c) => `<span class="cb-ctx-pill mem">${escapeHtml(c.label)}<button type="button" data-rm-ctx="${escapeHtml(c.id)}" aria-label="移除">${cbIcon("x", 10)}</button></span>`,
               )
               .join("")}
-          </div>
+          </div><button type="button" class="cb-icon-btn" data-act="expand-ask"></button></div>
           ${
             selectionQuoteCtx
               ? `<div class="cb-sel-quote" data-role="selection-quote-preview">
@@ -1521,7 +1535,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
                 </div>`
               : ""
           }
-          <textarea class="cb-ask-ta" name="q" rows="1" placeholder="${selectionQuoteCtx ? "围绕引用内容提问… Enter 发送，Shift+Enter 换行" : "问当前网页… Enter 发送，Shift+Enter 换行"}"></textarea>
+          <textarea class="cb-ask-ta" name="q" aria-label="向伴读提问" rows="2" placeholder="${selectionQuoteCtx ? "围绕引用内容提问…" : "问当前网页…"}"></textarea>
           <div class="cb-ask-foot">
             <div class="cb-ask-left">
               <button type="button" class="cb-icon-btn ${modal === "slash" ? "active" : ""}" style="width:24px;height:24px;" data-act="open-slash" data-tip="/ 提示词" aria-label="提示词" aria-expanded="${modal === "slash"}">${cbIcon("slash", 13)}</button>
@@ -1538,7 +1552,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
               ${
                 askLoading
                   ? `<button type="button" class="cb-stop-btn" data-act="stop-ask" data-tip="停止生成 (Esc)" data-tip-align="end" aria-label="停止生成">${cbIcon("square", 10)}</button>`
-                  : `<button type="submit" class="cb-send-btn" data-tip="发送" data-tip-align="end" aria-label="发送" ${!canAsk ? "disabled" : ""}>${cbIcon("send", 13)}</button>`
+                  : `<button type="submit" class="cb-send-btn" data-tip="Enter 发送，Shift+Enter 换行" data-tip-align="end" aria-label="发送" ${!canAsk ? "disabled" : ""}>${cbIcon("send", 13)}</button>`
               }
             </div>
           </div>
@@ -1700,50 +1714,19 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     }
     if (modal === "more") {
       return `<div class="cb-backdrop top" data-close-modal="1">
-        <div class="cb-popover" style="max-width:296px;" data-stop="1">
-          <div class="cb-between" style="padding:9px 11px;border-bottom:1px solid var(--cb-border);">
-            <strong style="font-size:12.5px;">伴读设置与工具</strong>
-            <button type="button" class="cb-icon-btn" style="width:22px;height:22px;" data-close-modal="1">${cbIcon("x", 12)}</button>
+        <div class="cb-popover cr-panel" role="dialog" aria-label="伴读设置" data-stop="1">
+          <div class="cb-between cr-head">
+            <strong>伴读设置</strong>
+            <button type="button" class="cb-icon-btn" aria-label="关闭设置" data-close-modal="1">${cbIcon("x", 14)}</button>
           </div>
-          <div class="cb-col" style="padding:10px 11px;gap:10px;overflow-y:auto;">
-            <div class="cb-col" style="gap:5px;">
-              <span class="cb-muted" style="font-weight:600;">对话字体</span>
-              <div class="cb-row" style="gap:4px;">
-                ${([["sans", "思源黑体"], ["wenkai", "霞鹜文楷"], ["serif", "思源宋体"]] as const)
-                  .map(([id, lbl]) => `<button type="button" class="cb-chip ${chatFont === id ? "active" : ""}" data-font="${id}">${lbl}</button>`)
-                  .join("")}
-              </div>
-              <div class="cb-between">
-                <span class="cb-muted">字号：${chatFontSize}px</span>
-                <input type="range" id="cbFontSize" min="12" max="18" step="0.5" value="${chatFontSize}" style="width:130px;" />
-              </div>
-            </div>
+          <div class="cb-col cr-content">
+            ${readingControls()}
             <div class="cb-col" style="gap:4px;">
               <div class="cb-between">
                 <span class="cb-muted" style="font-weight:600;">全局指令</span>
                 <button type="button" class="cb-chip ${globalPromptOn ? "active" : ""}" data-act="toggle-gp" style="height:20px;font-size:10px;">${globalPromptOn ? "已开启" : "已暂停"}</button>
               </div>
-              <textarea id="cbGlobalPrompt" class="cb-input-boxed" rows="2" style="resize:vertical;">${escapeHtml(globalPrompt)}</textarea>
-            </div>
-            <div class="cb-col" style="gap:5px;border-top:1px solid var(--cb-border);padding-top:8px;">
-              <span class="cb-muted" style="font-weight:600;">导出与术语表</span>
-              <div class="cb-row cb-wrap" style="gap:4px;">
-                <button type="button" class="cb-btn-sec" style="height:25px;font-size:11px;" data-act="export-epub">${cbIcon("download", 11)}双语 EPUB</button>
-                <button type="button" class="cb-btn-sec" style="height:25px;font-size:11px;" data-act="export-pdf">双语 PDF</button>
-                <button type="button" class="cb-btn-sec" style="height:25px;font-size:11px;" data-act="export-hl-md">复制批注</button>
-              </div>
-              <form class="cb-row" data-form="glossary" style="gap:4px;">
-                <input class="cb-input-boxed" name="src" placeholder="原文术语" />
-                <input class="cb-input-boxed" name="dst" placeholder="固定译法" />
-                <button type="submit" class="cb-btn-sec" style="height:27px;">添加</button>
-              </form>
-              ${
-                glossary.length > 0
-                  ? `<div class="cb-row cb-wrap" style="gap:4px;">${glossary
-                      .map((g, gi) => `<button type="button" class="cb-chip" data-del-glossary="${gi}">${escapeHtml(g.source)} → ${escapeHtml(g.target)} ×</button>`)
-                      .join("")}</div>`
-                  : ""
-              }
+              <textarea aria-label="全局指令" placeholder="例如：用中文回答，保留英文术语" id="cbGlobalPrompt" class="cb-input-boxed" rows="2" style="resize:vertical;">${escapeHtml(globalPrompt)}</textarea>
             </div>
             <div class="cb-col" style="gap:5px;border-top:1px solid var(--cb-border);padding-top:8px;">
               <button type="button" class="cb-btn-sec" style="width:100%;height:30px;justify-content:center;" data-act="open-options">${cbIcon("sliders", 12)}打开完整设置页 ${cbIcon("arrowUpRight", 11)}</button>
@@ -1775,15 +1758,8 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     renderedSession = session;
     renderedTab = activeTab;
 
-    const fontStack =
-      chatFont === "wenkai"
-        ? '"LXGW WenKai", "Noto Serif SC", Georgia, serif'
-        : chatFont === "serif"
-          ? '"Noto Serif SC", "LXGW WenKai", Georgia, serif'
-          : '"Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif';
-
     opts.root.innerHTML = `
-      <div class="cb-shell" style="--cb-chat-font:${fontStack};--cb-font-reading:${fontStack};--cb-chat-size:${chatFontSize}px;">
+      <div class="cb-shell">
         <div class="cb-head">
           <div class="cb-tabs">
             <button type="button" class="cb-tab ${activeTab === "ai" ? "active" : ""}" data-tab="ai">AI 助手</button>
@@ -1796,7 +1772,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
             </button>
             <button type="button" class="cb-icon-btn" data-act="refresh" data-tip="刷新" data-tip-pos="bottom" aria-label="刷新当前页">${cbIcon("refresh", 14)}</button>
             <button type="button" class="cb-icon-btn" data-act="new-chat" data-tip="新对话" data-tip-pos="bottom" aria-label="新对话">${cbIcon("messagePlus", 14)}</button>
-            <button type="button" class="cb-icon-btn ${modal === "more" ? "active" : ""}" data-act="open-more" data-tip="设置与导出" data-tip-pos="bottom" data-tip-align="end" aria-label="伴读设置" aria-expanded="${modal === "more"}">${cbIcon("sliders", 14)}</button>
+            <button type="button" class="cb-icon-btn ${modal === "more" ? "active" : ""}" data-act="open-more" data-tip="伴读设置" data-tip-pos="bottom" data-tip-align="end" aria-label="伴读设置" aria-expanded="${modal === "more"}">${cbIcon("sliders", 14)}</button>
             ${opts.onClose ? `<button type="button" class="cb-icon-btn" data-act="close" aria-label="关闭">${cbIcon("x", 14)}</button>` : ""}
           </div>
         </div>
@@ -1814,13 +1790,14 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
         </div>
         ${
           pageCtx && session && activeTab === "ai"
-            ? `<button type="button" class="cb-jump-bottom" data-act="jump-bottom" aria-label="回到底部">${cbIcon("arrowDown", 12)}<span data-jump-label>回到底部</span></button>${renderComposer(pageCtx, session)}`
+            ? renderComposer(pageCtx, session)
             : ""
         }
-        ${renderModal()}
+        ${modal === "slash" || modal === "mention" ? "" : renderModal()}
       </div>
     `;
 
+    reading.bind();
     // 事件绑定
     const prevPinned = scrollFollow ? scrollFollow.isPinned() : true;
     scrollFollow?.destroy();
@@ -1882,14 +1859,36 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     const askInput = opts.root.querySelector<HTMLTextAreaElement>("textarea[name='q']");
     if (askInput && session) {
       askInput.value = session.draft;
+      // Chrome 直接跟随内容和窗口宽度。旧版浏览器按内容测高。
+      const autoHeight = doc.defaultView?.CSS?.supports?.("field-sizing", "content");
       const resizeAsk = () => {
-        if (askInput.style) {
+        if (!autoHeight && askInput.style) {
           askInput.style.height = "auto";
           const h = typeof askInput.scrollHeight === "number" ? askInput.scrollHeight : 24;
-          askInput.style.height = `${Math.min(120, Math.max(24, h))}px`;
+          askInput.style.height = `${h}px`;
         }
       };
       resizeAsk();
+      const expand = opts.root.querySelector<HTMLButtonElement>("[data-act='expand-ask']");
+      const paintExpand = (expanded: boolean) => {
+        if (!expand) return;
+        const label = expanded ? "收起输入框" : "展开输入框";
+        expand.setAttribute("aria-label", label);
+        expand.setAttribute("aria-expanded", String(expanded));
+        expand.dataset.tip = label;
+        expand.innerHTML = cbIcon(expanded ? "collapseText" : "expandText", 14);
+      };
+      paintExpand(expandedSession === session);
+      expand?.addEventListener("click", () => {
+        const expanded = expandedSession !== session;
+        expandedSession = expanded ? session : null;
+        const pinned = scrollFollow?.isPinned();
+        askInput.form?.classList.toggle("expanded", expanded);
+        paintExpand(expanded);
+        resizeAsk();
+        askInput.focus({preventScroll:true});
+        if (pinned && nextBody) nextBody.scrollTop = nextBody.scrollHeight;
+      });
       const canAsk = Boolean((pageCtx && attachPage && pageReadingText(pageCtx).trim()) || extraContexts.length > 0);
       if (canAsk) voice.attach(askInput, session);
       askInput.addEventListener("keydown", () => {
@@ -2027,18 +2026,6 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     });
 
     // 对话发送 / 重试 / 保存 / 复制
-    opts.root.querySelectorAll<HTMLButtonElement>("[data-copy-code]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        const code = btn.closest(".cb-md-codewrap")?.querySelector("code")?.textContent ?? "";
-        const copied = await navigator.clipboard?.writeText(code).then(() => true, () => false);
-        if (copied) {
-          btn.textContent = "已复制";
-          window.setTimeout(() => {
-            if (btn.isConnected) btn.textContent = "复制";
-          }, 1200);
-        }
-      }),
-    );
     opts.root.querySelectorAll<HTMLButtonElement>("[data-q]").forEach((btn) =>
       btn.addEventListener("click", () => {
         if (pageCtx && !voice.blocksSend()) {
@@ -2079,7 +2066,8 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     );
     opts.root.querySelector<HTMLFormElement>("[data-form='ask']")?.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (pageCtx && askInput && !voice.blocksSend()) {
+      if (pageCtx && askInput && askInput.value.trim() && !session?.questions.some(q => q.pending) && !voice.blocksSend()) {
+        expandedSession = null;
         const askOpts = buildAskOptions();
         extraContexts = extraContexts.filter((c) => c.id !== "selection-quote");
         scrollFollow?.pin();
@@ -2483,18 +2471,6 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
         renderedStatus(`已切换助理：${currentPersona().name}`);
       }),
     );
-    opts.root.querySelectorAll<HTMLButtonElement>("[data-font]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        chatFont = btn.dataset.font as typeof chatFont;
-        void sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { companionFont: chatFont } });
-        render();
-      }),
-    );
-    opts.root.querySelector<HTMLInputElement>("#cbFontSize")?.addEventListener("input", (e) => {
-      chatFontSize = Number((e.target as HTMLInputElement).value);
-      void sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { companionFontSize: chatFontSize } });
-      render();
-    });
     opts.root.querySelector("[data-act='toggle-gp']")?.addEventListener("click", () => {
       globalPromptOn = !globalPromptOn;
       void sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { companionGlobalPromptOn: globalPromptOn } });
@@ -2505,59 +2481,6 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
       void sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { companionGlobalPrompt: globalPrompt } });
     });
 
-    // 导出与术语表
-    const sendTabAction = async (msg: Record<string, unknown>) => {
-      const api = getBrowserRuntime();
-      if (api?.tabs?.query && api?.tabs?.sendMessage) {
-        const tabs = await api.tabs.query({ active: true, currentWindow: true });
-        if (typeof tabs[0]?.id === "number") {
-          return (await api.tabs.sendMessage(tabs[0].id, msg).catch(() => null)) as Record<string, unknown> | null;
-        }
-      }
-      return null;
-    };
-    opts.root.querySelector("[data-act='export-epub']")?.addEventListener("click", async () => {
-      modal = null;
-      renderedStatus("正在导出双语 EPUB 到 Sip 书架…");
-      const res = await sendTabAction({ type: "EXPORT_EPUB" });
-      renderedStatus(res?.ok ? "已导出双语 EPUB 并加入 Sip 书架" : "导出失败", !res?.ok);
-    });
-    opts.root.querySelector("[data-act='export-pdf']")?.addEventListener("click", async () => {
-      modal = null;
-      await sendTabAction({ type: "OPEN_PRINT_PDF" });
-      renderedStatus("已打开双语打印视图");
-    });
-    opts.root.querySelectorAll<HTMLButtonElement>("[data-act='export-hl-md']").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        modal = null;
-        const res = await sendTabAction({ type: "EXPORT_HIGHLIGHTS_MD" });
-        const md = typeof res?.markdown === "string" ? res.markdown : "";
-        if (md) {
-          await navigator.clipboard.writeText(md).catch(() => {});
-          renderedStatus("已复制本页批注 Markdown");
-        } else {
-          renderedStatus("本页暂无批注", true);
-        }
-      }),
-    );
-    opts.root.querySelector<HTMLFormElement>("[data-form='glossary']")?.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      const form = ev.currentTarget as HTMLFormElement;
-      const src = form.querySelector<HTMLInputElement>("input[name='src']")?.value.trim() ?? "";
-      const dst = form.querySelector<HTMLInputElement>("input[name='dst']")?.value.trim() ?? "";
-      if (!src || !dst) return;
-      glossary = [...glossary.filter((g) => g.source.toLowerCase() !== src.toLowerCase()), { source: src, target: dst }];
-      await sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { glossary } });
-      renderedStatus(`已添加术语：${src} → ${dst}`);
-    });
-    opts.root.querySelectorAll<HTMLButtonElement>("[data-del-glossary]").forEach((btn) =>
-      btn.addEventListener("click", async () => {
-        const idx = Number(btn.dataset.delGlossary);
-        glossary = glossary.filter((_, i) => i !== idx);
-        await sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { glossary } });
-        renderedStatus("已移除术语");
-      }),
-    );
   }
 
   void loadPageContext();
@@ -2567,6 +2490,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     quoteSelection,
     dispose: () => {
       disposed = true;
+      reading.dispose();
       opts.root.removeEventListener("mousedown", onRootMouseDown, true);
       opts.root.removeEventListener("click", onRootClick, false);
       doc.removeEventListener("mousedown", onDocMouseDown, true);

@@ -13,6 +13,6 @@ sidepanel/main.ts: Chrome 侧边栏。核对活动标签与地址后恢复网页
 mic-permission/: 独立麦克风授权弹窗页面（index.html / style.css / main.ts），解决 Chrome 侧栏无法弹出 getUserMedia 授权框问题；授权后自动关闭并聚焦原窗口。
 options/index.html: 完整设置页挂载点（`open_in_tab = true`）。
 options/style.css: 参考乔木剪藏双栏布局 × 素白极简视觉体系（思源黑体默认、零左竖线）。
-options/main.ts: 独立扩展设置页控制器，按双栏布局管理本机连接与可编辑三连击快捷键（默认 t/b/s/h）、AI 伴读三分页（模型与 CLI 弹窗配置及模型拉取 / 6 场景路由分配 / 角色与排版）、四块弹窗式 ASR 语音识别管理（本机 Sip 模型 + 推荐/已添加云端多配置）与浏览器麦克风授权状态、网站规则、翻译划词与导入导出。
+options/main.ts: 与伴读侧栏共用排版控件和预览。独立扩展设置页控制器，按双栏布局管理本机连接与可编辑三连击快捷键（默认 t/b/s/h）、AI 伴读三分页（模型与 CLI 弹窗配置及模型拉取 / 6 场景路由分配 / 角色与排版）、四块弹窗式 ASR 语音识别管理（本机 Sip 模型 + 推荐/已添加云端多配置）与浏览器麦克风授权状态、网站规则、翻译划词与导入导出。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

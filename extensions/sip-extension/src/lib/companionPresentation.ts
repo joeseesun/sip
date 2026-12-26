@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 接收伴读面板显示的标题、原文、词汇和状态。
- * [OUTPUT]: 提供素白极简 + 橙色主提交按钮样式（零特异性 :where() 重置、无重复 Logo、无左竖线、无闪烁星星、Codex/Claude Code/Cindy 风格输入舱）、标题清洗、阅读向动态提示词、真实助理头像渲染、Sip 同款单词发音与常用线性 SVG 图标。
+ * [INPUT]: companionReadingStyles 提供共享正文与排版控件样式。接收伴读面板显示的标题、原文、词汇和状态。
+ * [OUTPUT]: 输入框按内容和可用高度伸缩。提供素白极简 + 橙色主提交按钮样式（零特异性 :where() 重置、无重复 Logo、无左竖线、无闪烁星星、Codex/Claude Code/Cindy 风格输入舱）、标题清洗、阅读向动态提示词、真实助理头像渲染、Sip 同款单词发音与常用线性 SVG 图标。
  * [POS]: 伴读侧栏与网页抽屉的呈现层，并向 selectionPopover 提供共享英文 voice 筛选发音。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { READING_BODY_CSS, READING_CONTROLS_CSS } from "./companionReadingStyles.ts";
 import { getBrowserRuntime, sendBgMessage } from "./storage.ts";
 import type { AiCatalogPersona, AiCatalogResponse, VocabSpeakResponse } from "./types.ts";
 
@@ -294,6 +295,8 @@ export const CB_ICONS: Record<string, string> = {
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>',
   volume: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+  expandText: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6m0-6-7 7M4 14v6h6m-6 0 7-7"/></svg>',
+  collapseText: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10h-6V4m0 6 7-7M4 14h6v6m0-6-7 7"/></svg>',
   arrowUpRight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>',
   messagePlus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="8" x2="12" y2="14"/><line x1="9" y1="11" x2="15" y2="11"/></svg>',
   help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
@@ -483,7 +486,7 @@ export const COMPANION_STYLES = `
     --cb-ok-bg: rgba(22, 163, 74, 0.1);
     --cb-err: #B91C1C;
     --cb-chat-font: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-    --cb-chat-size: 13.5px;
+    --cb-chat-size: 15px;
     --cb-font-reading: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
     font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
     display: flex; flex-direction: column; height: 100%; width: 100%;
@@ -572,6 +575,7 @@ export const COMPANION_STYLES = `
   .cb-body::-webkit-scrollbar-thumb { background: var(--cb-border-strong); border-radius: 999px; }
 
   .cb-foot {
+    position: relative;
     padding: 6px 10px 10px; flex-shrink: 0;
     background: var(--cb-paper);
     display: flex; flex-direction: column; gap: 5px;
@@ -739,56 +743,6 @@ export const COMPANION_STYLES = `
     display: flex; flex-direction: column; gap: 7px;
   }
   .cb-chat-tr-text { white-space: pre-wrap; line-height: 1.66; }
-  /* 对齐 Sip 桌面端 AI 助手的 Markdown 排版（零左竖线引用块） */
-  .cb-md { font-family: var(--cb-chat-font); font-size: var(--cb-chat-size); line-height: 1.68; color: var(--cb-ink); overflow-wrap: anywhere; }
-  .cb-md > :first-child { margin-top: 0; }
-  .cb-md > :last-child { margin-bottom: 0; }
-  .cb-md p { margin: 0 0 8px; }
-  .cb-md h1, .cb-md h2, .cb-md h3, .cb-md h4 { font-weight: 700; color: var(--cb-ink); margin: 13px 0 6px; line-height: 1.4; }
-  .cb-md h1 { font-size: 1.2em; }
-  .cb-md h2 { font-size: 1.12em; }
-  .cb-md h3, .cb-md h4 { font-size: 1.04em; }
-  .cb-md ul, .cb-md ol { margin: 4px 0 9px; padding-left: 1.35em; display: flex; flex-direction: column; gap: 4px; }
-  .cb-md ul { list-style: disc; }
-  .cb-md ol { list-style: decimal; }
-  .cb-md li { line-height: 1.64; }
-  .cb-md li > ul, .cb-md li > ol { margin: 4px 0 2px; }
-  .cb-md strong { font-weight: 650; color: var(--cb-ink); }
-  .cb-md em { font-style: italic; }
-  .cb-md del { opacity: 0.7; }
-  .cb-md code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em;
-    background: var(--cb-card); padding: 1px 5px; border-radius: 5px;
-  }
-  .cb-md-codewrap {
-    margin: 8px 0 10px; border-radius: 10px; border: 1px solid var(--cb-border);
-    background: var(--cb-list); overflow: hidden;
-  }
-  .cb-md-codehead {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 5px 9px; border-bottom: 1px solid var(--cb-border);
-    font-size: 10.5px; color: var(--cb-muted);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-  .cb-md-copy {
-    font-family: inherit; font-size: 10.5px; color: var(--cb-muted);
-    padding: 1px 6px; border-radius: 5px; cursor: pointer;
-    transition: background-color 0.12s ease, color 0.12s ease;
-  }
-  .cb-md-copy:hover { background: var(--cb-hover); color: var(--cb-ink); }
-  .cb-md-codewrap pre { margin: 0; padding: 9px 11px; overflow-x: auto; font-size: 12px; line-height: 1.55; }
-  .cb-md-codewrap pre code { background: transparent; padding: 0; border-radius: 0; font-size: inherit; }
-  .cb-md blockquote {
-    margin: 6px 0 9px; padding: 8px 11px; border: none; border-left: 0;
-    border-radius: 10px; background: var(--cb-list); color: var(--cb-muted);
-  }
-  .cb-md hr { border: none; border-top: 1px solid var(--cb-border); margin: 10px 0; }
-  .cb-md a { color: var(--cb-pub); text-decoration: underline; text-underline-offset: 2px; }
-  .cb-md-table-wrap { margin: 8px 0 10px; overflow-x: auto; border: 1px solid var(--cb-border); border-radius: 9px; }
-  .cb-md table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  .cb-md th, .cb-md td { padding: 6px 9px; text-align: left; border-bottom: 1px solid var(--cb-border); }
-  .cb-md th { background: var(--cb-list); font-weight: 600; }
-  .cb-md tr:last-child td { border-bottom: none; }
   .cb-think {
     margin-bottom: 8px; border: 1px solid var(--cb-border); border-left: 1px solid var(--cb-border);
     border-radius: 10px; background: var(--cb-soft); overflow: hidden;
@@ -834,7 +788,7 @@ export const COMPANION_STYLES = `
   }
   .cb-jump-bottom {
     position: absolute; left: 50%; transform: translateX(-50%);
-    bottom: 136px; z-index: 30;
+    bottom: calc(100% + 6px); z-index: 30;
     display: inline-flex; align-items: center; gap: 5px;
     height: 28px; padding: 0 12px; border-radius: 999px;
     background: var(--cb-paper); color: var(--cb-ink);
@@ -844,6 +798,7 @@ export const COMPANION_STYLES = `
     opacity: 0; pointer-events: none;
     transition: opacity 0.14s ease, background-color 0.12s ease;
   }
+  .cb-jump-bottom:not(.visible) { visibility:hidden; }
   .cb-jump-bottom.visible { opacity: 1; pointer-events: auto; }
   .cb-jump-bottom:hover { background: var(--cb-hover); }
   .cb-jump-bottom:active { opacity: 0.78; }
@@ -870,9 +825,20 @@ export const COMPANION_STYLES = `
     padding: 8px 9px 7px 11px;
     box-shadow: 0 2px 10px rgba(17, 17, 19, 0.045);
     display: flex; flex-direction: column; gap: 6px;
-    transition: border-color 0.12s ease;
+    transition: border-color .16s ease, box-shadow .16s ease;
   }
-  .cb-composer:focus-within { border-color: var(--cb-ink-2); }
+  .cb-composer:focus-within, .cb-input-boxed:focus {
+    border-color: color-mix(in srgb, var(--cb-ink) 52%, var(--cb-paper));
+    box-shadow: 0 0 0 3px var(--cb-hover), 0 5px 16px rgba(0,0,0,.07);
+  }
+  .cb-composer button:focus-visible { outline:2px solid var(--cb-pub); outline-offset:-2px; }
+  @media (forced-colors: active) {
+    .cb-composer:focus-within, .cb-input-boxed:focus { outline:2px solid Highlight; }
+  }
+  @media (prefers-reduced-motion: reduce) { .cb-composer { transition:none; } }
+  .cb-ctx-head { display:flex; align-items:flex-start; gap:4px; }
+  .cb-ctx-head .cb-ctx-row { flex:1; min-width:0; max-height: min(78px, 13vh); overflow:auto; }
+  .cb-ctx-head .cb-icon-btn { width:24px; height:24px; margin:-2px 0 -1px; }
   .cb-composer.recording, .cb-composer.recording:focus-within { border-color: var(--cb-pub); }
   .cb-ctx-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .cb-ctx-pill {
@@ -911,10 +877,16 @@ export const COMPANION_STYLES = `
   .cb-sel-quote button:hover { background: var(--cb-card); color: var(--cb-ink); }
   .cb-ask-ta {
     width: 100%; border: none; outline: none; background: transparent;
-    color: var(--cb-ink); font-family: var(--cb-chat-font); font-size: 13px; line-height: 1.5;
-    padding: 2px 1px; resize: none; min-height: 24px; max-height: 120px;
+    color: var(--cb-ink); font-family: var(--cb-chat-font); font-size: clamp(14px, var(--cb-chat-size), 18px); line-height: 1.55;
+    padding: 2px 1px; resize: none; field-sizing: content; overflow-y:auto; overscroll-behavior:contain;
+    min-height: calc(2lh + 4px); max-height: min(calc(6lh + 4px), 25vh); scrollbar-width:thin;
   }
-  .cb-ask-ta::placeholder { color: var(--cb-muted-2); }
+  .cb-composer.expanded .cb-ask-ta { min-height:clamp(3lh, 40vh, 20lh); max-height:clamp(3lh, 40vh, 20lh); }
+  .cb-ask-ta::placeholder { color: var(--cb-muted); }
+  @media (max-height: 440px) {
+    .cb-ask-ta { min-height:calc(1lh + 4px); max-height:18vh; }
+    .cb-composer.expanded .cb-ask-ta { min-height:26vh; max-height:26vh; }
+  }
   .cb-textarea {
     width: 100%; border: none; outline: none; background: transparent;
     color: var(--cb-ink); font-family: var(--cb-font-reading); font-size: 13px; line-height: 1.58;
@@ -924,7 +896,7 @@ export const COMPANION_STYLES = `
     flex: 1; min-width: 0; border-radius: 9px; border: 1px solid var(--cb-border-strong);
     background: var(--cb-paper); color: var(--cb-ink); padding: 6px 9px; font-size: 12.5px; outline: none;
   }
-  .cb-input-boxed:focus { border-color: var(--cb-ink-2); }
+
 
   .cb-ask-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .cb-ask-left, .cb-ask-right { display: flex; align-items: center; gap: 2px; min-width: 0; }
@@ -1044,10 +1016,10 @@ export const COMPANION_STYLES = `
   .cb-mrow:hover { background: var(--cb-hover); }
   .cb-mrow.active { background: var(--cb-card); }
   .cb-slash-menu {
-    position: absolute; left: 10px; right: 10px; bottom: 106px; z-index: 35;
+    position: absolute; left: 10px; right: 10px; bottom: 100%; z-index: 35;
     background: var(--cb-paper); border: 1px solid var(--cb-border-strong);
     border-radius: 12px; box-shadow: 0 14px 32px rgba(15, 17, 21, 0.14);
-    padding: 5px; max-height: 228px; overflow-y: auto;
+    padding: 5px; max-height: min(228px, 29vh); overflow-y: auto;
     display: flex; flex-direction: column; gap: 2px;
   }
 
@@ -1112,4 +1084,6 @@ export const COMPANION_STYLES = `
     .cb-tab { padding: 0 7px; font-size: 11px; }
     .cb-icon-btn { width: 24px; height: 24px; }
   }
+  ${READING_CONTROLS_CSS}
+  ${READING_BODY_CSS}
 `;

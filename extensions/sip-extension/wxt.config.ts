@@ -1,6 +1,6 @@
 /**
  * [INPUT]: WXT 根据目标浏览器选取入口。package.json 提供扩展版本。
- * [OUTPUT]: 按浏览器声明权限、命令、弹窗、图标倍率和网页可访问脚本。
+ * [OUTPUT]: 按浏览器声明权限、命令、弹窗、图标倍率、网页可访问脚本和文楷字体。
  * [POS]: Chrome 使用侧边栏。Safari 交给 WXT 转换为 MV2。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -47,6 +47,7 @@ export default defineConfig({
           }),
       host_permissions: ["http://127.0.0.1/*", "http://localhost/*", "<all_urls>"],
       web_accessible_resources: [
+        { resources: ["wenkai.woff2"], matches: ["<all_urls>"] },
         {
           resources: ["yt-hook.js"],
           matches: [

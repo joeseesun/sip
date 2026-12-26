@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 浏览器扩展运行时、local 存储和默认设置。
- * [OUTPUT]: 串行合并设置补丁，规范默认关闭的悬浮球与划词操作条。
+ * [OUTPUT]: watchSettings 监听本地偏好更新。串行合并设置补丁，规范默认关闭的悬浮球与划词操作条。
  * [POS]: 统一处理 Chrome 与 Safari 的存储和消息接口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -44,6 +44,21 @@ function getStorageArea(): BrowserStorageArea | null {
     chrome?: { storage?: { local?: BrowserStorageArea } };
   };
   return g.browser?.storage?.local ?? g.chrome?.storage?.local ?? null;
+}
+
+export function watchSettings(accept: (settings: Partial<ExtSettings>) => void): () => void {
+  type Changes = Record<string, {newValue?: ExtSettings}>;
+  const listener = (changes: Changes, area: string) => {
+    if (area === "local" && changes[STORAGE_KEY]) accept(changes[STORAGE_KEY].newValue ?? {});
+  };
+  type Api = {storage?: {onChanged?: {
+    addListener: (fn: typeof listener) => void;
+    removeListener: (fn: typeof listener) => void;
+  }}};
+  const g = globalThis as {browser?: Api; chrome?: Api};
+  const event = g.browser?.storage?.onChanged ?? g.chrome?.storage?.onChanged;
+  event?.addListener(listener);
+  return () => event?.removeListener(listener);
 }
 
 export async function loadSettings(): Promise<ExtSettings> {

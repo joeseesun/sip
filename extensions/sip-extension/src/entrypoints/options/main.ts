@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 扩展本地设置、Sip 本机桥接状态、AI 模型目录、本机语音清单与云端 ASR 配置。
+ * [INPUT]: companionReading 提供与侧栏同步的排版控件。扩展本地设置、Sip 本机桥接状态、AI 模型目录、本机语音清单与云端 ASR 配置。
  * [OUTPUT]: 渲染双栏设置页：支持乔木剪藏式可编辑三连击快捷键（默认 t/b/s/h）、Sip 桌面端式 AI 三分页（模型与 CLI + 拉取模型弹窗 / 6 场景分配 / 角色与排版）及乔木剪藏式四块 ASR 弹窗配置。
  * [POS]: Sip 浏览器扩展独立设置页入口控制器。严禁原生 alert/confirm/prompt/title、左竖线、悬停抖动或 AI 闪烁星星图标。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -11,6 +11,8 @@ import {
   personaAvatarSrc,
   resolveCompanionPersonas,
 } from "../../lib/companionPresentation.ts";
+import { createReading, readingControls } from "../../lib/companionReading.ts";
+import { READING_CONTROLS_CSS } from "../../lib/companionReadingStyles.ts";
 import { normalizeHost } from "../../lib/domainRules.ts";
 import { classifyMicError, queryMicPermission, type MicPermissionState } from "../../lib/micPermission.ts";
 import { getBrowserRuntime, sendBgMessage } from "../../lib/storage.ts";
@@ -191,6 +193,10 @@ const app = document.getElementById("app")!;
 let section: SectionId = "general";
 let companionTab: CompanionSubTab = "engines";
 let settings: ExtSettings = { ...DEFAULT_EXT_SETTINGS };
+const reading = createReading(app, prefs => { settings = { ...settings, ...prefs }; });
+const readingStyle = document.createElement("style");
+readingStyle.textContent = READING_CONTROLS_CSS;
+document.head.appendChild(readingStyle);
 let status: BridgeStatus = { connected: false, bridgeUrl: "http://127.0.0.1:41937" };
 let catalog: AiCatalogResponse | null = null;
 let catalogLoading = false;
@@ -400,7 +406,7 @@ async function loadAll(): Promise<void> {
     sendBgMessage<ExtSettings>({ type: "SIP_GET_SETTINGS" }).catch(() => null),
   ]);
   if (st) status = st;
-  if (cfg) settings = { ...DEFAULT_EXT_SETTINGS, ...cfg };
+  if (cfg) { settings = { ...DEFAULT_EXT_SETTINGS, ...cfg }; reading.update(settings); }
   await loadStandaloneState();
   render();
   void loadCatalog();
@@ -889,18 +895,9 @@ function renderCompanion(): string {
       </div>
     `;
   } else {
-    const curFont = settings.companionFont || "sans";
-    const curSize = settings.companionFontSize ?? 13.5;
     const curPersona = settings.companionPersonaId || catalog?.activePersonaId || "shiba-editor";
     const personas = resolveCompanionPersonas(catalog);
     const gpOn = settings.companionGlobalPromptOn !== false;
-    const fontStyle =
-      curFont === "wenkai"
-        ? "font-family:var(--font-wenkai);"
-        : curFont === "serif"
-          ? "font-family:var(--font-serif);"
-          : "font-family:var(--font-ui);";
-
     body = `
       <div class="group">
         <div class="group-title">默认助理角色</div>
@@ -927,34 +924,7 @@ function renderCompanion(): string {
 
       <div class="group">
         <div class="group-title">对话字体与排版</div>
-        <div class="items">
-          <div class="item">
-            <div class="item-info">
-              <span class="item-label">伴读对话字体</span>
-              <span class="item-desc">默认使用思源黑体，也可切换为霞鹜文楷或思源宋体。</span>
-            </div>
-            <div class="seg">
-              ${([["sans", "思源黑体"], ["wenkai", "霞鹜文楷"], ["serif", "思源宋体"]] as const)
-                .map(([id, lbl]) => `<button type="button" class="seg-btn ${curFont === id ? "active" : ""}" data-font="${id}">${lbl}</button>`)
-                .join("")}
-            </div>
-          </div>
-          <div class="item">
-            <div class="item-info">
-              <span class="item-label">对话字号</span>
-              <span class="item-desc">实时预览下方卡片的阅读密度。</span>
-            </div>
-            <div class="range-wrap">
-              <input type="range" id="fontSizeRange" min="12" max="18" step="0.5" value="${curSize}" />
-              <span class="range-val">${curSize}px</span>
-            </div>
-          </div>
-          <div class="item col">
-            <div class="preview-box" style="${fontStyle}font-size:${curSize}px;">
-              好工具应该在阅读现场直接长出记忆，而不是让人在十几个标签页里来回搬运。
-            </div>
-          </div>
-        </div>
+        <div class="items"><div class="item col cr-options">${readingControls(true)}</div></div>
       </div>
 
       <div class="group">
@@ -2226,12 +2196,7 @@ function bind(): void {
   app.querySelectorAll<HTMLButtonElement>("[data-persona]").forEach((btn) =>
     btn.addEventListener("click", () => void savePatch({ companionPersonaId: btn.dataset.persona || "shiba-editor" })),
   );
-  app.querySelectorAll<HTMLButtonElement>("[data-font]").forEach((btn) =>
-    btn.addEventListener("click", () => void savePatch({ companionFont: btn.dataset.font as "sans" | "wenkai" | "serif" })),
-  );
-  app.querySelector<HTMLInputElement>("#fontSizeRange")?.addEventListener("change", (e) => {
-    void savePatch({ companionFontSize: Number((e.target as HTMLInputElement).value) });
-  });
+  reading.bind();
   app.querySelector<HTMLTextAreaElement>("#globalPromptTa")?.addEventListener("change", (e) => {
     void savePatch({ companionGlobalPrompt: (e.target as HTMLTextAreaElement).value });
   });

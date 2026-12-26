@@ -2,12 +2,15 @@
 > L2 | Parent: ../AGENTS.md
 
 README.md: 构建和安装双端扩展，说明悬浮球的开启和恢复、听写权限、按键、按划线出题、剪藏与跨书库复习。
-package.json: 声明扩展版本以及 Chrome、Safari 和 Node 测试入口。
+package.json: 固定 markdown-it 与 highlight.js。声明扩展版本以及 Chrome、Safari 和 Node 测试入口。
 package-lock.json: 锁定 npm ci 的依赖版本和完整性摘要。
 tsconfig.json: 继承 WXT 类型，允许运行时导入 TypeScript 测试依赖。
-wxt.config.ts: 按浏览器声明权限和命令。只在 Chrome 声明侧边栏。
+wxt.config.ts: 允许网页抽屉加载随包的文楷。按浏览器声明权限和命令。只在 Chrome 声明侧边栏。
 src/entrypoints/: [浏览器入口](src/entrypoints/AGENTS.md)。连接网页、工具栏、原生侧边栏和后台。
 src/lib/: [扩展业务模块](src/lib/AGENTS.md)。负责正文、学习交互和本机桥接。
+public/wenkai.woff2: 伴读按需加载桌面同款霞鹜文楷。
+public/wenkai-OFL.txt: 声明文楷版权与再分发许可。
+public/reading-licenses.txt: 随包分发 Markdown 渲染与语法高亮依赖许可。
 public/icon/: 为浏览器提供 16 到 128 像素的折带 S。
 scripts/icons.mjs: 从 src/lib/sipMark.ts 导出图标。只在更新图标时需要 librsvg。
 public/yt-hook.js: 从网页播放器向隔离内容脚本转发字幕数据。
@@ -25,7 +28,8 @@ workbench/: UI HMR 热更新工作台（mockRuntime.ts、index.html、main.ts、
 tests/e2e_harness.py: failure-only 按需截屏补丁与动态代理 Chromium 复用池（PooledBrowser）。
 tests/selectionPopover.node.ts: 毫秒级选区卡几何定位、稳定划线 ID、对比回退与精简模板单测。
 tests/companionStreaming.node.ts: 验证自适应 CJK 流式节奏器、滚动跟随防误脱、Markdown 实时补全、五协议思考增量与零闪烁块级补丁。
-tests/companion_stream_e2e.py: 真实 Chromium 侧栏验证流式思考折叠、实时光标、中途停止/继续、TTFT 耗时与回到底部胶囊。
+tests/companionMarkdown.node.ts: 验证 Markdown 转义、链接、表格、思考标签与代码着色。
+tests/companion_stream_e2e.py: 验证输入框伸缩、草稿、字体加载、排版同步和窄栏长文。真实 Chromium 侧栏验证流式思考折叠、实时光标、中途停止/继续、TTFT 耗时与回到底部胶囊。
 src/lib/companionStreaming.ts: 流式文本平滑节奏器与智能滚动跟随控制器（迁移自桌面端 streamingReveal / scrollFollowIntent）。
 scripts/sip-ext-app.entitlements: Safari 宿主签名权限。
 scripts/sip-ext-appex.entitlements: Safari 扩展签名权限。

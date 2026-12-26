@@ -30,5 +30,9 @@
     "linkedom": "0.18.15",
     "typescript": "^5.8.0",
     "wxt": "^0.20.0"
+  },
+  "dependencies": {
+    "highlight.js": "11.13.0",
+    "markdown-it": "15.2.1"
   }
 }
