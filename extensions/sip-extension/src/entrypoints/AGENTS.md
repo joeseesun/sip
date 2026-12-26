@@ -3,7 +3,7 @@
 
 welcome/: [Chrome 固定指南](welcome/AGENTS.md)。专属侧栏引导用户固定。按真实状态展开试读。
 background.ts: Safari 仅接受工具栏的独立伴读请求。核对来源标签和窗口。创建失败时回退网页抽屉。仅允许来源网页主框架请求云端合成。注册首装引导和单次提醒。维护 sip-sidepanel-lifecycle 端口表，再次按下伴读快捷键同步发送 CLOSE 收起侧栏（保留首次打开的用户手势）；维护 sip-shortcut-recorder 端口集合，录制期间拦截自身命令并回传 COMMAND_INTERCEPTED。新增 SIP_QUICK_PROMPTS_GET / SIP_QUICK_PROMPTS_SAVE 并于配对成功时自动对齐。YouTube 剪藏校验来源后按单集导入。关闭自动转写。统一经 runtimeRouter.ts 分发独立模式与 Sip 桥接请求，支持 OAuth、独立模型测试与模型列表拉取（`SIP_FETCH_STANDALONE_MODELS`）、多配置云端 ASR 增删（`SIP_CLOUD_ASR_DELETE`）、离线同步、离线词典统计与安全抓图通道。管理 Chrome 侧栏麦克风授权弹窗（`SIP_REQUEST_MIC_PERMISSION` / `SIP_MIC_PERMISSION_RESULT` / `SIP_OPEN_MIC_SETTINGS` / `SIP_OPEN_OPTIONS_MEDIA`）并在关闭时广播取消。接受弹窗与设置页发起的本机语音模型安装。分开提交批注和划线译文。在浏览器命令回调内打开 Chrome 侧栏，支持 Alt+Shift+Q 与选区卡快速追问（`SIP_ASK_SELECTION` / `SIP_TAKE_PENDING_QUOTE` 透传译文、来源引擎与问题）及 Alt+Shift+T 选区优先翻译。提供 SIP_AI_CATALOG、SIP_VOCAB_SPEAK 与网页划线自动带入笔记通道。伴读抽屉和剪藏回执各自跟随原标签。分开处理剪藏写入和打开。
-content.ts: 已禁用的网站拒绝伴读正文请求。所有快捷键接入 customShortcuts 并支持可逆开/关切换（伴读抽屉、选区翻译卡、双语对照与知识检索，即使焦点在扩展浮层内也可收起）。YouTube 播放页单独标记视频，切页更新控制栏。向后台传递已选正文和可确认的署名与首发时间。按来源页读取选文并定位已存划线。核对原标签和地址后启动语音。划词操作条默认关闭，支持切换操作条或即刻译，并响应 Alt+Shift+T / Alt+Shift+Q / Alt+Enter 与伴读引用。按站点和页面偏好挂载悬浮球。仅本页隐藏在刷新后失效。提取网页原文和视频上下文。为选区卡读取独立引擎。划线保存后同步推送给伴读侧栏与抽屉。划线、伴读和剪藏回执跟随来源页。
+content.ts: 换页和停用网站时清理固定卡片。已禁用的网站拒绝伴读正文请求。所有快捷键接入 customShortcuts 并支持可逆开/关切换（伴读抽屉、选区翻译卡、双语对照与知识检索，即使焦点在扩展浮层内也可收起）。YouTube 播放页单独标记视频，切页更新控制栏。向后台传递已选正文和可确认的署名与首发时间。按来源页读取选文并定位已存划线。核对原标签和地址后启动语音。划词操作条默认关闭，支持切换操作条或即刻译，并响应 Alt+Shift+T / Alt+Shift+Q / Alt+Enter 与伴读引用。按站点和页面偏好挂载悬浮球。仅本页隐藏在刷新后失效。提取网页原文和视频上下文。为选区卡读取独立引擎。划线保存后同步推送给伴读侧栏与抽屉。划线、伴读和剪藏回执跟随来源页。
 yt-bootstrap.content.ts: 在播放器启动前向页面上下文加载字幕脚本。
 popup/index.html: 先加载共用样式，再加载 Safari 样式。工具栏挂载点。
 popup/safari.css: Safari 弹窗按 376px 请求宽度。最窄 256px 时优先保留完整操作名。按阅读、网站设置和本机连接分组。
