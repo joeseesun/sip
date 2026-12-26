@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 弹窗主视图的操作区、提示和深浅主题。
- * [OUTPUT]: 为图标预留固定尺寸。折叠本机模型列表。区分当前页操作与折叠的偏好组。
+ * [OUTPUT]: 按需显示固定指南。为图标预留固定尺寸。折叠本机模型列表。区分当前页操作与折叠的偏好组。
  * [POS]: 仅作用于扩展弹窗。网页回执使用独立 Shadow DOM。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -252,6 +252,10 @@ body {
 .toggle:checked::after {
   transform: translateX(14px);
 }
+
+.foot:has([data-pin-guide]) { display: none; }
+.foot a { color: inherit; text-underline-offset: 3px; }
+.foot a:hover { color: var(--ink); }
 
 .foot {
   font-size: 10.5px;

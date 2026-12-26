@@ -1,6 +1,7 @@
 # extensions/sip-extension/src/lib/
 > L2 | Parent: ../../AGENTS.md
 
+toolbarPin.ts: 读取 Chrome 固定状态。仅首装打开指南。弹窗提供手动入口。
 voiceClient.ts: 读取模型偏好，按静音切分采样，维护字幕绝对时间并导出 SRT。
 voiceSettings.ts: 展开时读取本机模型与进度。用户确认后下载。
 voicePanel.ts: 在来源页控制播放和转写。独立扩展页读取用户选取的文件。

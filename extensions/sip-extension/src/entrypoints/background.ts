@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 浏览器命令、右键菜单和扩展页消息。
+ * [INPUT]: Chrome 安装事件、浏览器命令、右键菜单和扩展页消息。
  * [OUTPUT]: 仅扩展弹窗可请求下载模型。只接受来源标签或本扩展侧栏发起的指定练习。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。
  * [POS]: 分派内容脚本和扩展弹窗请求，复用本机桥接。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { registerPinGuide } from "../lib/toolbarPin.ts";
 import {
   localVoice,
   addHighlight,
@@ -405,6 +406,7 @@ async function handleMessage(
 }
 
 export default defineBackground(() => {
+  registerPinGuide();
   registerMenusAndCommands();
   const api = getBrowserRuntime();
   const usesPromiseApi =

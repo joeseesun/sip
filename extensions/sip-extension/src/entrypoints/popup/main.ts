@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 扩展连接状态、当前标签、本地偏好与多倍率图标。
+ * [INPUT]: 工具栏固定状态、扩展连接状态、当前标签、本地偏好与多倍率图标。
  * [OUTPUT]: 首屏展示页面操作。按需展开本机语音、翻译、网页工具与字幕偏好。
  * [POS]: 用打开弹窗时的标签编号发起剪藏和伴读。剪藏回执由来源页显示。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { showPinLink } from "../../lib/toolbarPin.ts";
 import { bindVoiceSettings, voiceGroup } from "../../lib/voiceSettings";
 import { filePage } from "../../lib/voicePanel";
 import type { ClipResult } from "../../lib/clipReceipt";
@@ -360,10 +361,12 @@ function render(): void {
           </div>
         </details>
       </div>
+      <div class="foot"><span data-pin-guide hidden></span></div>
       <div class="foot">双击查词 · ⌥T 双语 · ⌥B 伴读 · ⌥H 生词 · ⌥S 剪藏</div>
     </div>
   `;
 
+  void showPinLink(app.querySelector<HTMLElement>("[data-pin-guide]")!);
   bindVoiceSettings(app.querySelector<HTMLDetailsElement>("#voice")!, async action=>{
     const tabs=getBrowserRuntime()?.tabs;
     if(!tabs || sourceTabId===undefined)return false;
