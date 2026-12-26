@@ -1270,6 +1270,16 @@
     "companionTitle": "AI 伴读问答",
     "shufflePrompts": "换一批"
   },
+  "safariExtension": {
+    "title": "Sip · Safari 扩展",
+    "enabled": "已启用",
+    "disabled": "未启用",
+    "guide": "扩展已随 Sip 安装。在 Safari 中勾选「Sip · 细品」，按需允许访问网站。",
+    "ready": "在获准的网站使用双语翻译、译图和 AI 伴读。点击浮窗上的图钉即可固定。",
+    "open": "打开 Safari 设置",
+    "manual": "请在 Safari 的「设置 → 扩展」中找到「Sip · 细品」。",
+    "missing": "请安装完整的 Mac 版 Sip，打开「应用程序」中的 Sip 后再启用扩展。"
+  },
   "browserExtension": {
     "title": "乔木剪藏 · Chrome 扩展",
     "badge": "自动发现 · 零配置连接",

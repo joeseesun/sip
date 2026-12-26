@@ -25,7 +25,7 @@ SipButton.tsx: 延迟指示、慢请求和超时按阶段唤醒。无文字按�
 ActionMotion.tsx: 按当前条目的写入回执触发收藏反馈。切换侧栏时滑入选中底色。
 SipMotion.tsx: 计数变化只按新目标启动计时。深色开启时，滑块改用按钮前景色。导出原生 Animate-UI 风格动效原语：`SipSwitch`（弹簧滑轨开关，支持 `interactive={false}` 内嵌行）、`SipChevron`（弹簧旋转 0°/90° 折叠箭头）、`SipPulseIcon`（仅 `false->true` 触发单次微弹）、`SipSpinIcon`（360° 刷新旋动）、`SipCopyButton`（复制/已复制防抖动过渡）与 `SipCountingNumber`（`tabular-nums` 平滑数字滚动，尊重 `reduceMotion()`）。
 SipChrome.tsx: fill 让分段控件平分可用宽度。动态提示同步为按钮的辅助功能名称。`SipSegmentedControl` 内置 `onLayout` 测量与 `SIP_SPRING_PILL` 弹簧滑动胶囊（首帧无飞入、无测量回退）；`SipIconButton` 接入 `sipButtonTransition` 与 `sipIconPressStyle`。Shared chrome primitives (`SipPageHeader` locking TOP_BAR_H: 48, `SipSegmentedControl` with fixed font-medium anti-jitter, and `SipIconButton` with uniform 28/24pt sizing and custom SipTooltip).
-SipTooltip.tsx: 按系统转换组合键和旧式 Mac 符号。isMacPlatform 按运行平台选择快捷键标记。开启 `startingStyle`/`endingStyle` 轻微缩放淡入淡出过渡。Custom Sip-styled floating tooltip primitive powered by nsh/base `<Tooltip>` with optional monospaced keyboard shortcut keycap, reactive label/disabled getters, and zero hover jitter.
+SipTooltip.tsx: 标签与快捷键都为空时禁用浮层。按系统转换组合键和旧式 Mac 符号。isMacPlatform 按运行平台选择快捷键标记。开启 `startingStyle`/`endingStyle` 轻微缩放淡入淡出过渡。Custom Sip-styled floating tooltip primitive powered by nsh/base `<Tooltip>` with optional monospaced keyboard shortcut keycap, reactive label/disabled getters, and zero hover jitter.
 SipDialog.tsx: 遵循减少动态效果。重开恢复完整可见状态。autoFocus 默认聚焦首个控件。弹窗打开时卡片主体执行 `scale(0.968 -> 1)` + `translateY(8 -> 0)` 入场动效（尊重 `reduceMotion()`），关闭按钮接入 `sipIconPressStyle`。SipToastLayer 在最上层弹窗显示反馈与撤销入口。activeDialogToastSlot 连接 SipShell。统一弹窗容器。导出 SipDialog、SipDialogCloseButton、SipDialogFooter、SipDialogSize、openSipDialogCount 与 dismissTopSipDialog；内置遮罩点击关闭、Esc 分层退出、进行态关闭锁定、顶部图标关闭和底栏左辅右主动作层级。
 Splitter.tsx: 单击不保存窄窗下的临时列宽。Reusable PanResponder-driven vertical column splitter supporting reactive max bounds, col-resize cursor, and double-click width reset.
 SidebarHeader.tsx: 字标、搜索与命令、后退和前进。按钮与键盘共用 SipShell 路由。
@@ -180,7 +180,8 @@ SocialVideoTab.tsx: Unified per-platform tab in SettingsSocialPanel for YouTube 
 SocialMorePlatformsTab.tsx: [更多平台] tab in SettingsSocialPanel covering zero-config open platforms (Bluesky/GitHub/HN), inline subscriptions, and collapsed HN dual-track options.
 SocialPlatformSubsCard.tsx: Shared inline per-platform subscription manager with instant link/@handle add, live search, clean `formatDisplaySocialHandle` display, group switching, mute toggle, unsubscribe, and jump to SubscriptionManager.
 SettingsAnkiCard.tsx: 注册搜索定位点 anki。AnkiConnect URL/deck configuration, connection test, and vocabulary batch sync card mounted inside SettingsIntegrationsPanel.
-SettingsIntegrationsPanel.tsx: 剪藏与 Anki 卡片先挂载。MCP 工具列表异步加载时不推移它们。
+SettingsSafariCard.tsx: 仅在 Mac 设置页查询启用状态。回到前台后刷新。仅由用户打开 Safari 设置。
+SettingsIntegrationsPanel.tsx: Mac 首行展示内置的 Safari 扩展。剪藏与 Anki 卡片先挂载。MCP 工具列表异步加载时不推移它们。
 SettingsFeedsPanel.tsx: 复用 FeedGroups 与 SubscriptionManager，提供 860×620 订阅整理台与分组管理双标签弹窗（`FeedGroupDialog`）及设置页全类型订阅清单与 OPML / 订阅列表导入与文件导出。 Settings › Subscriptions & Folders CRUD panel.
 SubscriptionManager.tsx: 更换筛选取消确认。失败项保持选中。仅成功且可恢复的项目进入撤销。跨模态订阅整理台组件（搜索、模态与平台筛选、24h新增/高频未读/已静默/异常沉寂智能筛选、多维排序、整行勾选、全选/反选、就近结果反馈、批量移组/新建分组/标已读/静默/确认退订与一键撤销恢复）。
 SubscriptionManagerParts.tsx: BatchAction 决定忙碌反馈。确认区提示不可撤销的订阅。SubscriptionManager 的单行视图（`SubscriptionRow`）、筛选项（`FilterChip`）与底部批量操作坞/撤销条（`SubscriptionBatchDock`）。
@@ -198,8 +199,8 @@ UpdateWhatsNewCard.tsx: 显示可滚动的本版说明。标题、版本标记�
 OnboardingArt.tsx: 原生画布叠加热气、水光、银杏叶和窗外雪。WGSL 绘制翻页。
 OnboardingPodcast.tsx: AudioPlayer 播放本地英文示例。字幕点按定位。离页释放。
 OnboardingOverlay.tsx: 关于页手动打开四季指南。提供播客试听、海外资讯双语试读、AI 伴读与主题对照。仅点击下载时获取离线模型。
-SettingsJump.ts: icons 定位图标图鉴。支持定位到书内查词、阅读进度预览、文章和音视频标签组。注册当前设置卡片。取消过期定位。在布局提交后显示目标卡片或页首。
-SettingsView.tsx: 设置搜索可直达应用图标。搜索双击查词直达书内偏好。按浏览器名称、翻译和连接码检索扩展。支持搜索阅读进度显示和三种样式。搜索文章或音视频标签直达对应开关。Mod+F 查找，方向键浏览，回车定位到卡片。Esc 先清空查询。窄窗用临时侧栏。返回按钮展示原文、节目或原栏目的标题。搜索框回车直达首项。4 组 12 项全屏设置中心（外观与阅读 / 内容与书库 / AI 与连接 / 系统，含独立「快捷键」分页），顶部内置全局设置搜索索引与一键跳转。
+SettingsJump.ts: safari 定位内置扩展。icons 定位图标图鉴。支持定位到书内查词、阅读进度预览、文章和音视频标签组。注册当前设置卡片。取消过期定位。在布局提交后显示目标卡片或页首。
+SettingsView.tsx: 仅 Mac 提供 Safari 搜索结果。设置搜索可直达应用图标。搜索双击查词直达书内偏好。按浏览器名称、翻译和连接码检索扩展。支持搜索阅读进度显示和三种样式。搜索文章或音视频标签直达对应开关。Mod+F 查找，方向键浏览，回车定位到卡片。Esc 先清空查询。窄窗用临时侧栏。返回按钮展示原文、节目或原栏目的标题。搜索框回车直达首项。4 组 12 项全屏设置中心（外观与阅读 / 内容与书库 / AI 与连接 / 系统，含独立「快捷键」分页），顶部内置全局设置搜索索引与一键跳转。
 SipShell.tsx: 活动、图表、灯箱和登录宿主首次使用时挂载。剪贴板提示与浮层共用过渡。监听图标挑战。专注和弹窗期间延后提示。按灯箱当前页传入原帖。挂载学习助理与主动提醒。播放页专注时隐藏导航和节目列表。Esc 先收起画面。全局不展示本机工具升级提示。全局挂载视频下载窗口。书架接管本页查找与退出。承载侧栏与发现页的退订确认。发现页优先处理本地查找与清空。侧栏编辑优先响应 Esc。设置栏使用独立查找焦点。后退优先返回关联阅读、设置、预览和漫步。前进恢复栏目。统一分栏操作与命令面板。专注阅读不改列宽，切换频道时退出。重复按查找键可重新聚焦列表搜索。窄窗按需显示订阅侧栏。Esc 先关弹层，再收起侧栏或伴读栏。文章列表用 ⌘F 查找。弹窗接管最上层的操作提示。节目页用 ⌘F 搜索字幕，非编辑态支持 ⌘V 一键直读/预览剪贴板链接，并在窗口回到前台时展示无感剪贴板智能胶囊。裸单键快捷键严格按活跃视图作用域隔离（文章阅读 / 音视频 / 电子书 / 漫步 / 灯箱 / 动态卡片），知识本（含生词拼写）、书架、发现与设置页屏蔽文章/媒体单字母快捷键。全局挂载统一图片 `MediaLightbox`（Esc 最优先退出，支持 `←`/`→`/`H`/`L`/`Home`/`End` 翻页、`=`/`-`/`0` 缩放、`O` 在浏览器打开）。弹窗与全屏灯箱优先于播放器/列表快捷键。`T` 键在阅读与动态页循环切换双语对照模式。漫步视频进入全屏时保留原视图。提示不加装饰圆点。 直接进入阅读，测试窗口可注入海报渲染器。挂载词卡、工具设置、译文、分组管理与统一重命名移组弹窗（`SubscriptionActionDialog`）以及按需触发的全局 `SocialLoginDialog`。弹窗关闭后漫步页响应 `←`/`→`、`J`/`K` 与空格双向切换，阅读器可返回。提示避开翻阅按钮。Borderless desktop workspace shell.
 
 WatchFolders.tsx: 浏览并选择多个目录（支持递归扫描子文件夹）。SipShell 启动定时检查，手动扫描共用去重逻辑。

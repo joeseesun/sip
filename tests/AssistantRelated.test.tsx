@@ -1,6 +1,6 @@
 /**
  * [INPUT]: requestStudy 从输入框发起选读。AssistantStudy 装载真实卡片和阅读器。合成书库按反馈顺序回传同主题原句。
- * [OUTPUT]: 检查对读重试、草稿保留和双出处各自展开、回跳与位置恢复。验证主动导读和五分钟选读的请求、原卡保留与跨文定位。覆盖同文跨卡改选、写入失败、迟到和无结果。
+ * [OUTPUT]: 折叠后等排版稳定再记下回跳坐标。检查对读重试、草稿保留和双出处各自展开、回跳与位置恢复。验证主动导读和五分钟选读的请求、原卡保留与跨文定位。覆盖同文跨卡改选、写入失败、迟到和无结果。
  * [POS]: 通过 NSH 操作 macOS 和 Windows 窗口。独立于模型和本机书库。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -216,6 +216,8 @@ test("zh-CN 主动导读对读两段，失败重试仍带双原句，前后文�
   await app.press("id:assistant-context-a1");
   await app.waitFor("id:assistant-evidence-a1", { state: "gone" });
   expect(app.shows("id:assistant-evidence-a3")).toBe(true);
+  // 折叠第一段后，剩余原文和滚动区在后续布局帧内一同上移。
+  await settled(app, "assistant-evidence-a3");
   const evidenceY = app.layout("id:assistant-evidence-a3")!.y;
   await app.press("id:assistant-study-open-a1");
   await checkPassage(app, 0.54, 0.77);

@@ -1270,6 +1270,16 @@
     "companionTitle": "AI 伴読 Q&A",
     "shufflePrompts": "別の候補"
   },
+  "safariExtension": {
+    "title": "Sip · Safari 拡張機能",
+    "enabled": "有効",
+    "disabled": "無効",
+    "guide": "Sip に付属しています。Safari で「Sip · 细品」を選択し、必要なサイトだけアクセスを許可してください。",
+    "ready": "許可したサイトで対訳、画像翻訳、AI 読書支援を使えます。ピンを押すとカードを固定できます。",
+    "open": "Safari の設定を開く",
+    "manual": "Safari の「設定 → 機能拡張」で「Sip · 细品」を選んでください。",
+    "missing": "Mac 版 Sip をインストールし、「アプリケーション」から開いて拡張機能を有効にしてください。"
+  },
   "browserExtension": {
     "title": "乔木剪藏 · Chrome 拡張機能",
     "badge": "自動検出 · 設定不要",

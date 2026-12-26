@@ -1,6 +1,7 @@
 # locales/
 > L2 | Parent: ../AGENTS.md
 
+safariExtension 提供 Mac 内置扩展状态、入口和手动启用路径。
 pinterest 提供画板筛选、图库、登录和搜索操作。
 recall 和 imageAction 提供记忆、检索和图片操作文案。
 iconShelf 提供六款图标、挑战条件和解锁提示。

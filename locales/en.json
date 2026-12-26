@@ -1270,6 +1270,16 @@
     "companionTitle": "AI Companion Q&A",
     "shufflePrompts": "More Ideas"
   },
+  "safariExtension": {
+    "title": "Sip for Safari",
+    "enabled": "Enabled",
+    "disabled": "Off",
+    "guide": "Included with Sip. Select “Sip · 细品” in Safari and allow access to the sites you choose.",
+    "ready": "Use bilingual translation, image translation and AI reading on allowed sites. Click the pin to keep a card in place.",
+    "open": "Open Safari Settings",
+    "manual": "Find “Sip · 细品” in Safari → Settings → Extensions.",
+    "missing": "Install the full Mac app and open Sip from Applications to enable the extension."
+  },
   "browserExtension": {
     "title": "Qiaomu Clipper · Chrome Extension",
     "badge": "Auto-discover · Zero-config",

@@ -78,6 +78,12 @@
 2. 在扩展设置中找到「Sip · 细品」，确认已配对，开启 X 书签同步。
 3. 在 X 点击收藏，看到保存提示后，在 Sip 中查看书签。也可以把网页和划线送入 Sip。关闭同步可停止后续自动保存。
 
+## 在 Safari 阅读网页
+
+从 Mac 版 Sip 0.5.7 起，Safari 扩展随应用安装。打开 Sip 的**设置 → 外部连接 → Sip · Safari 扩展**，点「打开 Safari 设置」。勾选「Sip · 细品」，再为想读的网站授权。已打开的网页请刷新一次。
+
+点 Safari 工具栏里的小猫，可以双语翻译当前页、收藏文章或打开 AI 伴读。译图、划词和双语摘录的弹窗都能拖动标题栏。点图钉后，滚动网页或点别处也能保留结果。点六个小点可以左右换边。
+
 <a id="features"></a>
 
 ## 核心能力全景
@@ -375,6 +381,8 @@ Sip 自有代码使用 [AGPL-3.0-only](LICENSE)。第三方组件、字体、书
 **Install.** On macOS 14+, run `brew install --cask joeseesun/tap/sip`. For [Windows x64](https://sip.qiaomu.ai/en/download/#windows) and [Ubuntu 24.04 x64 preview](https://sip.qiaomu.ai/en/download/#linux), verify SHA-256 and extract the archive. Run `Sip.exe` or `./Sip`. Download updates manually on these platforms. Since v0.4.7, Windows users can check for a new ZIP in Settings. Quit Sip and extract the entire archive to a new folder before launching the updated executable.
 
 **Export an A4 PDF on Windows or macOS.** Choose **Export as A4 PDF** from the article menu or export a Deep Read, Guide, Q&A, or transcript. Deep Read and Guide share a font. Q&A uses its own font. Articles and transcripts use their respective fonts and your English font preference. Code stays monospaced. Sip numbers duplicate titles in Downloads. On Windows, PDF export and explainer videos use [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+**Read in Safari.** Sip for Mac 0.5.7 and later includes the Safari extension. In Sip, go to Settings → Integrations → Sip for Safari and open Safari Settings. Enable Sip, grant access to the sites you choose, then reload any open pages. Drag a translation card by its header, click the dots to switch sides, or pin it to keep it visible while you scroll.
 
 **Clip from Chrome.** Open Sip 0.4.1 or later and pair [Qiaomu Clipper](https://chromewebstore.google.com/detail/jniolfihillilkoajpnonlbkhfkiicoo) 1.20.0 or later in extension settings. Enable X bookmark sync to save new bookmarks locally. If the store lists an earlier version, wait for the update.
 
