@@ -1,6 +1,6 @@
 /**
  * [INPUT]: voiceFixture 模拟听写。纯音频单集、播放器设置与双语字幕。音频命令只在无头测试中启用。
- * [OUTPUT]: 记录四类媒体 PDF 导出的字体。挂载实际的 MediaWorkspace，允许最小化主窗口、切换布局、延迟译文和模拟较老的偏好。
+ * [OUTPUT]: 记录四类媒体 PDF 导出的字体。挂载实际的 MediaWorkspace，允许模拟小屏字幕、最小化主窗口、切换布局、延迟译文和模拟较老的偏好。
  * [POS]: AudioPlayer.test.tsx 的离线窗口。不访问真实播客或保存用户偏好。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -33,6 +33,16 @@ const orig = [
 ];
 const zh = ["等等。", "放下手机，认真听对面的人说话，我们会注意到什么？", "我们开始听见那些细节。", "一个停顿，能传达很多意思。"];
 const times = [27, 33, 40, 45, 60];
+let original: EpisodeDetail | undefined;
+function changeEpisode(withCaptions: boolean) {
+  if (!original) return;
+  const data = withCaptions ? original : {
+    ...original, episode: { ...original.episode, id: "quiet", guid: "quiet", hasTranscript: false },
+    transcript: null, zh: [],
+  };
+  selectedEpisodeId.set(data.episode.id);
+  activeEpisodeDetail.set(data);
+}
 async function seed() {
   const scenario = await Storage.getItem("audio.case");
   const episode = {
@@ -60,6 +70,7 @@ async function seed() {
     zh:scenario === "stream" ? [] : zh,
     deepArticle:"# 一场好对话\n\n从一个小问题开始。", guide:"对话与倾听。",
   };
+  original = data;
   selectedEpisodeId.set(episode.id);
   activeEpisodeDetail.set(data);
   if (scenario === "stream") setTimeout(() => activeEpisodeDetail.set({ ...data, zh }), 850);
@@ -68,6 +79,14 @@ void seed();
 mount(() => <Window id="main" title="Sip" defaultSize={{width:1420,height:790}} titleBar={{style:"default"}}>
   <View testID="minimize-main" role="button" onPress={() => Window.get("main")?.minimize()}>
     <Text>最小化</Text>
+  </View>
+  <View class="flex-row gap-4">
+    <View testID="untimed-episode" role="button" onPress={() => changeEpisode(false)}><Text>无字幕</Text></View>
+    <View testID="timed-episode" role="button" onPress={() => changeEpisode(true)}><Text>有字幕</Text></View>
+  </View>
+  <View testID="narrow-desktop" role="button"
+    onPress={() => Window.get("desktop-subtitles")?.setBounds({ size: { width: 320 } })}>
+    <Text>窄屏字幕</Text>
   </View>
   <MediaWorkspace />
 </Window>);

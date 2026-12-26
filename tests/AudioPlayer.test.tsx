@@ -1,7 +1,7 @@
 /**
  * [INPUT]: AudioPlayer 离线窗口、字幕时间索引和中英句对。
  * [OUTPUT]: 核对问答听写。精读、卡片和导读并存时核对四个入口的导出字体。验证换位与专注往返不重开音频。覆盖跳句、校准、断句、开关、窄窗和译文流入。
- * [POS]: 验证随听字幕与桌面字幕的内容和字体同步、浮窗控制、配色和窗口生命周期。
+ * [POS]: 验证随听字幕与桌面字幕的内容和字体同步、浮窗控制、窄屏配色与窗口生命周期。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { open, test, expect } from "nsh/test";
@@ -36,6 +36,69 @@ test("音频 · 左栏显示当前句和下一句，收起右栏仍可重听并�
   await app.press(toggle);
   await app.waitFor(now);
   expect(app.accessibility(now)?.label).toContain("00:40");
+});
+
+test("播客 · 桌面字幕切到无时间轴的节目后隐藏，切回原集仍可关闭", async () => {
+  using app = await launch();
+  await app.waitFor(desktopToggle);
+  await app.press(desktopToggle);
+  await app.waitFor("id:desktop-current");
+  await app.press("id:untimed-episode");
+  await app.waitUntil(() => app.window("desktop-subtitles").state() === null);
+  expect(app.shows(desktopToggle)).toBe(false);
+  await app.press("id:timed-episode");
+  await app.waitFor("id:desktop-current");
+  expect(app.accessibility("id:desktop-current")?.label).toBe(zh + " " + en);
+  await app.hover("id:desktop-current");
+  await app.press("id:desktop-subtitle-close");
+  await app.waitUntil(() => !app.shows("id:desktop-current"));
+  expect(app.accessibility(desktopToggle)?.selected).toBe(false);
+});
+
+test("播客 · 桌面字幕窄屏调色与倍速不遮挡关闭按钮", async () => {
+  using app = await launch("large");
+  await app.waitFor(desktopToggle);
+  await app.press(desktopToggle);
+  await app.waitFor("id:desktop-panel");
+  const panel = app.window("desktop-subtitles");
+  const inside = (id: string) => {
+    const item = app.layout("id:desktop-" + id);
+    if (!item) throw new Error("桌面字幕控件超出窗口 " + id);
+    const frame = app.layout("id:desktop-panel")!;
+    expect(item.x >= frame.x - 1 && item.x + item.width <= frame.x + frame.width + 1).toBe(true);
+    expect(item.y >= frame.y - 1 && item.y + item.height <= frame.y + frame.height + 1).toBe(true);
+  };
+  const capture = async (name: string) => {
+    try { await panel.screenshot(".nsh/desktop-subs-" + name + ".png"); }
+    catch (error) {
+      if (!String(error).includes("a screenshot needs a real platform")) throw error;
+    }
+  };
+  await capture("wide");
+  await app.press("id:narrow-desktop");
+  await app.waitUntil(() => (app.layout("id:desktop-panel")?.width ?? 999) <= 320);
+  await app.hover("id:desktop-current");
+  await app.waitFor("id:desktop-color");
+  const y = app.layout("id:desktop-current")!.y;
+  inside("play-toggle");
+  inside("subtitle-close");
+  await app.press("id:desktop-color");
+  await app.waitFor("id:desktop-color-hue");
+  await app.wait(220);
+  await capture("palette");
+  for (const id of ["return", "color-white", "color-black", "color-area", "color-hue", "subtitle-close"]) inside(id);
+  expect(app.layout("id:desktop-current")!.y).toBe(y);
+  await app.press("id:desktop-color-black");
+  await app.press("id:desktop-return");
+  await app.press("id:desktop-rate");
+  await app.waitFor("id:desktop-rate-2");
+  await capture("rate");
+  for (const id of ["return", "rate-0.5", "rate-1.25", "rate-2", "subtitle-close"]) inside(id);
+  await app.press("id:desktop-rate-1.25");
+  expect(app.layout("id:desktop-current")!.y).toBe(y);
+  await app.press("id:desktop-subtitle-close");
+  await app.waitUntil(() => panel.state() === null);
+  expect(app.accessibility(desktopToggle)?.selected).toBe(false);
 });
 
 test("播客 · 桌面字幕独立开关，切换应用、变速和跳句时沿用播放器时间", async () => {

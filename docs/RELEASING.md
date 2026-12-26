@@ -302,7 +302,7 @@ NSH 在根目录的 `target` 编译依赖。Cargo 清单在 `ext/sip-native` 和
 
 Windows 布局任务使用原生窗口校验剪藏窄栏和纯墨深色开关。
 `Sip-Windows-clips` 保存 250 点剪藏栏的暗色截图和四语 115% 字号截图。
-`Sip-Windows-reading` 保存阅读和助理操作截图。366 点窄窗用合成回执检查听写确认、完成和取消。
+`Sip-Windows-reading` 保存阅读和助理操作截图。检查桌面字幕在 320 点宽时的调色、倍速和关闭入口。366 点窄窗用合成回执检查听写确认、完成和取消。
 `Sip-Windows-switch` 保存开关截图。这三组截图都不进入发布包。
 
 Windows 打包任务在包含中文、空格和井号的目录解压 ZIP。以隔离的 `SIP_DATA_DIR` 和 `SUBCAST_DATA_DIR` 启动 `Sip.exe`。确认进程持续响应，并验证本机剪藏与 X 书签握手。检查和启动均成功后，才能接收候选包。
