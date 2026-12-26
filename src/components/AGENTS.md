@@ -141,7 +141,7 @@ AiChatEmptyIntro.tsx: 跨文章/音视频/电子书三端共享的问答空状�
 voiceInput.ts: 由听写占用状态通知助理暂缓自动提醒。按窗口和草稿隔离听写。云服务首次使用前确认。切换内容时取消。草稿变化后由读者选择插入位置。
 VoiceControls.tsx: 复用麦克风、音量、计时、完成与取消控件。长按时松手完成。
 AnswerSpeechButton.tsx: 按引擎分句。合成和播放共用固定停止键。等待超过 200 毫秒再显示外圈。
-AiChatPrimitives.tsx: 问答选区浮条通过 `createAiAnswerSelectionState` 延迟收起并在悬停/按下期间锁定，防止 `TextView` 失焦提前卸载。听写期间收起预测和发送控件。回车只完成听写。回答操作栏将消息编号和可读正文交给 AnswerSpeechButton。输入框聚焦且有建议时才绑定 Tab 和 Esc。组字和菜单优先。减少动态效果时立即定位新问题。提供工具栏和悬浮两种跳转布局。回底中间帧保持跟随，手动上翻立即暂停。以正文末端判断未读，不计入锚定留白。工具菜单公开展开状态。视频模式可打开语言、联网和画面设置。全面吸收 Orca + Cindy 交互体验：跨模态问答共享组件（含极简图标化回答动作条 `AiAnswerActionBar`〔左侧复制/存笔记/朗读/重试纯图标组 + 细竖线 + 一键画信息图/做视频纯图标 + 统一 `⋯` 更多菜单含「选风格画信息图…」与存笔记选项，右侧静音模型名〕、问答输入框 `AiUnifiedComposer` 含 8 套色板风格芯片、`/画图` 与风格中立 `buildDiagramPromptFromAnswer` 等全部共享原语）。
+AiChatPrimitives.tsx: 助理可查看本次绘图来源并取消。问答选区浮条通过 `createAiAnswerSelectionState` 延迟收起并在悬停/按下期间锁定，防止 `TextView` 失焦提前卸载。听写期间收起预测和发送控件。回车只完成听写。回答操作栏将消息编号和可读正文交给 AnswerSpeechButton。输入框聚焦且有建议时才绑定 Tab 和 Esc。组字和菜单优先。减少动态效果时立即定位新问题。提供工具栏和悬浮两种跳转布局。回底中间帧保持跟随，手动上翻立即暂停。以正文末端判断未读，不计入锚定留白。工具菜单公开展开状态。视频模式可打开语言、联网和画面设置。全面吸收 Orca + Cindy 交互体验：跨模态问答共享组件（含极简图标化回答动作条 `AiAnswerActionBar`〔左侧复制/存笔记/朗读/重试纯图标组 + 细竖线 + 一键画信息图/做视频纯图标 + 统一 `⋯` 更多菜单含「选风格画信息图…」与存笔记选项，右侧静音模型名〕、问答输入框 `AiUnifiedComposer` 含 8 套色板风格芯片、`/画图` 与风格中立 `buildDiagramPromptFromAnswer` 等全部共享原语）。
 AiUserMessageBubble.tsx: 折叠长引文时通知会话。短引文完整展示。长划线可单独展开。窄侧边栏 AI 问答统一用户气泡与全量短标题映射器（柔和中性底色 `bg-secondary`、自动将所有内置/历史/自定义快捷模板折叠为图标+短标题并支持「提示词 ▾」展开、普通超长提问自动 4 行折叠），供音视频/文章/电子书三端问答共用。
 AsrQuickPickerPill.tsx: 音视频问答无逐字稿时的单行状态胶囊与内联语音模型切换弹层（一键切换已装本机模型/已配云端语音或直达语音设置）。
 AiImageArtifactCard.tsx: 极简 AI 问答内联生图结果卡片（支持点击放大灯箱预览、右键复制/下载图片，底部单一清爽操作行：左侧纯图标放大/定位/复制路径，右侧「换风格重画」打开 `ImageGenSetupDialog` 与「做视频」），以及后台非阻塞生图进度条 `ImageGenProgressBar` 与失败卡片 `ImageGenErrorCard`。

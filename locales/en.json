@@ -1205,6 +1205,10 @@
     "store": "Install from Chrome Web Store"
   },
   "assistant": {
+    "drawLast": "Illustrate last reply",
+    "drawQuote": "Illustrate selection",
+    "drawPrompt": "Generate image",
+    "textInstead": "Uncheck for text",
     "newChat": "New chat",
     "chatHistory": "Chat history",
     "noHistory": "Start a new chat to see earlier conversations here.",

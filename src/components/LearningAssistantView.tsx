@@ -147,6 +147,20 @@ export function LearningAssistantView() {
   const assistantAttachedQuote = signal<string | null>(null);
   let composerInputRef: InputRef | null = null;
   const assistantImageGen = useChatImageGen(() => "assistant:" + assistantSessionId());
+  const textOnly = signal(false);
+  function imagePlan(raw: string, quote: string | null) {
+    const direct = detectImageIntent(raw);
+    const drawing = composerMode() === "draw";
+    const source = assistantImageSource(parseImageCommand(raw) || raw, quote, assistantMessages(), drawing);
+    if (source === null) return null;
+    if (!source && !drawing && direct.mode !== "direct") return;
+    return {
+      prompt: source || (direct.mode === "direct" ? direct.prompt : raw),
+      label: source ? (quote ? t("assistant.drawQuote") : t("assistant.drawLast")) : t("assistant.drawPrompt"),
+      contextual: Boolean(source),
+    };
+  }
+  const imageLabel = computed(() => imagePlan(draft().trim(), assistantAttachedQuote())?.label || "");
   const redrawImageTarget = signal<AiImageArtifactData | null>(null);
   const findOpen = signal(false);
   const aaAnchor = popupAnchor();
@@ -422,6 +436,7 @@ export function LearningAssistantView() {
     resumePosition = null;
     messagePositions.clear();
     composerMode.set("ask");
+    textOnly.set(false);
     if (mounted) chatScroll.jumpToBottom(false);
   }
 
@@ -430,15 +445,19 @@ export function LearningAssistantView() {
     if (!rawQ || assistantBusy() || switchingSession()) return;
     const attached = override ? null : assistantAttachedQuote();
     const q = attached ? formatQuotedFollowUp(attached, rawQ) : rawQ;
-    const imageSource = intent ? undefined : assistantImageSource(
-      parseImageCommand(rawQ) || rawQ, attached, assistantMessages(), composerMode() === "draw",
-    );
-    if (imageSource === null) {
+    const image = intent || (!override && textOnly() && composerMode() === "ask")
+      ? undefined : imagePlan(rawQ, attached);
+    if (image === null) {
       notify(t("assistant.imageNeedsSource"));
       return;
     }
+    if (image && assistantImageGen.busy()) {
+      notify(t("assistant.sessionBusy"));
+      return;
+    }
     if (!override) {
-      const request = attached || imageSource ? undefined : localStudyRequest(rawQ);
+      textOnly.set(false);
+      const request = attached || image ? undefined : localStudyRequest(rawQ);
       if (request && (openingStep() || practiceLoading())) return;
       draft.set("");
       assistantAttachedQuote.set(null);
@@ -454,42 +473,34 @@ export function LearningAssistantView() {
       }
       intent = request;
     }
-    if (!intent) {
-      const imgIntent = detectImageIntent(rawQ);
-      const explicitImageRequest = imageSource ||
-        composerMode() === "draw" ||
-        imgIntent.mode === "direct" ||
-        Boolean(parseImageCommand(q));
-      if (explicitImageRequest) {
-        const promptText = imageSource || (imgIntent.mode === "direct" ? imgIntent.prompt : q);
-        const sessionId = assistantSessionId();
-        dismissAssistantPrediction();
-        revealStudy = false;
-        chatScroll.anchorNewTurn();
-        void assistantImageGen.start({
-          prompt: promptText,
-          rawPrompt: rawQ,
-          isInfographic: Boolean(imageSource),
-          title: activeAssistantPersona().name,
-          isDrawMode: composerMode() === "draw",
-          skipContextEnrich: true,
-          onOpen: () => void selectChannel({ mode: "assistant", label: activeAssistantPersona().name }),
-          onSuccess: (markdown, modelLabel) => {
-            void appendAssistantLocalTurn({
-              sessionId, userContent: q,
-              assistantContent: markdown,
-              model: modelLabel,
-            }).then(() => chatScroll.jumpToBottom(true));
-          },
-          onError: (errorMarkdown) => {
-            void appendAssistantLocalTurn({
-              sessionId, userContent: q,
-              assistantContent: errorMarkdown,
-            }).then(() => chatScroll.jumpToBottom(true));
-          },
-        });
-        return;
-      }
+    if (image) {
+      const sessionId = assistantSessionId();
+      dismissAssistantPrediction();
+      revealStudy = false;
+      chatScroll.anchorNewTurn();
+      void assistantImageGen.start({
+        prompt: image.prompt,
+        rawPrompt: rawQ,
+        isInfographic: image.contextual,
+        title: activeAssistantPersona().name,
+        isDrawMode: composerMode() === "draw",
+        skipContextEnrich: true,
+        onOpen: () => void selectChannel({ mode: "assistant", label: activeAssistantPersona().name }),
+        onSuccess: (markdown, modelLabel) => {
+          void appendAssistantLocalTurn({
+            sessionId, userContent: q,
+            assistantContent: markdown,
+            model: modelLabel,
+          }).then(() => chatScroll.jumpToBottom(true));
+        },
+        onError: (errorMarkdown) => {
+          void appendAssistantLocalTurn({
+            sessionId, userContent: q,
+            assistantContent: errorMarkdown,
+          }).then(() => chatScroll.jumpToBottom(true));
+        },
+      });
+      return;
     }
     revealStudy = false;
     chatScroll.anchorNewTurn();
@@ -1241,6 +1252,7 @@ export function LearningAssistantView() {
         <View class="w-full" style={{ maxWidth: maxWidth() }}>
           <AiUnifiedComposer
             inputRef={(r) => { composerInputRef = r; }}
+            imageChoice={{ label: imageLabel, disabled: textOnly, toggle: () => textOnly.update(v => !v) }}
             attachedQuote={() => assistantAttachedQuote()}
             onClearQuote={() => assistantAttachedQuote.set(null)}
             voiceTarget={() => needsOnboarding() || findOpen() || assistantMemoryModalOpen() || assistantPersonaModalOpen() || previewTarget() ? "" : assistantSessionId() + ":" + activeAssistantPersona().id}
@@ -1248,6 +1260,7 @@ export function LearningAssistantView() {
             value={() => draft()}
             onChange={(v) => {
               if (v && v !== draft()) dismissAssistantPrediction();
+              if (!v.trim()) textOnly.set(false);
               draft.set(v);
               chatScroll.clearUnread();
             }}

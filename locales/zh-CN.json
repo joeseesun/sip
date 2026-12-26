@@ -1205,6 +1205,10 @@
     "store": "前往 Chrome 商店安装"
   },
   "assistant": {
+    "drawLast": "用上一条回答画图",
+    "drawQuote": "用选中文字画图",
+    "drawPrompt": "按描述画图",
+    "textInstead": "取消勾选只回文字",
     "newChat": "新对话",
     "chatHistory": "历史对话",
     "noHistory": "新建对话后，可以在这里回到之前的话题。",

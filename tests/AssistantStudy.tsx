@@ -282,7 +282,7 @@ async function start() {
       await Storage.setItem("session.switch", from + "/" + target);
       return target === "main"
         ? { ok: true, sessions: { active: "main", others: [] }, messages: previous }
-        : { ok: true, sessions: { active: "2", others: [{ id: "main", title: previous[0].content, updated: 2 }] }, messages: [] };
+        : { ok: true, sessions: { active: "2", others: [{ id: "main", title: previous[0].content, updated: Date.now() }] }, messages: [] };
     };
     sipApi.generateChatImage = async request => {
       await Storage.setItem("session.image", request.prompt);

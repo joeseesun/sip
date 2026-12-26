@@ -1,6 +1,6 @@
 /**
  * [INPUT]: voiceInput 向输入框插入听写草稿。AnswerSpeechButton 朗读回答。NSH 提供布局、滚动和剪贴板。
- * [OUTPUT]: 问答共用选择（含防失焦误销毁的 `createAiAnswerSelectionState` 延迟收起与交互锁定状态机）、操作栏、消息导航和输入框。听写时回车只结束录音。空框接收 Tab 预测。滚动控制器按正文末端判断未读。回底时跟随流式回答，手动上翻时暂停。
+ * [OUTPUT]: 助理按实际绘图来源显示可取消的提示。问答共用选择（含防失焦误销毁的 `createAiAnswerSelectionState` 延迟收起与交互锁定状态机）、操作栏、消息导航和输入框。听写时回车只结束录音。空框接收 Tab 预测。滚动控制器按正文末端判断未读。回底时跟随流式回答，手动上翻时暂停。
  * [POS]: Shared Designme.dev-inspired conversational AI primitives reused across ArticleReader, MediaCompanionPanel, and BookReaderInspector
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -3038,6 +3038,7 @@ export function AiUnifiedComposer(props: {
   onToggleVideoConfig?: () => void;
   videoConfigOpen?: () => boolean;
   supportsImageGen?: boolean;
+  imageChoice?: { label: () => string; disabled: () => boolean; toggle: () => void };
   attachedQuote?: () => string | null;
   onClearQuote?: () => void;
   pastedBlocks?: () => readonly PastedTextBlock[];
@@ -3214,7 +3215,7 @@ export function AiUnifiedComposer(props: {
     () =>
       supportsImg() &&
       props.mode() === "ask" &&
-      liveImageIntent().mode !== "none"
+      (props.imageChoice ? Boolean(props.imageChoice.label()) : liveImageIntent().mode !== "none")
   );
   const effectiveDisplayRatio = computed<ImageAspectRatio>(
     () => liveRatioHint().ratio ?? props.ratio()
@@ -3367,25 +3368,29 @@ export function AiUnifiedComposer(props: {
       </If>
 
       <View class="rounded-2xl border border-border bg-card px-3 pt-2.5 pb-2 gap-1.5 shadow-sm">
-        {/* Opt-in checkbox strip when NL text looks like an image request (never hijacks automatically) */}
+        {/* 助理可按本条指令直接绘图。伴读保留手动勾选。 */}
         <If when={showImageOptIn()}>
           <View class="flex-row items-center justify-between gap-2 pb-1">
             <View
               testID="ai-composer-opt-in-draw"
               role="checkbox"
-              accessibilityState={{ checked: false }}
-              onPress={() => props.onModeChange("draw")}
+              accessibilityState={{ checked: Boolean(props.imageChoice && !props.imageChoice.disabled()) }}
+              onPress={() => props.imageChoice ? props.imageChoice.toggle() : props.onModeChange("draw")}
               style={{ cursor: "pointer" }}
               class="flex-row items-center gap-1.5 rounded-full bg-secondary/70 border border-border px-2.5 py-0.5 hover:bg-accent active:opacity-75"
             >
-              <View class="w-3.5 h-3.5 rounded-[4px] border border-muted-foreground/70 bg-card items-center justify-center" />
+              <View class="w-3.5 h-3.5 rounded-[4px] border border-muted-foreground/70 bg-card items-center justify-center">
+                <If when={Boolean(props.imageChoice && !props.imageChoice.disabled())}>
+                  <Ico icon={Check} size={11} class="text-foreground" />
+                </If>
+              </View>
               <Ico icon={ImageIcon} size={11} class="text-muted-foreground" />
               <Text class="text-[11px] font-medium text-foreground">
-                本条使用 AI 生图
+                {props.imageChoice?.label() || "本条使用 AI 生图"}
               </Text>
             </View>
             <Text class="text-[10.5px] text-muted-foreground">
-              不勾选则按文字 / 矢量图解回答
+              {props.imageChoice ? t("assistant.textInstead") : "不勾选则按文字 / 矢量图解回答"}
             </Text>
           </View>
         </If>
