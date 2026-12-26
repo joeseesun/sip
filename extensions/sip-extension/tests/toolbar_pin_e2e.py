@@ -1,6 +1,6 @@
 """
 [INPUT]: Chrome MV3 产物、Playwright Chromium 和空白用户目录。
-[OUTPUT]: 实测首次加载、重播、跳过、弹窗入口、固定与取消、重载。
+[OUTPUT]: 实测先拼图后图钉、重播、跳过、弹窗入口、固定与取消、重载。
 [POS]: 只切换隔离配置中本扩展的工具栏开关。阻断外部连接。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
@@ -38,10 +38,34 @@ def run(extension, evidence):
             expect(guide.locator("#app")).to_have_attribute("data-pinned", "false")
             assert len([p for p in ctx.pages if p.url == url]) == 1
             print(ctx.browser.version, ext_id, worker.evaluate("chrome.runtime.getManifest().version"))
-            guide.evaluate("document.getAnimations().forEach(a => a.finish())")
+            puzzle = guide.locator(".puzzle")
+            menu = guide.locator("#extensions-list")
+            pin = guide.locator(".pin")
+            expect(pin).to_be_hidden()
+            expect(puzzle).to_have_attribute("aria-expanded", "false")
             guide.screenshot(path=evidence / "guide.png")
+            puzzle.click()
+            expect(menu).to_be_visible()
+            expect(pin).to_be_visible()
+            guide.screenshot(path=evidence / "menu.png", animations="disabled")
+            pin.click()
+            expect(guide.locator("#app")).to_have_attribute("data-pinned", "false")
+            expect(guide.locator("#caption")).to_contain_text("Chrome")
+            guide.keyboard.press("Escape")
+            expect(menu).to_be_hidden()
+            expect(puzzle).to_be_focused()
+            puzzle.press("Enter")
+            expect(pin).to_be_visible()
+            guide.locator("#close-menu").click()
+            expect(pin).to_be_hidden()
             guide.locator("#replay").click()
-            assert guide.evaluate("document.querySelector('.pointer').getAnimations()[0].playState === 'running'")
+            expect(menu).to_be_hidden()
+            expect(menu).to_be_visible()
+            expect(guide.locator("#caption")).to_contain_text("Chrome")
+            guide.locator("#replay").click()
+            expect(menu).to_be_hidden()
+            puzzle.click()
+            puzzle.click()
             cat = guide.get_by_role("button", name="摸摸 Sip 小猫")
             guide.mouse.move(25, 210)
             expect(guide.locator(".pupils")).to_have_attribute("style", re.compile("translate"))
@@ -49,9 +73,12 @@ def run(extension, evidence):
             expect(guide.locator(".smile")).to_be_visible()
             expect(guide.locator("#app")).to_have_attribute("data-pinned", "false")
             expect(guide.locator(".eyes")).to_be_visible()
+            expect(menu).to_be_hidden()
             guide.set_viewport_size({"width": 360, "height": 720})
             guide.emulate_media(color_scheme="dark", reduced_motion="reduce")
             expect(guide.locator("#replay")).to_be_hidden()
+            puzzle.press("Space")
+            expect(pin).to_be_visible()
             assert guide.evaluate("document.documentElement.scrollWidth <= innerWidth")
             guide.screenshot(path=evidence / "narrow.png", full_page=True)
             with guide.expect_event("close"):

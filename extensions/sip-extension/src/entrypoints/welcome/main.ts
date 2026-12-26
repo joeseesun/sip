@@ -1,6 +1,6 @@
 /**
  * [INPUT]: mascot 绘制歪头猫。toolbarPin 提供 Chrome MV3 接口和固定状态。
- * [OUTPUT]: 演示拼图与图钉位置。提供详情入口和关闭动作。
+ * [OUTPUT]: 点击拼图后才展示列表和图钉。提供详情入口和关闭动作。
  * [POS]: 独立扩展页。只以 Chrome 的实际固定状态显示成功。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -8,8 +8,9 @@ import { bindMascot, mascot } from "./mascot.ts";
 import { readPin, toolbarApi } from "../../lib/toolbarPin.ts";
 
 const paths = {
-  puzzle: "M20 13V8a2 2 0 0 0-2-2h-4a2.5 2.5 0 1 0-5 0H5a2 2 0 0 0-2 2v4a2.5 2.5 0 1 1 0 5v4h5a2.5 2.5 0 1 1 5 0h5a2 2 0 0 0 2-2v-1a2.5 2.5 0 1 0 0-5Z",
-  pin: "M7 3h10M9 3v7l-3 4v2h12v-2l-3-4V3M12 16v6",
+  // Chrome 工具栏的拼图只有左侧内凹。图钉使用同一套 20 格比例。
+  puzzle: "M4.5 17Q3 17 3 15.5v-2.9q0-.55.6-.75a1.94 1.94 0 0 0 0-3.7Q3 7.95 3 7.4V4.5Q3 3 4.5 3H8a2 2 0 0 1 4 0h3.5Q17 3 17 4.5V8a2 2 0 0 1 0 4v3.5q0 1.5-1.5 1.5ZM4.5 4.5v2.34a3.5 3.5 0 0 1 0 6.32v2.34h11v-11Z",
+  pin: "M7 4.5h-.25a.75.75 0 0 1 0-1.5h6.5a.75.75 0 0 1 0 1.5H13V10l1.8 1.8q.2.2.2.55v.4q0 .75-.75.75h-3.5v4.6a.75.75 0 0 1-1.5 0v-4.6h-3.5Q5 13.5 5 12.75v-.4q0-.35.2-.55L7 10ZM8.5 4.5v6.1L7.1 12h5.8l-1.4-1.4V4.5Z",
   check: "m5 12 4 4L19 6",
   arrow: "M5 19 19 5M6 5h13v13",
   star: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9L7.5 14 3 9.6l6.2-.9Z",
@@ -18,6 +19,9 @@ const paths = {
   replay: "M3 4v6h6M3 10a9 9 0 1 1 2 8",
 };
 function icon(name: keyof typeof paths) {
+  if (name === "puzzle" || name === "pin") {
+    return `<svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" fill-rule="evenodd"><path d="${paths[name]}"/></svg>`;
+  }
   return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     stroke-linecap="round" stroke-linejoin="round" stroke-width="${name === "more" ? 3.4 : 1.8}"><path d="${paths[name]}"/></svg>`;
 }
@@ -51,23 +55,24 @@ app.innerHTML = `
     <figure>
       <div class="drawing">
         ${mascot}
-        <div class="window" aria-hidden="true">
+        <div class="window">
           <div class="tabbar"><i></i><i></i><i></i></div>
           <div class="toolbar">
             <div class="address">${icon("star")}</div>
             <div class="target success">${logo}</div>
-            <div class="target puzzle">${icon("puzzle")}</div>
+            <button type="button" class="target puzzle" aria-expanded="false" aria-controls="extensions-list"
+              aria-label="示意图：扩展程序">${icon("puzzle")}</button>
             <div class="avatar"></div>${icon("more")}
           </div>
           <div class="paper"><i></i><i></i><i></i><i></i><i></i><i></i></div>
         </div>
-        <div class="menu setup" aria-hidden="true">
-          <div class="label">扩展程序 ${icon("close")}</div>
-          <div class="item">${logo} Sip · 细品 <div class="target pin">${icon("pin")}</div>${icon("more")}</div>
+        <div class="menu setup" id="extensions-list" hidden>
+          <div class="label">扩展程序 <button id="close-menu" aria-label="收起扩展程序列表">${icon("close")}</button></div>
+          <div class="item">${logo} Sip · 细品 <button class="target pin" aria-label="示意图：固定 Sip">${icon("pin")}</button>${icon("more")}</div>
         </div>
         <svg aria-hidden="true" class="pointer" viewBox="0 0 32 36"><path d="M3 3 28 19 17 20 23 31 17 34 11 23 3 31Z" stroke-linejoin="round" stroke-width="2.4"/></svg>
       </div>
-      <figcaption><span>工具栏示意</span><button id="replay" class="setup">${icon("replay")} 重播演示</button></figcaption>
+      <figcaption><span id="caption" role="status">点拼图，打开扩展程序列表</span><button id="replay" class="setup">${icon("replay")} 播放演示</button></figcaption>
     </figure>
   </main>`;
 
@@ -79,15 +84,100 @@ const skip = document.getElementById("skip")!;
 const hint = document.getElementById("hint")!;
 const pointer = document.querySelector<SVGElement>(".pointer")!;
 
+const puzzle = document.querySelector<HTMLButtonElement>(".puzzle")!;
+const pin = document.querySelector<HTMLButtonElement>(".pin")!;
+const menu = document.getElementById("extensions-list")!;
+const caption = document.getElementById("caption")!;
+const replay = document.getElementById("replay")!;
+let motion: Animation | undefined;
+
+function setMenu(open: boolean) {
+  menu.hidden = !open;
+  puzzle.setAttribute("aria-expanded", String(open));
+  caption.textContent = open ? "点 Sip 右侧的图钉" : "点拼图，打开扩展程序列表";
+  pin.classList.remove("pressed");
+}
+
+function stopDemo() {
+  motion?.cancel();
+  motion = undefined;
+  pointer.classList.remove("playing");
+}
+
+function closeMenu() {
+  stopDemo();
+  setMenu(false);
+  puzzle.focus({ preventScroll: true });
+}
+
+function demonstratePin() {
+  if (menu.hidden) return;
+  pin.classList.add("pressed");
+  caption.textContent = "请在 Chrome 右上角完成固定";
+}
+
+puzzle.onclick = () => {
+  stopDemo();
+  setMenu(menu.hidden);
+};
+pin.onclick = () => {
+  stopDemo();
+  demonstratePin();
+};
+document.getElementById("close-menu")!.onclick = closeMenu;
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && (motion || !menu.hidden)) closeMenu();
+});
+document.addEventListener("pointerdown", (event) => {
+  if (event.target instanceof Element && event.target.closest(".puzzle, #extensions-list, #replay")) return;
+  if (motion || !menu.hidden) {
+    stopDemo();
+    setMenu(false);
+  }
+});
+
+// 每一次按下都在对应的动画结束后发生。手动操作会取消余下步骤。
+replay.onclick = () => {
+  stopDemo();
+  setMenu(false);
+  replay.innerHTML = `${icon("replay")} 重播演示`;
+  pointer.classList.add("playing");
+  const press = (from: string, to: string, done: () => void) => {
+    const action = pointer.animate([
+      { transform: from }, { transform: to, offset: .74 },
+      { transform: to + " scale(.76)" },
+    ], { duration: 1250, easing: "ease-in-out", fill: "forwards" });
+    motion = action;
+    action.onfinish = () => {
+      if (motion !== action) return;
+      action.cancel();
+      done();
+    };
+  };
+  const puzzlePoint = "translate(0,0)";
+  press("translate(-24cqw,20cqw)", puzzlePoint, () => {
+    setMenu(true);
+    press(puzzlePoint, "translate(1.5cqw,28.5cqw)", () => {
+      stopDemo();
+      demonstratePin();
+    });
+  });
+};
+
 function showState(pinned: boolean) {
   if (app.dataset.pinned === String(pinned)) return;
   const hadFocus = document.activeElement instanceof HTMLButtonElement;
-  const start = app.querySelector(".item img")!.getBoundingClientRect();
+  const start = (menu.hidden ? puzzle : app.querySelector(".item img")!).getBoundingClientRect();
+  stopDemo();
+  setMenu(false);
+  puzzle.disabled = pinned;
+  if (pinned) caption.textContent = "Sip 已固定到工具栏";
+  const target = app.querySelector<HTMLElement>(".target.success")!;
+  target.classList.remove("arrive");
   app.dataset.pinned = String(pinned);
   document.getElementById("state")!.textContent = pinned ? "固定成功" : "Sip 已安装";
   title.innerHTML = pinned ? "Sip 已在<em>工具栏</em>上" : "把 Sip 固定到<em>工具栏</em>";
   if (pinned && start.width && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    const target = app.querySelector<HTMLElement>(".target.success")!;
     const end = target.querySelector("img")!.getBoundingClientRect();
     target.style.setProperty("--from-x", (start.left - end.left) + "px");
     target.style.setProperty("--from-y", (start.top - end.top) + "px");
@@ -128,11 +218,5 @@ document.getElementById("details")!.onclick = async () => {
     await api.tabs.create({ url: `chrome://extensions/?id=${api.runtime.id}` });
   } catch {
     hint.textContent = "请打开 Chrome 的「管理扩展程序」，在 Sip 详情中开启「固定到工具栏」。";
-  }
-};
-document.getElementById("replay")!.onclick = () => {
-  for (const animation of pointer.getAnimations()) {
-    animation.currentTime = 0;
-    animation.play();
   }
 };
