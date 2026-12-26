@@ -546,9 +546,24 @@ pub async fn run_heartbeat(state: &SipState, payload: &Value) -> Result<Value> {
         (cfg, messages, kind, today_log)
     };
 
-    let resolved = settings::resolve_chat_provider(&state.subcast, None, None)
-        .ok()
-        .filter(settings::provider_ready);
+    let persona = resolve_persona(&cfg, None);
+    let resolved = persona
+        .provider_id
+        .as_deref()
+        .and_then(|pid| {
+            settings::resolve_chat_provider(
+                &state.subcast,
+                Some(pid),
+                persona.model.as_deref(),
+            )
+            .ok()
+            .filter(settings::provider_ready)
+        })
+        .or_else(|| {
+            settings::resolve_chat_provider(&state.subcast, None, None)
+                .ok()
+                .filter(settings::provider_ready)
+        });
     let plan = if !force && scheduled != Some("summary") && resolved.is_some() {
         outreach::reserve(state, &request, &cfg, &messages, &started)
     } else {
@@ -582,7 +597,6 @@ pub async fn run_heartbeat(state: &SipState, payload: &Value) -> Result<Value> {
     if kind == "daily_pick" && picks.is_empty() {
         return Ok(no_evidence(&cfg, &messages, force));
     }
-    let persona = resolve_persona(&cfg, None);
 
     // 模型可用时润色消息。不可用时保留本地推荐理由。
     let mut model_used: Option<String> = None;

@@ -1,6 +1,6 @@
 /**
- * [INPUT]: voiceFixture 按测试步骤返回迟到的听写结果。模拟录音。和 SipShell 注册同一练习入口。openArrivedClip 和知识本操作栏发起具名练习。装载真实的助理视图。用合成引文代替持久书库，拦截模型与反馈请求。
- * [OUTPUT]: 模拟带字幕起点的主动短聊。可手动触发自动提醒，记录启动与暂停。用不同的抽题和指定题检查错配。分开回传预测与正文。对读回执按原句顺序携带两处前后文。按需提供同主题文章的两个落点。用少推回执释放延迟的选读结果。用书库原文核对练习后返回题卡。提供长双语划线和可展开前后文、回到出处的百分比题。模拟流式中断、取消和模型不可用。记录重试的轮次与作答。练习按原划线回查出处。分离模拟列表延迟和正文加载。 追问回传可定位的出处。用带链接和粗体的 Markdown 长文验证主动推荐、长句选读与原文对照。模拟原始偏好主题和反馈重试。可生成单题和相隔多轮的搜索命中。
+ * [INPUT]: voiceFixture 按测试步骤返回迟到的听写结果。模拟录音。装载真实的助理视图。用合成引文代替持久书库，拦截模型与反馈请求。
+ * [OUTPUT]: 记录传给绘图接口的素材，模拟两段独立对话。模拟带字幕起点的主动短聊。可手动触发自动提醒，记录启动与暂停。用不同的抽题和指定题检查错配。分开回传预测与正文。对读回执按原句顺序携带两处前后文。按需提供同主题文章的两个落点。用少推回执释放延迟的选读结果。用书库原文核对练习后返回题卡。提供长双语划线和可展开前后文、回到出处的百分比题。模拟流式中断、取消和模型不可用。记录重试的轮次与作答。练习按原划线回查出处。分离模拟列表延迟和正文加载。 追问回传可定位的出处。用带链接和粗体的 Markdown 长文验证主动推荐、长句选读与原文对照。模拟原始偏好主题和反馈重试。可生成单题和相隔多轮的搜索命中。
  * [POS]: 让学习卡片、窄窗和反馈独立于其他测试写入的划线。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -13,13 +13,12 @@ import { sipApi } from "../src/api/client";
 import { LearningAssistantView } from "../src/components/LearningAssistantView";
 import { HighlightActions } from "../src/components/HighlightActions";
 import { ArticleReader } from "../src/components/ArticleReader";
-import { activeChannel, sidebarVisible, openArrivedClip, registerHighlightPractice } from "../src/store/appStore";
-import { activeAssistantPersona, assistantConfig, assistantMessages, assistantNextStep, assistantLoaded, triggerAssistantHeartbeat, practiceSavedHighlight } from "../src/store/assistant";
+import { activeChannel, sidebarVisible } from "../src/store/appStore";
+import { activeAssistantPersona, assistantConfig, assistantMessages, assistantNextStep, assistantLoaded, triggerAssistantHeartbeat } from "../src/store/assistant";
 import type { HighlightItem, AssistantMessage, AssistantNextStep, RssArticle } from "../src/types";
 import { applySipUiLanguage } from "../src/utils/i18n";
 
 applySipUiLanguage(locale());
-registerHighlightPractice(practiceSavedHighlight);
 activeChannel.set({ mode: "assistant", label: "学习助理" });
 sidebarVisible.set(true);
 assistantConfig.set({ ...assistantConfig(), onboarded: true, activePersonaId: "capybara-zen" });
@@ -84,7 +83,6 @@ sipApi.getAssistantRelatedPassage = async (id, startQuote) => {
   return { pick };
 };
 
-let practiceRequests = 0;
 sipApi.getHighlightSource = async id => {
   await Storage.setItem("assistant.sourceId", id);
   return {
@@ -101,43 +99,6 @@ const marked: HighlightItem = {
   quoteOrig: "After a week many returning readers still remembered the example.",
   quoteZh: "一周后，许多回访读者还记得这个例子。",
   note: "这里没有统计中途退出的读者。",
-};
-let revision = 0;
-
-function BrowserRequest() {
-  const practice = (id: string) => openArrivedClip({ practiceHighlightId: id, openInSip: true });
-  return (
-    <View class="flex-row items-center gap-2 p-1">
-      <View testID="from-page" role="button" onPress={() => void practice(marked.id)}><Text>网页划线</Text></View>
-      <View testID="from-edited" role="button" onPress={() => { revision++; void practice(marked.id); }}><Text>网页改译</Text></View>
-      <View testID="from-third" role="button" onPress={() => void practice("third")}><Text>另一句</Text></View>
-      <View testID="from-missing" role="button" onPress={() => void practice("removed")}><Text>失效划线</Text></View>
-      <View testID="from-wrong" role="button" onPress={() => void practice("mismatch")}><Text>错误回执</Text></View>
-    </View>
-  );
-}
-
-sipApi.getHighlightPractice = async (exclude, id) => {
-  if (id) {
-    await Storage.setItem("assistant.selected", id);
-    await Storage.setItem("assistant.revision", String(revision));
-    if (id === "removed") return { nextStep: null };
-    if (id === "third") return { nextStep: {
-      ...highlight, key: "highlight:third", targetId: id, titleZh: "另一份学习手记",
-      recallAnswer: "Keep a notebook for examples you can test.", recallAnswerZh: "写下能亲自验证的例子。",
-    } };
-    if (id !== marked.id) return { nextStep: highlight };
-    return { nextStep: {
-      ...highlight, key: "highlight:" + id, targetId: id, title: marked.sourceTitle, titleZh: "一周后还记得吗？",
-      revisitKind: "article", revisitId: marked.sourceId,
-      recallAnswer: marked.quoteOrig, recallNote: marked.note,
-      recallAnswerZh: revision ? "改译后，过了一周仍有不少回访者能复述例子。" : marked.quoteZh,
-    } };
-  }
-  const scenario = await Storage.getItem("assistant.scenario");
-  await Storage.setItem("assistant.excluded", exclude || "empty");
-  await Storage.setItem("assistant.practiceRequests", String(++practiceRequests));
-  return { nextStep: scenario ? highlight : null };
 };
 let attempts = 0;
 let rejected = false;
@@ -272,6 +233,27 @@ sipApi.getArticle = async (id) => {
 
 async function start() {
   const scenario = await Storage.getItem("assistant.scenario");
+  if (scenario === "session-image") {
+    const previous: AssistantMessage[] = [
+      { id: "q-original", role: "user", content: "为什么情绪更容易传播？", createdAt: 1 },
+      { id: "a-original", role: "assistant", content: "算法筛选了极端样本。把屏幕上的喧嚣和现实里的处境分开看。", createdAt: 2 },
+    ];
+    assistantMessages.set(previous);
+    sipApi.switchAssistantSession = async (from, target) => {
+      await Storage.setItem("session.switch", from + "/" + target);
+      return target === "main"
+        ? { ok: true, sessions: { active: "main", others: [] }, messages: previous }
+        : { ok: true, sessions: { active: "2", others: [{ id: "main", title: previous[0].content, updated: Date.now() }] }, messages: [] };
+    };
+    sipApi.generateChatImage = async request => {
+      await Storage.setItem("session.image", request.prompt);
+      return { ok: true, prompt: request.prompt, markdown: "", path: "", fileUrl: "", provider: "fixture", model: "fixture", aspectRatio: "1:1", elapsedMs: 1 };
+    };
+    sipApi.appendAssistantTurn = async request => {
+      await Storage.setItem("session.append", request.sessionId + "/" + request.userContent);
+      return { ok: true, messages: previous };
+    };
+  }
   if (scenario === "daily" || scenario === "timed") {
     const today = scenario === "daily";
     const text = today
@@ -377,7 +359,6 @@ async function start() {
             <Text>模拟定时提醒</Text>
           </View>
         </If>
-        <If when={browser}><BrowserRequest /></If>
         <If when={activeChannel().mode === "highlights"} else={
           <If when={activeChannel().mode === "assistant"} else={<ArticleReader hideSidebarToggle />}>
             <LearningAssistantView />

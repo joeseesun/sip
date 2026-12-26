@@ -1,5 +1,5 @@
 //! [INPUT]: 短聊追问沿用上次保存的资料与字幕位置。调研按能力清单传 topic。refs 记录本轮实际引用的检索条目。prediction 隔离末行预测。dialogue 区分主动索取、多条意图与主题过滤。guided 通过书库核对原句、练习和前后文。普通问答读取已有自述、按需选出的历史问答与学习记录、核对过话题的知识库命中与离线推荐卡。
-//! [OUTPUT]: 普通对话最多调用五轮工具。同一请求只执行一次。查询没有总结时明确报错。预测只随本次回执返回。普通对话按读者意图和篇幅偏好作答，推荐默认最多 1 条并按引用顺序裁剪。原句和练习走单轮短答，按轮次读取原回执。五分钟选读和观点对照直接从本机选材。与流式问答共用写入和取消。
+//! [OUTPUT]: 近期问答按字符预算保留首尾。普通对话最多调用五轮工具。同一请求只执行一次。查询没有总结时明确报错。预测只随本次回执返回。普通对话按读者意图和篇幅偏好作答，推荐默认最多 1 条并按引用顺序裁剪。原句和练习走单轮短答，按轮次读取原回执。五分钟选读和观点对照直接从本机选材。与流式问答共用写入和取消。
 //! [POS]: 个人回顾只用选中的材料。需要检索或统计时保留工具。只提交仍然有效的回答。工具执行和模型请求期间不持有会话锁。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{
@@ -86,6 +86,7 @@ const SIP_PRODUCT_AND_TOOLS_GUIDE: &str = r#"【Sip（细品）产品能力手�
 【工具调用协议（重要）】
 仅在读者的请求确实需要时调用工具。读者分享感受时，别擅自搜索、订阅、改设置或写档案。工具执行结果以实际回执为准。调用时只输出指令：
 [SIP_TOOL] <工具名> <单行JSON参数>
+需要调用工具时，直接输出 [SIP_TOOL] 指令，不要先写「好的我先帮你查一下」或提前输出草稿正文；工具返回后再一次性给出完整答复。
 问某档播客、某篇文章或某本书讲了什么时：先列表/检索拿到 `id`，紧接着调用 `sip_get_episode` 或 `sip_get_document` 读取导读、字幕或正文后再总结；若返回 `contentStatus: "no_transcript_or_guide_yet"`，直接基于节目简介总结并说明尚未转写字幕，不要反复搜索。同一工具和相同参数不要重复调用；拿到足够信息后立刻用自然语言作答。
 
 常用工具：
@@ -116,6 +117,7 @@ const SIP_PRODUCT_AND_TOOLS_GUIDE: &str = r#"【Sip（细品）产品能力手�
 - sip_lookup_word {"word":"..."} —— 离线词典查词
 - sip_add_vocab {"word":"...","meaning":"..."} —— 加入生词本
 - sip_trigger_sync {} —— 触发多端同步
+- sip_generate_image {"prompt":"详细的中文或英文画面描述","aspectRatio":"1:1|16:9|3:4|4:3|9:16","style":"auto|swiss_editorial|apple_bento|nyt_data|isometric_tech|dark_keynote|blueprint|risograph|clean_sketchnote"} —— 直接调用 Sip 后台已配置的生图引擎（含本机 Codex CLI / Seedream / Gemini / OpenAI / 自定义生图接口）生成图片并内联展示；当读者要求画图、配图、出图或基于提示词直接生成图片时调用此工具
 - sip_update_user_profile {"append":"一句话读者档案线索"} —— 更新 USER.md 档案"#;
 
 struct CompletedTurn {
@@ -506,6 +508,7 @@ fn conversation(
             );
         }
     }
+    super::sessions::bound_history(&mut llm_msgs);
     llm_msgs.push(llm::Message {
         role: "user".to_string(),
         content: question.to_string(),
@@ -614,7 +617,16 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         }
     }
 
-    let resolved = settings::resolve_chat_provider(&state.subcast, provider_id, model)?;
+    let requested_persona_cfg = resolve_persona(&load_config(&state.data_dir), requested_persona);
+    let (eff_provider, eff_model) = if provider_id.is_some() {
+        (provider_id, model)
+    } else {
+        (
+            requested_persona_cfg.provider_id.as_deref(),
+            requested_persona_cfg.model.as_deref(),
+        )
+    };
+    let resolved = settings::resolve_chat_provider(&state.subcast, eff_provider, eff_model)?;
     if !settings::provider_ready(&resolved) {
         return Err(anyhow!(
             "当前模型尚未就绪，请在「设置 → AI 模型与本地 Agent」配置密钥或切换为本机 Agent（如 Claude Code / Codex / Gemini）"
@@ -667,23 +679,29 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         .filter(|s| !s.is_empty())
         .unwrap_or("assistant");
     let mut seen_tool_calls: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut generated_image_blocks: Vec<(String, String)> = Vec::new();
 
     for round in 0..MAX_TOOL_ROUNDS {
         request.require_active()?;
         let sink = state.stream_sink(stream_key);
+        if round > 0
+            && let Some(k) = stream_key
+        {
+            state
+                .stream_statuses
+                .lock()
+                .insert(k.to_string(), "正在整理回复…".to_string());
+        }
         let req_id = format!("{stream_key_label}:r{round}");
         let answer_res = tokio::select! {
             biased;
             _ = request.cancelled() => Err(anyhow!("这次助理请求已取消")),
             outcome = ops::llm_chat(
                 &state.subcast, &req_id, &resolved.provider, &system, &llm_msgs,
-                Some(1800), None, None, &sink,
+                Some(1800), None, studying.then_some(true), &sink,
             ) => outcome,
         };
         request.require_active()?;
-        if let Some(k) = stream_key {
-            state.clear_stream(k);
-        }
         let (round_text, candidate) = prediction::separate(&answer_res?);
         if predict && round_text.trim().is_empty() && executed_tools.is_empty() {
             return Err(anyhow!("本次助理没有返回正文"));
@@ -695,6 +713,9 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         };
         if calls.is_empty() {
             if !studying && !executed_tools.is_empty() && strip_tool_lines(&round_text).is_empty() {
+                if let Some(k) = stream_key {
+                    state.streams.lock().remove(k);
+                }
                 break;
             }
             if predict {
@@ -702,6 +723,15 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
             }
             raw_final = round_text;
             break;
+        }
+
+        if let Some(k) = stream_key {
+            // 清空本轮草稿并切入工具执行状态，避免前端停留在上一轮文本上或闪回。
+            state.streams.lock().remove(k);
+            state
+                .stream_statuses
+                .lock()
+                .insert(k.to_string(), "正在执行工具…".to_string());
         }
 
         let mut tool_results_text = Vec::new();
@@ -715,11 +745,140 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
                 continue;
             }
             let label = tool_display_label(&tool_name);
+            if tool_name == "sip_generate_image" {
+                if let Some(k) = stream_key {
+                    state
+                        .stream_statuses
+                        .lock()
+                        .insert(k.to_string(), "正在调用生图模型…".to_string());
+                }
+                let raw_img_prompt = tool_args
+                    .get("prompt")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(question)
+                    .to_string();
+                let img_req_id = format!(
+                    "assistant-img:{stream_key_label}:{round}:{}",
+                    executed_tools.len()
+                );
+                let mut img_payload = serde_json::Map::new();
+                img_payload.insert("prompt".to_string(), json!(raw_img_prompt));
+                img_payload.insert("requestId".to_string(), json!(img_req_id));
+                if let Some(ar) = tool_args
+                    .get("aspectRatio")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    img_payload.insert("aspectRatio".to_string(), json!(ar));
+                }
+                let req_style = tool_args
+                    .get("style")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && *s != "auto");
+                if let Some(st) = req_style {
+                    img_payload.insert("style".to_string(), json!(st));
+                }
+                let img_payload_val = Value::Object(img_payload);
+                let img_res = tokio::select! {
+                    biased;
+                    _ = request.cancelled() => {
+                        crate::image_gen::cancel_image_job(&img_req_id);
+                        return Err(anyhow!("这次助理请求已取消"));
+                    }
+                    res = crate::image_gen::generate_chat_image(state, &img_payload_val) => res,
+                };
+                request.require_active()?;
+                match img_res {
+                    Ok(val) => {
+                        let file_url = val["fileUrl"].as_str().unwrap_or("").to_string();
+                        let path = val["path"].as_str().unwrap_or("").to_string();
+                        let provider = val["provider"].as_str().unwrap_or("unknown").to_string();
+                        let model = val["model"].as_str().unwrap_or("").to_string();
+                        let aspect_ratio = val["aspectRatio"].as_str().unwrap_or("1:1").to_string();
+                        let elapsed_ms = val["elapsedMs"].as_u64().unwrap_or(0);
+                        let revised_opt = val["revisedPrompt"]
+                            .as_str()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_string);
+                        let mut block_json = json!({
+                            "id": format!("img-{}", chrono::Utc::now().timestamp_millis()),
+                            "prompt": raw_img_prompt,
+                            "rawPrompt": raw_img_prompt,
+                            "fileUrl": file_url,
+                            "path": path,
+                            "aspectRatio": aspect_ratio,
+                            "style": req_style.unwrap_or("auto"),
+                            "provider": provider,
+                            "model": model,
+                            "elapsedMs": elapsed_ms,
+                        });
+                        if let Some(ref rev) = revised_opt {
+                            block_json["revisedPrompt"] = json!(rev);
+                        }
+                        if !file_url.is_empty() {
+                            let fenced = format!(
+                                "```sip-image\n{}\n```",
+                                serde_json::to_string(&block_json).unwrap_or_default()
+                            );
+                            generated_image_blocks.push((file_url.clone(), fenced));
+                        }
+                        let summary = if model.is_empty() {
+                            provider.clone()
+                        } else {
+                            format!("{provider} · {model}")
+                        };
+                        executed_tools.push(AssistantToolCall {
+                            tool: tool_name.clone(),
+                            label,
+                            ok: true,
+                            summary,
+                        });
+                        let llm_out = json!({
+                            "ok": true,
+                            "provider": provider,
+                            "model": model,
+                            "aspectRatio": aspect_ratio,
+                            "revisedPrompt": revised_opt,
+                            "note": "图片已生成并会自动以卡片内联展示给读者，请用 1-2 句简短中文说明即可，不要重复输出图片链接或 JSON 代码块。"
+                        });
+                        tool_results_text.push(format!(
+                            "【工具 {tool_name} 返回结果】\n{}",
+                            serde_json::to_string(&llm_out).unwrap_or_default()
+                        ));
+                    }
+                    Err(e) => {
+                        let err_str = e.to_string();
+                        executed_tools.push(AssistantToolCall {
+                            tool: tool_name.clone(),
+                            label,
+                            ok: false,
+                            summary: truncate_chars(&err_str, 80),
+                        });
+                        let llm_out = json!({ "ok": false, "error": err_str });
+                        tool_results_text.push(format!(
+                            "【工具 {tool_name} 返回结果】\n{}",
+                            serde_json::to_string(&llm_out).unwrap_or_default()
+                        ));
+                    }
+                }
+                continue;
+            }
             if let Some(k) = stream_key {
+                let done_count = executed_tools.len();
+                let status = if done_count > 0 {
+                    format!("已完成 {done_count} 项 · 正在执行：{label}…")
+                } else {
+                    format!("正在执行：{label}…")
+                };
                 state
                     .stream_statuses
                     .lock()
-                    .insert(k.to_string(), format!("正在执行：{label}…"));
+                    .insert(k.to_string(), status);
             }
             let st_clone = Arc::clone(state);
             let tn_clone = tool_name.clone();
@@ -798,27 +957,24 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
                 content: "你刚才没有输出回复正文。禁止再输出任何 [SIP_TOOL] 指令，请直接基于上面已经拿到的所有工具结果，用自然语言向用户完整总结并作答。".to_string(),
             });
         }
+        request.require_active()?;
+        let sink = state.stream_sink(stream_key);
         if let Some(k) = stream_key {
             state
                 .stream_statuses
                 .lock()
                 .insert(k.to_string(), "正在整理回复…".to_string());
         }
-        request.require_active()?;
-        let sink = state.stream_sink(stream_key);
         let req_id = format!("{stream_key_label}:final");
         let final_res = tokio::select! {
             biased;
             _ = request.cancelled() => Err(anyhow!("这次助理请求已取消")),
             outcome = ops::llm_chat(
                 &state.subcast, &req_id, &resolved.provider, &system, &llm_msgs,
-                Some(1800), None, None, &sink,
+                Some(1800), None, studying.then_some(true), &sink,
             ) => outcome,
         };
         request.require_active()?;
-        if let Some(k) = stream_key {
-            state.clear_stream(k);
-        }
         let (final_text, final_candidate) = prediction::separate(&final_res?);
         raw_final = final_text;
         if predict && extract_tool_calls(&raw_final).is_empty() {
@@ -826,22 +982,18 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         }
     }
 
-    if let Some(k) = stream_key {
-        state.stream_statuses.lock().remove(k);
-    }
-
     // 最终答复不展示残留的工具调用。
     let stripped_final = strip_tool_lines(&raw_final);
     let (mut clean_answer, mem_append, hb_append, user_append) =
         extract_memory_update(&stripped_final);
-    if !allow_actions && clean_answer.is_empty() {
+    if !allow_actions && clean_answer.is_empty() && generated_image_blocks.is_empty() {
         return Err(anyhow!(if studying {
             "本次导读没有返回内容"
         } else {
             "本次助理没有返回正文"
         }));
     }
-    if clean_answer.is_empty() && !executed_tools.is_empty() {
+    if clean_answer.is_empty() && !executed_tools.is_empty() && generated_image_blocks.is_empty() {
         if executed_tools.iter().all(|t| is_write_tool(&t.tool)) {
             let summaries: Vec<String> = executed_tools
                 .iter()
@@ -859,6 +1011,18 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
     }
 
     clean_answer = normalize_assistant_markdown_links(&clean_answer);
+    if !generated_image_blocks.is_empty() {
+        for (file_url, block) in &generated_image_blocks {
+            if !clean_answer.contains(file_url) {
+                if clean_answer.trim().is_empty() {
+                    clean_answer = block.clone();
+                } else {
+                    clean_answer.push_str("\n\n");
+                    clean_answer.push_str(block);
+                }
+            }
+        }
+    }
     if !studying {
         picks = dialogue::retain_cited_picks(&clean_answer, picks, max_picks);
     }
