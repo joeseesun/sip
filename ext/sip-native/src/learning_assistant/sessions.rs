@@ -1,5 +1,5 @@
 //! [INPUT]: 会话锁串行化索引切换、消息写入与任务取消。
-//! [OUTPUT]: switch_session 新建或恢复本机对话。目录只列有内容的历史。
+//! [OUTPUT]: 切换时生成摘要。旧目录按批补齐。switch_session 新建或恢复本机对话。目录只列有内容的历史。
 //! [POS]: main 沿用旧文件。消息与摘录按会话隔离。偏好与阅读资料共享。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{
@@ -16,23 +16,25 @@ use std::{
 };
 
 #[derive(Serialize, Deserialize)]
-struct Entry {
-    id: String,
-    title: String,
-    updated: i64,
+pub(super) struct Entry {
+    pub id: String,
+    pub title: String,
+    pub updated: i64,
+    #[serde(default)]
+    pub summary: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Index {
     pub active: String,
-    others: Vec<Entry>,
+    pub others: Vec<Entry>,
 }
 
 fn index_path(dir: &Path) -> PathBuf {
     assistant_dir(dir).join("sessions.json")
 }
 
-fn folder(dir: &Path, id: &str) -> PathBuf {
+pub(super) fn folder(dir: &Path, id: &str) -> PathBuf {
     if id == "main" {
         assistant_dir(dir)
     } else {
@@ -87,7 +89,29 @@ fn entry(id: String, messages: &[AssistantMessage]) -> Option<Entry> {
         id,
         title: truncate_chars(title.trim(), 64),
         updated: messages.last()?.created_at,
+        summary: Some(super::recall::summary(messages)),
     })
+}
+
+// 老目录逐次补齐。索引丢失摘要不影响原始聊天。
+pub(super) fn catalog(dir: &Path) -> Result<Index> {
+    let mut index = read(dir)?;
+    let mut changed = false;
+    for row in index
+        .others
+        .iter_mut()
+        .filter(|r| r.summary.is_none())
+        .take(32)
+    {
+        if let Ok(messages) = super::read_messages(&folder(dir, &row.id).join("messages.json")) {
+            row.summary = Some(super::recall::summary(&messages));
+            changed = true;
+        }
+    }
+    if changed {
+        atomic_write(&index_path(dir), &serde_json::to_string(&index)?)?;
+    }
+    Ok(index)
 }
 
 pub fn switch_session(state: &SipState, payload: &Value) -> Result<Value> {

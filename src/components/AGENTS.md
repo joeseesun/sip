@@ -6,7 +6,7 @@ WeReadSendModal.tsx: 原生微信读书网页扫码登录（含验证码与过�
 BookPluginManagerModal.tsx: 中立外部书库插件（sip-book-plugin/v1 预检确认与 SHA-256 校验）与通用 OPDS 1.2 书库管理弹窗。
 DiscoverExternalResults.tsx: 发现好书内已启用外部书库插件与 OPDS 1.2 的统一检索结果卡片与下载入库入口。
 Icons.tsx: 提供静音、上下排序、侧栏排序（`ArrowUpDown`/`ChevronsDownUp`/`GripVertical`）与导图/图解（`GitBranch`/`Code2`/`Minus`）图标。 Lucide vector icon wrappers plus official SipLogo (orange ribbon S PNG, zero sparkles icons).
-AiArtifactCard.tsx: 将视频编辑请求转给当前伴读栏。AI 对话内联交互卡片（`sip-ui`/`mindmap`/`mermaid`/`infographic`/`svg`/`html`）与 `AiArtifactMessage` 统一渲染器（启用 `<Each key="index">`、`TextView options={{ streaming }}`、无左竖线 `blockquote`、拦截标准 Markdown 表格交由 `ChatMarkdownTable` 消除横向滚动、`splitThinkingAndBody` 隔离与行内 WebView 上限 ≤2 且禁用滚轮劫持）。
+AiArtifactCard.tsx: 无宿主回调时按单条回答构建灯箱图库。将视频编辑请求转给当前伴读栏。AI 对话内联交互卡片（`sip-ui`/`mindmap`/`mermaid`/`infographic`/`svg`/`html`）与 `AiArtifactMessage` 统一渲染器（启用 `<Each key="index">`、`TextView options={{ streaming }}`、无左竖线 `blockquote`、拦截标准 Markdown 表格交由 `ChatMarkdownTable` 消除横向滚动、`splitThinkingAndBody` 隔离与行内 WebView 上限 ≤2 且禁用滚轮劫持）。
 ChatMarkdownTable.tsx: 零横向滚动的 GFM Markdown 表格原生渲染器（窄栏 `< max(460, cols * 145)` 自动切换为纵向叠卡，宽栏按 `flex-1 min-w-0` 等比折行网格展示，无左竖线装饰）。
 SipUiCard.tsx: 纯 NSH 原生「细品五器」（`digest`/`compare`/`sequence`/`recall`/`lexicon`），支持 <460pt 窄栏自适应、苏格拉底多级提示、AnchorBus 反幻觉胶囊、v1/v2 原地迭代、存笔记与加入 FSRS 生词本五态闭环。
 AiArtifactModal.tsx: 展示实际保存位置。全局全屏 WKWebView AI Artifact 交互画布（离线 MindMap 缩放/拖拽/折叠/展开且默认收起末级、SVG 缩放、HTML 沙盒交互、跟随全局正文字体与主题自适应、高清 PNG/复制图片/独立 HTML 及 `~/OpenArtifacts` 导出）。
@@ -32,12 +32,14 @@ SidebarSubscriptions.tsx: 单条退订先确认。订阅行按 28 pt 估算并�
 KnowledgeHub.tsx: 「知识本」统一工作台壳，顶部单行纯文字轻胶囊 Tab 栏切换金句（`HighlightsView`）、生词本（`VocabView`）与学习统计（`StatsView`），仅开启单项时自动隐藏 Tab 栏。
 StreamList.tsx: 通过状态仓库记录全部订阅的筛选与重置。剪藏空列表竖排三个等宽入口。窄栏收起导入文字，保留五项操作。列表顶部收拢计数与筛选图标至顶栏并仅保留一条顶栏底线，移除下方多余分割横线（单频道直出卡片，保留全部缩略图与英文原题对照）。单集视频和播放器共用下载窗口。文章、音视频和可选的 X 书签各显示全量计数。收藏检索只改变列表。节目与文章共用主题描边和标题层级。恢复查询时保留阅读焦点。专注阅读时保留挂载，隐藏输入框释放焦点。列表查找覆盖本地全部页面。换词和重置保留当前单集。按可用宽度呈现列表。窄窗为系统窗口按钮留出空间。`clips-hub-tabs` 收敛「剪藏与导入」为「全部 | 文章 | 音视频」三栏分段控制（顶栏固定「剪藏与导入」并收口 `+ 导入` 菜单弹窗）：`全部`（`clips-mixed-list`）按收入时间混排文档与导入音视频并复用 `renderArticleRow`/`renderEpisodeRow`，`文章` 合并全部剪藏目录并在 ≥2 目录时显示 `clips-folder-filters`（默认剪藏目录标注 `默认` 与 Globe 图标，重名/相似目录自动附带父目录名），`音视频` 合并链接平台与本地文件并显示 `clips-media-filters`。只滚动到未充分可见的条目。搜索可直接回车和清除。菜单仅标记当前列表。非当前单集通过右键菜单加入或移出待播队列（列表行不常驻待播按钮）。全频道文章流支持默认「最新」与本地个性化「推荐」排序切换、换一批重排、曝光批量上报、推荐理由微标及右键「多看这类 / 少看这类」即时反馈。排序栏仅在支持推荐或 HN 排序时无底线轻浮展示。文章/动态/收藏/X书签与音视频列表均采用原生虚拟 `<List>` 按视口渲染，滚到底部无感加载下一页（`loadOlderArticles` / `loadOlderEpisodes` / `loadOlderClips`）。 菜单由 Popup 绘制，顶栏与 HN 图标按钮统一接入自定义 `SipTooltip`。在「收藏」模式下顶部提供「站内收藏 | X 书签」分段 Tab 切换（关闭 X 书签开关时自动隐藏）。仅在聚合「全部动态」呈现轻量化发现博主 `+` 按钮；动态模式下按已订阅平台动态呈现带未读数筛选芯片、`SocialAvatar`/`PlatformIcon` 头像与矢量品牌角标、去重短博摘要、论坛/视觉/短博体裁自适应与 6 级缩略图兜底。文章与节目列表、筛选和搜索。
 ArticleFlow.tsx: 文章标题区展示原文、来源与阅读估时。文末预告下一篇。已读状态和收藏由 appStore 写入。
-AssistantSessionsMenu.tsx: 顶栏提供新对话。按最近更新时间展示历史标题。
-LearningAssistantView.tsx: 按对话恢复草稿。绘图冻结选文或上一条回答。编辑与听写时暂停主动提醒。切换助理关闭弹窗后在对话流底部呈现接班问候与 2 个可点话题按钮。支持选中 AI 回复弹出引用追问 / 存笔记 / 复制浮条（`AiAnswerSelectionPill` + `attachedQuote`）。顶栏右上角提供简洁 Aa 对话排版浮层（字体风格/字号/排版松紧/对话宽度/纸面）并支持恢复默认。在最新对话按需出题。首访可直接练习。Tab 采纳建议。原文往返恢复聊天位置和作答。输入框保留独立草稿。
-AssistantMemoryModal.tsx: 按设备保存下一句预测开关。编辑想多看和少看的主题。设置跨午夜的安静时段。保留未保存的草稿。
+AssistantMemorySources.tsx: 区分输入来源与写入。按编号回到消息，按版本打开记忆。
+AssistantMemoryEntries.tsx: 逐行编辑唯一 Markdown 草稿。保留分区和列表前缀。
+AssistantSessionsMenu.tsx: 显示摘要。搜索旧问答并定位原消息。顶栏提供新对话。按最近更新时间展示历史标题。
+LearningAssistantView.tsx: 从来源定位问答。记录生图依据。按对话恢复草稿。绘图冻结选文或上一条回答。编辑与听写时暂停主动提醒。切换助理关闭弹窗后在对话流底部呈现接班问候与 2 个可点话题按钮。支持选中 AI 回复弹出引用追问 / 存笔记 / 复制浮条（`AiAnswerSelectionPill` + `attachedQuote`）。顶栏右上角提供简洁 Aa 对话排版浮层（字体风格/字号/排版松紧/对话宽度/纸面）并支持恢复默认。在最新对话按需出题。首访可直接练习。Tab 采纳建议。原文往返恢复聊天位置和作答。输入框保留独立草稿。
+AssistantMemoryModal.tsx: 打开指定页。保存时核对原文。按设备保存下一句预测开关。编辑想多看和少看的主题。设置跨午夜的安静时段。保留未保存的草稿。
 AssistantPersonaPicker.tsx: 首访与切换共用三张助理卡。收起时保留当前选择。用界面语言说明特长。
 AssistantPersonaModal.tsx: 上传或恢复头像。切换与完成前保存名字、回复篇幅、表达倾向和性格。写入失败保留输入。关闭弹窗且最终助理变化时触发本机接班问候。
-AssistantConversation.tsx: 按会话编号读写卡片状态。区分短聊出处与普通回复引用。显示工具调用的实际结果摘要。在指定轮次后显示练习。将订阅和媒体地址改为站内预览。显示本轮原句、对读出处和媒体/书籍封面卡（含推荐卡封面与破图回退）。每段前后文独立展开。已完成与流式回复、提问气泡和原句引用共用独立助理排版与主题样式（消除流式结束跳变）。重试保留已读正文。推荐卡按原句续读。
+AssistantConversation.tsx: 已完成的回答可展开记忆来源。按会话编号读写卡片状态。区分短聊出处与普通回复引用。显示工具调用的实际结果摘要。在指定轮次后显示练习。将订阅和媒体地址改为站内预览。显示本轮原句、对读出处和媒体/书籍封面卡（含推荐卡封面与破图回退）。每段前后文独立展开。已完成与流式回复、提问气泡和原句引用共用独立助理排版与主题样式（消除流式结束跳变）。重试保留已读正文。推荐卡按原句续读。
 AssistantResourceCards.tsx: 短聊按单栏显示标题、浅底原句与原链接复制入口。可展开并选取原句。播放起点取自本机字幕。渲染助理回复下方提及的小宇宙/YouTube/B站/TED/播客/电子书紧凑封面卡（1:1/16:9/2:3 固定宽高防抖），支持本机音频播客一键悬浮播放、双列自适应布局与只读外部元数据异步补全。
 AssistantRelatedPassage.tsx: 同一篇内容共用一次反馈写入。按内容编号同步少推，按原句确认喜欢。反馈成功后查询续读原句。会话保留一个续读入口。清除时忽略迟到回执。原句链接和对读按钮独立。卡片问题换行，给对读操作保留宽度。将原卡和续读出处按阅读顺序送入对话。
 AssistantOnboarding.tsx: 预览三位助理。各自保留名字草稿。可选本地头像。开始阅读时保存选择。
@@ -144,7 +146,7 @@ AnswerSpeechButton.tsx: 按引擎分句。合成和播放共用固定停止键�
 AiChatPrimitives.tsx: 助理可查看本次绘图来源并取消。问答选区浮条通过 `createAiAnswerSelectionState` 延迟收起并在悬停/按下期间锁定，防止 `TextView` 失焦提前卸载。听写期间收起预测和发送控件。回车只完成听写。回答操作栏将消息编号和可读正文交给 AnswerSpeechButton。输入框聚焦且有建议时才绑定 Tab 和 Esc。组字和菜单优先。减少动态效果时立即定位新问题。提供工具栏和悬浮两种跳转布局。回底中间帧保持跟随，手动上翻立即暂停。以正文末端判断未读，不计入锚定留白。工具菜单公开展开状态。视频模式可打开语言、联网和画面设置。全面吸收 Orca + Cindy 交互体验：跨模态问答共享组件（含极简图标化回答动作条 `AiAnswerActionBar`〔左侧复制/存笔记/朗读/重试纯图标组 + 细竖线 + 一键画信息图/做视频纯图标 + 统一 `⋯` 更多菜单含「选风格画信息图…」与存笔记选项，右侧静音模型名〕、问答输入框 `AiUnifiedComposer` 含 8 套色板风格芯片、`/画图` 与风格中立 `buildDiagramPromptFromAnswer` 等全部共享原语）。
 AiUserMessageBubble.tsx: 折叠长引文时通知会话。短引文完整展示。长划线可单独展开。窄侧边栏 AI 问答统一用户气泡与全量短标题映射器（柔和中性底色 `bg-secondary`、自动将所有内置/历史/自定义快捷模板折叠为图标+短标题并支持「提示词 ▾」展开、普通超长提问自动 4 行折叠），供音视频/文章/电子书三端问答共用。
 AsrQuickPickerPill.tsx: 音视频问答无逐字稿时的单行状态胶囊与内联语音模型切换弹层（一键切换已装本机模型/已配云端语音或直达语音设置）。
-AiImageArtifactCard.tsx: 极简 AI 问答内联生图结果卡片（支持点击放大灯箱预览、右键复制/下载图片，底部单一清爽操作行：左侧纯图标放大/定位/复制路径，右侧「换风格重画」打开 `ImageGenSetupDialog` 与「做视频」），以及后台非阻塞生图进度条 `ImageGenProgressBar` 与失败卡片 `ImageGenErrorCard`。
+AiImageArtifactCard.tsx: 极简 AI 问答内联生图结果卡片（支持点击放大灯箱预览、右键复制/下载图片，底部单一清爽操作行：左侧纯图标放大/下载/复制图片/定位，右侧「换风格重画」打开 `ImageGenSetupDialog` 与「做视频」），以及后台非阻塞生图进度条 `ImageGenProgressBar` 与失败卡片 `ImageGenErrorCard`。
 ImageGenSetupDialog.tsx: 对称于 `VideoGenSetupDialog` 的信息图配置弹窗（2 列 × 4 行带三色色板风格卡片 + 完整设计说明 + 5 档画幅横向卡片 + 补充画面要求 + 设为默认勾选），供文章、音视频与电子书三端共用。
 SettingsImageGenCard.tsx: 对话生图与视觉图解引擎配置卡片（带彩色品牌图标，支持火山方舟 Seedream、自定义 OpenAI 兼容/即梦 API、本机 Codex CLI、Google Gemini、OpenAI、硅基流动，支持拉取远端生图模型、8 套默认信息图风格与默认比例配置），挂载于 `SettingsAiPanel` 与 `SettingsAiScenarios`。
 SettingsVideoGenCard.tsx: 保存默认风格、制作模式、画幅、语言、配音与模型。未指定时采用自由定制和 1080p。
@@ -216,7 +218,7 @@ SocialAvatar.tsx: 统一社交作者圆形头像与右下角 11px `PlatformIcon`
 PlatformIcon.tsx: 从各平台官网抓取并本地打包的 16 个官方 favicon PNG（Pinterest、TED、X、微博、Bluesky、即刻、知乎、Reddit、GitHub、Hacker News、Mastodon、Substack、V2EX、小红书、Threads、B 站）离线渲染组件，自动为透明底图标补齐浅色衬底，未知平台回退为简洁 Globe 图标。
 BilingualArticleBody.tsx: 支持 `html` 与 `markdown` 两种源格式（单条列表项合并译文并支持 `zh-first` 淡化原列表文本）。双语和逐段揭示共用主题校色后的原文。出版级逐行/逐段双语对照正文渲染组件，纯排/批注/微底及仅中文/仅原文模式合并输出单一原生可拖选 `<TextView>`（同时支持中文译文自由选中、跨段跨语种连续拖选与双语划线高亮），遮罩模式展开后亦使用可拖选 `<TextView>`。
 SocialVideoPlayer.tsx: 统一行内社交视频/GIF 播放器，展示视频封面与时长角标，支持即刻 `/social/mediaMeta` 与微博 `/social/weibo-video` 按需解析与过期地址自动续签、行内 NSH `<Video controls>` 播放、零打扰原生右键下载/复制链接、右上角呼起 `MediaLightbox` 全屏放大，以及解码受限时自动无缝切换 Safari UA `WKWebView` 内嵌播放或浏览器打开。
-MediaLightbox.tsx: 多来源图库可回到当前原帖。大图失效时重试预览图。基于 NSH `<Dialog>` 的统一全屏图片画廊翻页（`object-contain` + `pointerEvents: "none"` 穿透空白点关 + `←`/`→`/`Esc`/页码条 + 仅灯箱开启时生效的 `⌘C` 复制 / `⌘S` 下载 + 原生右键复制/下载菜单）与视频全屏播放（含自动 Safari `WKWebView` 降级）灯箱组件。
+MediaLightbox.tsx: 放大后支持拖动。工具栏直接下载与复制。多来源图库可回到当前原帖。大图失效时重试预览图。基于 NSH `<Dialog>` 的统一全屏图片画廊翻页（`object-contain` + `pointerEvents: "none"` 穿透空白点关 + `←`/`→`/`Esc`/页码条 + 仅灯箱开启时生效的 `⌘C` 复制 / `⌘S` 下载 + 原生右键复制/下载菜单）与视频全屏播放（含自动 Safari `WKWebView` 降级）灯箱组件。
 VideoDownloadDialog.tsx: 集中选择画质、字幕与烧录字体。预览单集双语字幕。支持换句和调换行序。提示缺译条数。回车确认，Tab 交还控件焦点。确认后将任务交给下载浮窗。
 MediaDownloadDock.tsx: 按任务起始时间排列。阶段变化时保留行高。支持收起与取消。已知比例使用原生过渡。等待时撤销过期速度。
 SocialLoginDialog.tsx: 等待清理后再打开系统登录窗。切换或关闭时作废旧回执。手动保存前调用 manualSignIn 校验两栏。隐藏输入与底层异常。

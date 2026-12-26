@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SipState 提供本地资料、模型和流式取消。feedback_topics 索引反馈原句。passages 从 HTML 或 Markdown 提取原句。links 生成站内入口。
- * [OUTPUT]: 按会话保存问答。汇合问答、同主题续读、对读、划线练习与主动提醒。出处保留原句和核对后的邻句。角色支持性格、篇幅、表达倾向和称呼。
+ * [OUTPUT]: 消息可附记忆来源。跨会话检索独立开关。按会话保存问答。汇合问答、同主题续读、对读、划线练习与主动提醒。出处保留原句和核对后的邻句。角色支持性格、篇幅、表达倾向和称呼。
  * [POS]: 三位默认助理与六套创建模板、自定义助理共用 dialogue 与 continuity。按日期核对问答与学习行为。区分自动和手动心跳。统一会话取消与本地文件写入。对话与主动提醒复用消息协议。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -20,8 +20,11 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use subcast_core::{agents, settings};
 
+mod recall;
+mod semantic;
 mod sessions;
 pub use sessions::switch_session;
+pub use recall::search_sessions;
 mod chat;
 mod continuity;
 mod dialogue;
@@ -383,6 +386,8 @@ pub struct AssistantConfig {
     pub heartbeat_enabled: bool,
     #[serde(default = "default_true")]
     pub learning_history_enabled: bool,
+    #[serde(default = "default_true")]
+    pub cross_session_enabled: bool,
     #[serde(default)]
     pub last_learning_attempt_date: String,
     #[serde(default)]
@@ -436,6 +441,7 @@ impl Default for AssistantConfig {
             custom_personas: Vec::new(),
             heartbeat_enabled: true,
             learning_history_enabled: true,
+            cross_session_enabled: true,
             last_learning_attempt_date: String::new(),
             last_learning_attempt_key: String::new(),
             last_learning_nudge_at: 0,
@@ -539,6 +545,8 @@ pub struct AssistantMessage {
     pub tool_calls: Vec<AssistantToolCall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_diff: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_sources: Option<Vec<recall::Source>>,
     #[serde(default)]
     pub unread: bool,
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: voiceFixture 按测试步骤返回迟到的听写结果。模拟录音。装载真实的助理视图。用合成引文代替持久书库，拦截模型与反馈请求。
- * [OUTPUT]: 记录传给绘图接口的素材，模拟两段独立对话。模拟带字幕起点的主动短聊。可手动触发自动提醒，记录启动与暂停。用不同的抽题和指定题检查错配。分开回传预测与正文。对读回执按原句顺序携带两处前后文。按需提供同主题文章的两个落点。用少推回执释放延迟的选读结果。用书库原文核对练习后返回题卡。提供长双语划线和可展开前后文、回到出处的百分比题。模拟流式中断、取消和模型不可用。记录重试的轮次与作答。练习按原划线回查出处。分离模拟列表延迟和正文加载。 追问回传可定位的出处。用带链接和粗体的 Markdown 长文验证主动推荐、长句选读与原文对照。模拟原始偏好主题和反馈重试。可生成单题和相隔多轮的搜索命中。
+ * [OUTPUT]: 提供历史来源、混合图库及文件操作替身。记录传给绘图接口的素材，模拟两段独立对话。模拟带字幕起点的主动短聊。可手动触发自动提醒，记录启动与暂停。用不同的抽题和指定题检查错配。分开回传预测与正文。对读回执按原句顺序携带两处前后文。按需提供同主题文章的两个落点。用少推回执释放延迟的选读结果。用书库原文核对练习后返回题卡。提供长双语划线和可展开前后文、回到出处的百分比题。模拟流式中断、取消和模型不可用。记录重试的轮次与作答。练习按原划线回查出处。分离模拟列表延迟和正文加载。 追问回传可定位的出处。用带链接和粗体的 Markdown 长文验证主动推荐、长句选读与原文对照。模拟原始偏好主题和反馈重试。可生成单题和相隔多轮的搜索命中。
  * [POS]: 让学习卡片、窄窗和反馈独立于其他测试写入的划线。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -13,8 +13,9 @@ import { sipApi } from "../src/api/client";
 import { LearningAssistantView } from "../src/components/LearningAssistantView";
 import { HighlightActions } from "../src/components/HighlightActions";
 import { ArticleReader } from "../src/components/ArticleReader";
-import { activeChannel, sidebarVisible } from "../src/store/appStore";
-import { activeAssistantPersona, assistantConfig, assistantMessages, assistantNextStep, assistantLoaded, triggerAssistantHeartbeat } from "../src/store/assistant";
+import { MediaLightbox } from "../src/components/MediaLightbox";
+import { activeChannel, sidebarVisible, imageLightbox, setImageLightboxIndex, closeImageLightbox } from "../src/store/appStore";
+import { activeAssistantPersona, assistantConfig, assistantMessages, assistantSessions, assistantNextStep, assistantLoaded, triggerAssistantHeartbeat } from "../src/store/assistant";
 import type { HighlightItem, AssistantMessage, AssistantNextStep, RssArticle } from "../src/types";
 import { applySipUiLanguage } from "../src/utils/i18n";
 
@@ -233,6 +234,45 @@ sipApi.getArticle = async (id) => {
 
 async function start() {
   const scenario = await Storage.getItem("assistant.scenario");
+  if (scenario === "gallery") {
+    const card = { id: "fig", fileUrl: "file:///tmp/sip-gallery-01a2b0e4/figure%201.jpg", aspectRatio: "16:9", title: "阅读伙伴" };
+    const markdown = "![另一位伙伴](file:///tmp/sip-gallery-01a2b0e4/second.jpg)\n\n" +
+      ["```sip-image", JSON.stringify(card), "```"].join("\n");
+    assistantMessages.set([
+      { id: "question", role: "user", content: "帮我画一张图", createdAt: 1 },
+      { id: "figure", role: "assistant", content: markdown, createdAt: 2, model: "本机演示" },
+    ]);
+    sipApi.downloadMediaAsset = async ({ url }) => { await Storage.setItem("downloaded", url); return { ok: true }; };
+    sipApi.revealChatVideo = async path => { await Storage.setItem("revealed", path); return { ok: true, path }; };
+    sipApi.copyMediaImage = async ({ url }) => {
+      await Storage.setItem("copied", url);
+      throw new Error("跳过系统剪贴板写入");
+    };
+  }
+  if (scenario === "recall") {
+    const title = "怎样让单词记得久一点？";
+    const reply = "用间隔重复法，在第二天和第七天各测一次。";
+    const at = Date.now() - 86400000;
+    assistantSessions.set({ active: "2", others: [{ id: "main", title, summary: reply, updated: at }] });
+    assistantMessages.set([
+      { id: "q2", role: "user", content: "之前说的复习计划是什么？", createdAt: at + 1 },
+      { id: "a2", role: "assistant", content: "上次我们定了两次自测，分别在第二天和第七天。", model: "Sip", createdAt: at + 2,
+        memorySources: [{ kind: "past", sessionId: "main", messageId: "q-old", at }, { kind: "memory", version: "before" }] },
+    ]);
+    sipApi.getAssistantMemoryFiles = async () => ({ memoryMarkdown: "## 学习偏好\n- 每天记十个单词", memoryVersion: "now", dailyLogs: [],
+      userProfileMarkdown: "", heartbeatMarkdown: "", assistantMarkdown: "" });
+    sipApi.searchAssistantSessions = async query => {
+      await Storage.setItem("searched", query);
+      return [{ sessionId: "main", messageId: "q-old", at, question: title, reply }];
+    };
+    sipApi.switchAssistantSession = async (from, target) => {
+      await Storage.setItem("selected", from + "/" + target);
+      const messages: AssistantMessage[] = [{ id: "q-old", role: "user", content: title, createdAt: at },
+        { id: "a-old", role: "assistant", content: reply, createdAt: at + 1 }];
+      for (let i = 0; i < 15; ++i) messages.push({ id: "more-" + i, role: i % 2 ? "assistant" : "user", content: "当前消息之后的第 " + i + " 条内容", createdAt: at + i + 2 });
+      return { ok: true, sessions: { active: target, others: [] }, messages };
+    };
+  }
   if (scenario === "session-image") {
     const previous: AssistantMessage[] = [
       { id: "q-original", role: "user", content: "为什么情绪更容易传播？", createdAt: 1 },
@@ -362,6 +402,11 @@ async function start() {
         <If when={activeChannel().mode === "highlights"} else={
           <If when={activeChannel().mode === "assistant"} else={<ArticleReader hideSidebarToggle />}>
             <LearningAssistantView />
+            <If when={scenario === "gallery"}>
+              <MediaLightbox open={() => !!imageLightbox()} images={() => imageLightbox()?.images || []}
+                index={() => imageLightbox()?.index ?? 0} onIndexChange={setImageLightboxIndex}
+                captions={() => imageLightbox()?.captions ?? []} onClose={closeImageLightbox} />
+            </If>
           </If>
         }>
           <View class="p-5 gap-3">

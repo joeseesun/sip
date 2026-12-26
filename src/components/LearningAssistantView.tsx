@@ -1,6 +1,6 @@
 /**
  * [INPUT]: appStore 提供排版偏好。voiceInputActive 标明听写占用。输入框用当前会话标识隔离听写。assistantStudySession 提供指定题和草稿。对话与选读共用原文导航和滚动控制器。
- * [OUTPUT]: 新建和恢复独立对话。绘图追问优先取选文或上一条回答。顶栏可调整字体、字号和宽度。支持 /画图、画图模式、自然语言直出生图与内联进度/重画弹窗。切换助理关闭弹窗后在对话流底部呈现接班问候与 2 个可点话题按钮。支持选中 AI 回复弹出引用追问 / 存笔记 / 复制浮条。仅在读者发起后插入练习。听写、编辑和题卡作答时取消在途自动提醒。原文往返恢复聊天位置和作答。Tab 填入建议，发送前可编辑。用户气泡支持复制、填回输入框和重新发送。
+ * [OUTPUT]: 按原消息定位。绘图完成后提交素材来源。新建和恢复独立对话。绘图追问优先取选文或上一条回答。顶栏可调整字体、字号和宽度。支持 /画图、画图模式、自然语言直出生图与内联进度/重画弹窗。切换助理关闭弹窗后在对话流底部呈现接班问候与 2 个可点话题按钮。支持选中 AI 回复弹出引用追问 / 存笔记 / 复制浮条。仅在读者发起后插入练习。听写、编辑和题卡作答时取消在途自动提醒。原文往返恢复聊天位置和作答。Tab 填入建议，发送前可编辑。用户气泡支持复制、填回输入框和重新发送。
  * [POS]: SipShell 的学习助理页面。角色、偏好和输入框独立于对话滚动区。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -406,7 +406,13 @@ export function LearningAssistantView() {
     );
   }
 
-  async function selectSession(target: string) {
+  async function selectSession(target: string, messageId?: string) {
+    if (target === assistantSessionId() && messageId) {
+      const index = assistantMessages().findIndex(m => m.id === messageId);
+      if (index < 0) notify(t("recall.unavailable"));
+      else chatScroll.scrollToTurn(index, true);
+      return;
+    }
     if (voiceInputActive() || assistantImageGen.busy() || openingStep()
         || studySession.hasAnswerDraft(studyStep()) || (!assistantMessages().length && draft().trim())) {
       notify(t("assistant.sessionBusy"));
@@ -430,7 +436,15 @@ export function LearningAssistantView() {
     messagePositions.clear();
     composerMode.set("ask");
     textOnly.set(false);
-    if (mounted) chatScroll.jumpToBottom(false);
+    const match = messageId && assistantMessages().find(m => m.id === messageId);
+    if (mounted && match) {
+      chatScroll.pauseForJump();
+      resumePosition = { messageId: match.id, offset: -TOP_ANCHOR_PADDING_PX };
+      chatScroll.scrollToTurn(assistantMessages().indexOf(match), false);
+    } else if (mounted) {
+      if (messageId) notify(t("recall.unavailable"));
+      chatScroll.jumpToBottom(false);
+    }
   }
 
   async function submitPrompt(override?: string, intent?: "five" | "compare" | AssistantStudy) {
@@ -470,6 +484,7 @@ export function LearningAssistantView() {
       dismissAssistantPrediction();
       revealStudy = false;
       chatScroll.anchorNewTurn();
+      const sourceMessageId = image.contextual && !attached ? assistantMessages().at(-1)?.id : undefined;
       void assistantImageGen.start({
         prompt: image.prompt,
         rawPrompt: rawQ,
@@ -480,7 +495,7 @@ export function LearningAssistantView() {
         onOpen: () => void selectChannel({ mode: "assistant", label: activeAssistantPersona().name }),
         onSuccess: (markdown, modelLabel) => {
           void appendAssistantLocalTurn({
-            sessionId, userContent: q,
+            sessionId, userContent: q, sourceMessageId, sourceQuote: image.contextual && !!attached,
             assistantContent: markdown,
             model: modelLabel,
           }).then(() => chatScroll.jumpToBottom(true));
@@ -1111,7 +1126,7 @@ export function LearningAssistantView() {
             </View>
           </If>
 
-          <AssistantConversation studyAfter={studyAfter} renderStudy={renderStudy} chatScroll={chatScroll} onLink={handleAssistantLinkPress} relatedSession={relatedSession}
+          <AssistantConversation selectSource={selectSession} studyAfter={studyAfter} renderStudy={renderStudy} chatScroll={chatScroll} onLink={handleAssistantLinkPress} relatedSession={relatedSession}
             hasDraft={() => Boolean(draft())} onRecover={recoverReply}
             onReusePrompt={(text) => { dismissAssistantPrediction(); draft.set(text); }}
             onRetryPrompt={(text) => { void submitPrompt(text); }}

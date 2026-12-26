@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Sip API 提供助理对话、配置与下一步。appStore 提供导航与流式读取。
- * [OUTPUT]: 按会话隔离快照、卡片与生图回执。学习回顾和主动提醒开关独立。开始输入时取消自动提醒和迟到回执。主动消息沿用界面语言。输入、放弃与历史修改废弃本轮预测。指定划线按编号出题，核对后才进入助理。提问保留可见引文和作答。对读在等待、重试和回看时保持两段顺序。出处区分文章、划线和词条。历史消息从相邻短答恢复原句。问答携带界面语言。导读和练习使用当前模型与流式显示。限时选读与观点对照直接走本地选编。文章反馈携带展示的原句。写入阅读偏好后直接采用重排结果。隔离对话、配置、记忆和建议的回执。停止或断线保留已读片段。原句和作答重试沿用学习轮次。清空和回退废弃旧结果。切换助理关闭弹窗后生成本机接班问候与话题按钮（临时展示、原地替换、发送或清空时自动收起）。
+ * [OUTPUT]: 传递被点开的记忆来源和纠错基线。按会话隔离快照、卡片与生图回执。学习回顾和主动提醒开关独立。开始输入时取消自动提醒和迟到回执。主动消息沿用界面语言。输入、放弃与历史修改废弃本轮预测。指定划线按编号出题，核对后才进入助理。提问保留可见引文和作答。对读在等待、重试和回看时保持两段顺序。出处区分文章、划线和词条。历史消息从相邻短答恢复原句。问答携带界面语言。导读和练习使用当前模型与流式显示。限时选读与观点对照直接走本地选编。文章反馈携带展示的原句。写入阅读偏好后直接采用重排结果。隔离对话、配置、记忆和建议的回执。停止或断线保留已读片段。原句和作答重试沿用学习轮次。清空和回退废弃旧结果。切换助理关闭弹窗后生成本机接班问候与话题按钮（临时展示、原地替换、发送或清空时自动收起）。
  * [POS]: 供助理页面、侧栏和设置弹窗共享。定时心跳独立于主动问答。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -109,6 +109,7 @@ export const assistantProfileRefreshing = signal(false);
 export const assistantAvatarPicking = signal(false);
 export const assistantMemoryFiles = signal<AssistantMemoryFiles | null>(null);
 export const assistantPersonaModalOpen = signal(false);
+export const assistantMemoryTarget = signal<import("../types").AssistantMemorySource | null>(null);
 export const assistantMemoryModalOpen = signal(false);
 export const assistantNextStep = signal<AssistantNextStep | null>(null);
 export const assistantNextStepBusy = signal(false);
@@ -494,6 +495,8 @@ export async function updateAssistantConfig(payload: {
   deletePersonaId?: string;
   heartbeatEnabled?: boolean;
   learningHistoryEnabled?: boolean;
+  crossSessionEnabled?: boolean;
+  expectedMemoryMarkdown?: string;
   quietHoursStart?: number;
   quietHoursEnd?: number;
   dailyProactiveCap?: number;
@@ -808,6 +811,8 @@ export async function switchAssistantSession(target = "") {
 
 export async function appendAssistantLocalTurn(payload: {
   sessionId?: string;
+  sourceMessageId?: string;
+  sourceQuote?: boolean;
   userContent: string;
   assistantContent: string;
   model?: string;

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: AssistantStudy 提供两段对话、绘图请求和延迟麦克风回执。
- * [OUTPUT]: 验证上文绘图、历史切回、拒绝跨会话取材和首次允许后自动录音。
+ * [OUTPUT]: 覆盖语义检索、来源回跳和图库菜单。验证上文绘图、历史切回、拒绝跨会话取材和首次允许后自动录音。
  * [POS]: 覆盖学习助理的原生输入和请求边界。测试不调用外部模型。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -93,4 +93,85 @@ test("发送前显示素材来源，取消本次绘图后只走文字问答", as
   await app.press("id:ai-composer-send");
   await app.waitUntil(() => app.storage()["assistant.question"] === text);
   expect(app.storage()["session.image"]).toBeUndefined();
+});
+
+const recall = { ...options, storage: { "assistant.scenario": "recall" } };
+test("从来源查看记忆版本变化，再回到原会话开头", async () => {
+  using app = await open("./AssistantStudy.tsx", recall);
+  await app.waitFor("id:memory-sources-a2");
+  await app.press("id:memory-sources-a2");
+  await app.waitFor("id:memory-source-a2-past");
+  await shot(app, "recall-sources");
+  await app.press("id:memory-source-a2-memory");
+  await app.waitFor("id:memory-edit-1");
+  expect(app.texts().join("")).toContain("这份记忆后来已修改");
+  await shot(app, "recall-edit");
+  await app.press("id:assistant-preferences-cancel");
+  await app.press("id:memory-source-a2-past");
+  await app.waitUntil(() => app.storage().selected === "2/main");
+  await app.wait(400);
+  await shot(app, "recall-jump");
+  expect(app.texts().join("")).toContain("怎样让单词记得久一点");
+});
+
+test("窄窗展示自动摘要，语义查询结果可打开原问答", async () => {
+  using app = await open("./AssistantStudy.tsx", { ...recall, width: 366 });
+  await app.setViewport(366, 740);
+  await app.waitFor("id:assistant-chat-history");
+  await app.press("id:assistant-chat-history");
+  await app.waitFor("id:assistant-session-main");
+  expect(app.texts().join("")).toContain("间隔重复法");
+  await app.type("id:assistant-history-search", "spaced repetition");
+  await app.waitFor("id:assistant-hit-q-old");
+  expect(app.storage().searched).toBe("spaced repetition");
+  await shot(app, "recall-search");
+  await app.press("id:assistant-hit-q-old");
+  await app.waitUntil(() => app.storage().selected === "2/main");
+});
+
+const gallery = { ...options, width: 520, height: 920, storage: { "assistant.scenario": "gallery" } };
+test("助理历史图卡可预览、缩放和切换同一回答中的配图，下载始终使用当前原图", async () => {
+  using app = await open("./AssistantStudy.tsx", gallery);
+  await app.waitFor("id:image-card-preview");
+  await shot(app, "gallery-card");
+  await app.press("id:image-card-preview");
+  await app.waitFor("id:media-lightbox-image");
+  await app.press("id:media-lightbox-zoom-in");
+  expect(app.texts().join("")).toContain("125%");
+  await app.press("id:media-lightbox-prev");
+  await app.setViewport(366, 740);
+  expect(app.texts().join("")).toContain("100%");
+  for (const action of ["download", "copy", "close"]) {
+    const rect = app.layout("id:media-lightbox-" + action)!;
+    expect(rect.clipped).toBe(false);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(366.5);
+  }
+  await shot(app, "gallery-preview");
+  await app.press("id:media-lightbox-download");
+  await app.waitUntil(() => !!app.storage().downloaded);
+  expect(app.storage().downloaded).toContain("second.jpg");
+  await app.press("id:media-lightbox-close");
+  await app.waitUntil(() => !app.shows("id:media-lightbox-image"));
+  await app.press("id:image-card-zoom");
+  await app.waitFor("id:media-lightbox-image");
+  await app.press("id:media-lightbox-close");
+  await app.press("id:image-card-download");
+  await app.waitUntil(() => app.storage().downloaded?.includes("figure%201.jpg") === true);
+  await app.press("id:image-card-reveal");
+  await app.waitUntil(() => !!app.storage().revealed);
+  expect(app.storage().revealed).toBe(app.storage().downloaded);
+});
+
+test("生成图右键提供复制图片、下载、路径、原图和预览操作", async () => {
+  using app = await open("./AssistantStudy.tsx", gallery);
+  await app.waitFor("id:image-card-preview");
+  await app.rightClick("id:image-card-preview");
+  const labels = app.menu()?.map(entry => entry.label) ?? [];
+  for (const label of ["复制图片", "下载图片", "复制本地路径", "显示原图文件", "查看大图"]) expect(labels).toContain(label);
+  await app.chooseMenuItem("下载图片");
+  await app.waitUntil(() => !!app.storage().downloaded);
+  expect(app.storage().downloaded).toContain("figure%201.jpg");
+  await app.press("id:image-card-copy");
+  await app.waitUntil(() => !!app.storage().copied);
+  expect(app.storage().copied).toBe(app.storage().downloaded);
 });

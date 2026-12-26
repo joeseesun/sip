@@ -1,5 +1,5 @@
 //! [INPUT]: 助理状态文件、读者档案、提醒与本机设置。
-//! [OUTPUT]: 返回当前会话及历史标题。首次读取时核实旧短聊出处。提供偏好读写（含角色性格覆盖、自定义助理增删、模板创建、回复篇幅、表达倾向与默认模型校验）、消息撤回与已读、头像保存。重算下一步建议。
+//! [OUTPUT]: 检查记忆版本。登记生图引用。取消过期回答。返回当前会话及历史标题。首次读取时核实旧短聊出处。提供偏好读写（含角色性格覆盖、自定义助理增删、模板创建、回复篇幅、表达倾向与默认模型校验）、消息撤回与已读、头像保存。重算下一步建议。
 //! [POS]: 路由的同步入口。关闭跨期回顾时清除旧摘录并取消在途回答。配置变更使主动提醒失效。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{
@@ -81,7 +81,7 @@ pub fn get_state(state: &SipState) -> Result<Value> {
         if super::continuity::outreach::restore_latest(state, &cfg, &mut messages) {
             save_messages(&state.data_dir, &messages)?;
         }
-        (cfg, messages, super::sessions::read(&state.data_dir)?)
+        (cfg, messages, super::sessions::catalog(&state.data_dir)?)
     };
     let unread = unread_count(&messages);
     let active = resolve_persona(&cfg, None);
@@ -269,6 +269,10 @@ pub fn update_config(state: &SipState, payload: &Value) -> Result<Value> {
         }
         cfg.learning_history_enabled = enabled;
     }
+    if let Some(enabled) = payload["crossSessionEnabled"].as_bool() {
+        if !enabled { activity.stop_chat(); }
+        cfg.cross_session_enabled = enabled;
+    }
     if let Some(v) = payload.get("quietHoursStart").and_then(Value::as_u64) {
         cfg.quiet_hours_start = (v as u8).min(23);
     }
@@ -419,7 +423,8 @@ pub fn update_config(state: &SipState, payload: &Value) -> Result<Value> {
         atomic_write(&heartbeat_md_path(&state.data_dir), hb_md)?;
     }
     if let Some(mem_md) = payload.get("memoryMarkdown").and_then(Value::as_str) {
-        super::profile::edit_memory(state, |_| mem_md.trim().to_string())?;
+        let (_,changed)=super::profile::edit_memory(state,payload["expectedMemoryMarkdown"].as_str(), |_| mem_md.trim().to_string())?;
+        if changed { activity.stop_chat(); }
     }
     if let Some(user_md) = payload.get("userProfileMarkdown").and_then(Value::as_str) {
         let (head, _) = split_user_md(user_md);
@@ -521,6 +526,12 @@ pub fn append_turn(state: &SipState, payload: &Value) -> Result<Value> {
             .last()
             .map_or(0, |last| last.created_at.saturating_add(1)),
     );
+    let mut memory_sources=Vec::new();
+    if payload["sourceQuote"]==true {memory_sources.push(super::recall::Source::section("quote"));}
+    else if let Some(id)=payload["sourceMessageId"].as_str()
+        && let Some(source)=messages.iter().find(|m|m.role=="assistant" && m.id==id) {
+        memory_sources.push(super::recall::Source::message("recent","",source));
+    }
     messages.push(super::AssistantMessage {
         id: format!("u-{now_ms}"),
         role: "user".to_string(),
@@ -535,6 +546,7 @@ pub fn append_turn(state: &SipState, payload: &Value) -> Result<Value> {
         refs: Vec::new(),
         tool_calls: Vec::new(),
         memory_diff: None,
+        memory_sources: None,
         unread: false,
     });
     messages.push(super::AssistantMessage {
@@ -551,6 +563,7 @@ pub fn append_turn(state: &SipState, payload: &Value) -> Result<Value> {
         refs: Vec::new(),
         tool_calls,
         memory_diff: None,
+        memory_sources: Some(memory_sources),
         unread: false,
     });
     save_messages(&state.data_dir, &messages)?;
@@ -573,6 +586,7 @@ pub fn get_memory_files(state: &SipState) -> Result<Value> {
         "assistantMarkdown": assistant_md,
         "userProfileMarkdown": user_md,
         "memoryMarkdown": memory_md,
+        "memoryVersion": super::recall::Source::memory(&memory_md).version,
         "heartbeatMarkdown": heartbeat_md,
         "dailyLogs": logs,
     }))
