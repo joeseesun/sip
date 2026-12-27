@@ -1,6 +1,6 @@
 /**
  * [INPUT]: depends on webdav_client::WebDavClient, book_db::{BookDb, BookItem, BookBookmark, BookChatSession, sha256_bytes, supported_book_format}, rss_db::{RssDb, HighlightItem}, state::SipState, chrono, serde_json
- * [OUTPUT]: exports WebDavConfig, WebDavStatus, WebDavSyncReport, webdav_get_status, webdav_get_status_with_detect, webdav_save_config, webdav_test_connection, webdav_sync_now, ensure_book_downloaded, and core merge/sync engine
+ * [OUTPUT]: 播客听读随云盘同步，换目录清除授权。exports WebDavConfig, WebDavStatus, WebDavSyncReport, webdav_get_status, webdav_get_status_with_detect, webdav_save_config, webdav_test_connection, webdav_sync_now, ensure_book_downloaded, and core merge/sync engine
  * [POS]: Bidirectional WebDAV book library synchronization engine syncing books, covers, progress, bookmarks, highlights, AI chats, and drafts with zero-conflict semantic merging and on-demand cloud downloads
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -118,6 +118,8 @@ pub struct WebDavStatus {
     pub has_password: bool,
     pub syncing: bool,
     pub cloud_only_count: usize,
+    #[serde(default)]
+    pub pending_podcasts: usize,
     pub synced_count: usize,
     #[serde(default)]
     pub detected_folders: Vec<DetectedCloudFolder>,
@@ -275,6 +277,10 @@ pub fn webdav_get_status_with_detect(state: &SipState, detect_folders: bool) -> 
     let db = state.book_db.lock();
     let cfg = load_config(&db);
     let books = db.list_books().unwrap_or_default();
+    drop(db);
+    let pending_podcasts = if cfg.scopes.podcast_continuity {
+        crate::podcast_exchange::pending_count(&state.subcast.db.lock(),cfg.last_sync_at,cfg.scopes.podcast_lessons)?
+    } else { 0 };
     let cloud_only_count = books
         .iter()
         .filter(|b| b.sync_status == "cloud_only")
@@ -294,6 +300,7 @@ pub fn webdav_get_status_with_detect(state: &SipState, detect_folders: bool) -> 
         has_password,
         syncing: WEBDAV_SYNCING.load(Ordering::SeqCst),
         cloud_only_count,
+        pending_podcasts,
         synced_count,
         detected_folders: if detect_folders {
             detect_cloud_folders()
@@ -323,11 +330,14 @@ fn build_transport(cfg: &WebDavConfig, password: &str) -> Result<SyncTransport> 
 }
 
 pub fn webdav_save_config(state: &SipState, payload: &Value) -> Result<Value> {
+    if WEBDAV_SYNCING.load(Ordering::SeqCst){return Err(anyhow!("请在同步结束后更改云盘设置"));}
     let mut cfg = {
         let db = state.book_db.lock();
         load_config(&db)
     };
     let prev_mode = cfg.mode.clone();
+    let prev_user=cfg.username.clone();
+    let previous_target = if cfg.mode=="folder" { !cfg.local_folder.is_empty() } else { !cfg.url.is_empty() };
     let prev_url = cfg.url.clone();
     let prev_dir = cfg.remote_dir.clone();
     let prev_local = cfg.local_folder.clone();
@@ -396,10 +406,17 @@ pub fn webdav_save_config(state: &SipState, payload: &Value) -> Result<Value> {
     }
 
     if cfg.mode != prev_mode
+        || cfg.username != prev_user
         || cfg.url != prev_url
         || cfg.remote_dir != prev_dir
         || cfg.local_folder != prev_local
     {
+        if previous_target {
+            cfg.scopes.podcast_continuity=false;
+            cfg.scopes.podcast_lessons=false;
+        }
+        cfg.last_sync_summary.clear();
+        cfg.last_sync_at=0;
         cfg.last_index_etag.clear();
         cfg.last_remote_scan_at = 0;
         cfg.last_sync_error.clear();
@@ -963,6 +980,7 @@ pub async fn run_sync_with_client(
 
     // Unified 1-HEAD fast path when both books and all enabled app domains are clean locally
     if !force_scan
+        && !cfg.scopes.podcast_continuity
         && !books_local_dirty
         && !app_local_dirty
         && !should_scan_remote_root
@@ -994,6 +1012,13 @@ pub async fn run_sync_with_client(
     report.app = app_report;
     report.up_to_date = books_up_to_date && !app_had_activity;
     report.summary = format_report_summary(&report);
+    if cfg.scopes.podcast_continuity {
+        let p=crate::podcast_exchange::run(state,client,cfg.scopes.podcast_lessons).await?;
+        let changed=p.positions+p.captions+p.studies+p.lessons;
+        if changed>0 {report.up_to_date=false;report.app.podcast_changed_local=true;}
+        let summary=format!("播客 · 其他设备 {} 台，本机 {} 集，收到断点 {}、字幕 {}、精读 {}、待查看问答 {}，跳过 {} 项",p.peers,p.sent,p.positions,p.captions,p.studies,p.lessons,p.skipped);
+        report.summary=if books_up_to_date && !app_had_activity {summary}else{format!("{} · {}",report.summary,summary)};
+    }
 
     // Bump index.json app_revision when any app domain pushed changes so other devices invalidate their 1-HEAD fast path
     if app_pushed {

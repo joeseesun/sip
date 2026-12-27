@@ -1,6 +1,6 @@
 /**
  * [INPUT]: i18n 提供四语说明。nsh/updater 提供运行包和外壳版本。updater 提供发布页地址。
- * [OUTPUT]: 0.5.8 说明 Safari 剪藏 X 帖子、媒体保留和来源核对。0.5.7 说明 Safari、桌面字幕、可选来源、长回复追平、对读回跳、交互修复、Mac CLI 与 MCP。changelogThrough 按版本筛选离线记录。安装提示和手动查看共用四语说明。
+ * [OUTPUT]: 0.5.9 说明播客接续和问答确认。0.5.8 说明 Safari 剪藏 X 帖子、媒体保留和来源核对。0.5.7 说明 Safari、桌面字幕、可选来源、长回复追平、对读回跳、交互修复、Mac CLI 与 MCP。changelogThrough 按版本筛选离线记录。安装提示和手动查看共用四语说明。
  * [POS]: 设置页与 appStore 共用离线版本记录。热更缓存只覆盖匹配的更新提示。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -15,6 +15,13 @@ export interface ChangelogEntry {
 }
 
 const BUNDLED_CHANGELOG: readonly ChangelogEntry[] = [
+  {
+    ver: "v0.5.9",
+    date: "2026-12-27",
+    get notes() {
+      return [t("release059.progress"), t("release059.study"), t("release059.lesson")];
+    },
+  },
   {
     ver: "v0.5.8",
     date: "2026-12-27",

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: depends on reqwest, roxmltree, base64, urlencoding, tokio, anyhow, dirs, serde
- * [OUTPUT]: exports WebDavClient, LocalSyncClient, SyncTransport, DetectedCloudFolder, detect_cloud_folders, WebDavEntry, WebDavHead, WebDavTestResult
+ * [OUTPUT]: 听读域检查链接和下载上限。exports WebDavClient, LocalSyncClient, SyncTransport, DetectedCloudFolder, detect_cloud_folders, WebDavEntry, WebDavHead, WebDavTestResult
  * [POS]: Unified transport layer for ext/sip-native book cloud synchronization supporting both RFC 4918 WebDAV and zero-config local cloud drive folders (iCloud / Nutstore Desktop / OneDrive / Dropbox)
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -215,6 +215,46 @@ pub enum SyncTransport {
 }
 
 impl SyncTransport {
+    pub(crate) fn listening_guard(&self,rel:&str)->Result<()>{
+        if let Self::LocalFolder(c)=self {
+            let mut p=c.root().to_owned();
+            for name in rel.split('/') {
+                anyhow::ensure!(!matches!(name,""|"."|"..") && !name.contains('\\'),"播客文件名无效");
+                p.push(name);
+                match std::fs::symlink_metadata(&p) {
+                    Ok(m) => anyhow::ensure!(!m.is_symlink() && (m.is_file()||m.is_dir()),"播客目录不接受文件链接"),
+                    Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
+                    Err(e)=>return Err(e.into()),
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(crate) async fn listening_file(&self,rel:&str)->Result<Option<Vec<u8>>>{
+        use crate::listening::CAP;
+        self.listening_guard(rel)?;
+        let mut bytes=Vec::new();
+        match self {
+            Self::WebDav(c)=>{
+                let mut resp=c.send_with_retry(Method::GET,&c.build_url(rel,false),&[],None).await?;
+                if resp.status()==StatusCode::NOT_FOUND{return Ok(None)}
+                anyhow::ensure!(resp.status()==StatusCode::OK,"播客读取失败（HTTP {}）",resp.status());
+                while let Some(chunk)=resp.chunk().await?{
+                    anyhow::ensure!(bytes.len()+chunk.len()<=CAP,"听读文件过大");
+                    bytes.extend_from_slice(&chunk);
+                }
+            }
+            Self::LocalFolder(c)=>{
+                use std::io::Read;
+                let p=c.root().join(rel);
+                if !p.exists(){return Ok(None)}
+                std::fs::File::open(p)?.take((CAP+1) as u64).read_to_end(&mut bytes)?;
+                anyhow::ensure!(bytes.len()<=CAP,"听读文件过大");
+            }
+        }
+        Ok(Some(bytes))
+    }
+
     pub async fn ensure_root_dir(&self) -> Result<bool> {
         match self {
             Self::WebDav(c) => c.ensure_root_dir().await,

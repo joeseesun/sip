@@ -177,6 +177,21 @@
     "story_straw": "Three flavors, one perfect blend. Take a sip?",
     "story_blocks": "Seven pieces light up the S at night."
   },
+  "release059": {
+    "progress": "Resume the same episode on Mac, iPhone or iPad.",
+    "study": "Reuse matching transcripts, translations and study notes through a private folder.",
+    "lesson": "Enable Q&A separately and review the latest exchange before adding it to an episode."
+  },
+  "podcastRelay": {
+    "title": "Podcast handoff",
+    "lesson": "Continue Q&A",
+    "enable": "Enable podcast handoff first",
+    "policy": "Handoff stores public episode positions, transcripts, translations and study notes as readable files in your private folder. Q&A is optional and includes only the latest exchange. Choose the same folder on each device.",
+    "pending": "Latest Q&A from another device. Add it to ask a follow-up.",
+    "receive": "Add to episode chat",
+    "ignore": "Dismiss",
+    "updates": "Episodes updated locally"
+  },
   "release058": {
     "safari": "Fixed a “no readable content” error when clipping some X posts with the Safari extension included in Sip for Mac. Reload open posts after updating.",
     "media": "X clips preserve paragraph breaks, photos and video thumbnails. The first line of the post becomes the title.",

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: test_state 提供隔离数据库。同步测试共用 TEST_SYNC_LOCK，避免争用进程内同步标记。
- * [OUTPUT]: End-to-end offline integration tests covering RFC 4918 WebDAV, Nutstore 429 retry, two-device semantic merge (books/covers/progress/bookmarks/highlights/chats/drafts), on-demand download, manual remote book discovery, deletion tombstones, and 1-request ETag fast path
+ * [OUTPUT]: 核对听读授权、WebDAV 传输和旧文件重放。End-to-end offline integration tests covering RFC 4918 WebDAV, Nutstore 429 retry, two-device semantic merge (books/covers/progress/bookmarks/highlights/chats/drafts), on-demand download, manual remote book discovery, deletion tombstones, and 1-request ETag fast path
  * [POS]: Test module included under #[cfg(test)] in book_webdav.rs
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -1598,4 +1598,40 @@ fn single_side_recolor_survives_cross_device_app_sync_and_book_merge() {
         state_a.rss_db.lock().get_highlight(&art_hl.id).unwrap().unwrap().color,
         "sky"
     );
+}
+
+#[test]
+fn podcast_handoff_webdav_scope_and_replay() {
+    let _serial = TEST_SYNC_LOCK.lock();
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let mac = make_test_state(a.path());
+    let other = make_test_state(b.path());
+    let (url, store) = mac.rt.block_on(spawn_mock_webdav("alice", "fixture"));
+    for state in [&mac,&other] {
+        webdav_save_config(state, &json!({
+            "enabled":true, "mode":"webdav", "url":url,"remoteDir":"/SipBooks",
+            "username":"alice","password":"fixture","autoSync":true,
+            "scopes":{"books":false,"subscriptions":false,"mediaShows":false,
+                "readingState":false,"highlights":false,"vocab":false,"memory":false,"settings":false}
+        })).unwrap();
+        let c=state.subcast.db.lock();
+        c.execute("INSERT INTO episodes(id,show_id,guid,title,duration,audio_url) VALUES('sample','show','g','sample',3600,'https://example.org/test.mp3')",[]).unwrap();
+    }
+    subcast_core::db::apply_sync_episode_raw(&mac.subcast.db.lock(),"sample",77.25,None,123456).unwrap();
+    mac.rt.block_on(webdav_sync_now(&mac,true)).unwrap();
+    assert!(!store.lock().files.keys().any(|k|k.contains("/v2/listening/")));
+    for state in [&mac,&other] {
+        let mut s=load_config(&state.book_db.lock()).scopes;
+        s.podcast_continuity=true;
+        webdav_save_config(state,&json!({"scopes":s})).unwrap();
+        state.rt.block_on(webdav_sync_now(state,false)).unwrap();
+    }
+    assert_eq!(store.lock().files.keys().filter(|k|k.contains("/v2/listening/")).count(),2);
+    let pos=other.subcast.db.lock().query_row("SELECT progress FROM episodes WHERE id='sample'",[],|r|r.get::<_,f64>(0)).unwrap();
+    assert_eq!(pos,77.25);
+    let result=other.rt.block_on(webdav_sync_now(&other,false)).unwrap();
+    assert_eq!(result["report"]["app"]["podcastChangedLocal"],false);
+    let changed=webdav_save_config(&other,&json!({"remoteDir":"/Private2"})).unwrap();
+    assert_eq!(changed["config"]["scopes"]["podcastContinuity"],false);
 }

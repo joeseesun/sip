@@ -1,11 +1,12 @@
 /**
  * [INPUT]: SIP_ACCENT、nsh 原语（Clipboard、openUrl）、Input、ArtToggle、SipButton、Icons 与 bookStore 的书籍云同步状态与接口。
- * [OUTPUT]: WebDavSettings 供「设置 → 书籍与同步」与书架弹窗复用；useWebDavSync 在桌面运行期间静默自动同步。
+ * [OUTPUT]: 展示三端接续与问答独立授权。WebDavSettings 供「设置 → 书籍与同步」与书架弹窗复用；useWebDavSync 在桌面运行期间静默自动同步。
  * [POS]: 书籍云同步配置卡片与后台调度钩子，支持「云盘文件夹（iCloud / 坚果云本地盘，免密码一键开启）」与「WebDAV（坚果云直达授权页 + 剪贴板填密 / NAS / Alist）」，已配置后默认收起表单。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { cleanup, Clipboard, effect, openUrl, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
+import { t } from "../utils/i18n";
 import { sipApi } from "../api/client";
 import { notify } from "../store/appStore";
 import {
@@ -159,6 +160,8 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
     subscriptions: true,
     mediaShows: true,
     readingState: true,
+    podcastContinuity: false,
+    podcastLessons: false,
     highlights: true,
     vocab: true,
     memory: true,
@@ -211,6 +214,8 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
       subscriptions: sc?.subscriptions !== false,
       mediaShows: sc?.mediaShows !== false,
       readingState: sc?.readingState !== false,
+      podcastContinuity: sc?.podcastContinuity === true,
+      podcastLessons: sc?.podcastLessons === true,
       highlights: sc?.highlights !== false,
       vocab: sc?.vocab !== false,
       memory: sc?.memory !== false,
@@ -434,13 +439,20 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
   }
 
   async function toggleScope(key: keyof AppSyncScopes, next: boolean) {
-    const updated: AppSyncScopes = { ...scopes(), [key]: next };
+    if (key === "podcastLessons" && next && !scopes().podcastContinuity) {
+      notify(t("podcastRelay.enable"), "error");
+      return;
+    }
+    const previous = scopes();
+    const updated: AppSyncScopes = { ...previous, [key]: next };
+    if (key === "podcastContinuity" && !next) updated.podcastLessons = false;
     scopes.set(updated);
     if (configured()) {
       try {
         const st = await sipApi.saveWebDavConfig({ scopes: updated });
         webDavStatus.set(st);
       } catch (e) {
+        scopes.set(previous);
         notify(String(e), "error");
       }
     }
@@ -510,7 +522,10 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
             <Text class="line-clamp-1 text-[12.5px] font-medium text-[#26231D] dark:text-[#F3F1EB]">
               {statusHeadline()}
             </Text>
-            <Text class="line-clamp-1 text-[11.5px] text-[#756F69] dark:text-[#A9A39A]">
+            <If when={Boolean(webDavStatus()?.config.scopes?.podcastContinuity)}>
+              <Text class="text-[11.5px] text-muted-foreground">{`${t("podcastRelay.updates")} · ${webDavStatus()?.pendingPodcasts ?? 0}`}</Text>
+            </If>
+            <Text class="text-[11.5px] text-[#756F69] dark:text-[#A9A39A]">
               {enabled()
                 ? `上次同步：${formatSyncTime(webDavStatus()?.config.lastSyncAt ?? 0)}${
                     webDavStatus()?.config.lastSyncSummary
@@ -913,7 +928,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
         <View class="flex-row items-center justify-between">
           <Text class="text-[12px] font-medium text-foreground">同步内容</Text>
           <Text class="text-[11px] text-muted-foreground">
-            不含 API Key 与账号 Cookie，各域独立增量合并
+            {t("podcastRelay.policy")}
           </Text>
         </View>
         <View class="flex-row flex-wrap gap-1.5">
@@ -923,13 +938,15 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
               ["subscriptions", "订阅源与分组"],
               ["mediaShows", "播客与视频节目"],
               ["readingState", "已读与收藏"],
+              ["podcastContinuity", t("podcastRelay.title")],
+              ["podcastLessons", t("podcastRelay.lesson")],
               ["highlights", "跨模态金句"],
               ["vocab", "生词本与已认识词"],
               ["memory", "AI 阅读记忆"],
               ["settings", "阅读与界面设置"],
             ] as const
           ).map(([key, label]) => {
-            const active = () => scopes()[key];
+            const active = () => Boolean(scopes()[key]);
             return (
               <SipButton
                 testID={`webdav-scope-${key}`}

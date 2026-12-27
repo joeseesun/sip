@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 输入框用当前会话标识隔离听写。导出沿用阅读或问答字体。MediaWorkspace 提供当前单集、可见标签和播放定位。appStore 提供流式任务与伴读偏好。
- * [OUTPUT]: 保存回执关联发起的单集与勾选消息。逐条保存保留失败项。按媒体类型切换字幕开关。MediaCompanionPanel 展示字幕、精读、问答、卡片或导读。移除顶部 Q1/Q2/Q3 导航条，问答采用独立 `<Scroll>` 与方案 A「提问顶置 + 屏外静默生成 + 悬浮回底胶囊」，问答选区浮条复用 `createAiAnswerSelectionState` 防止点击失焦误销毁，支持微信式多选消息（提问/回答独立 checkbox、Shift 连选、右键菜单、`/笔记`、`Cmd+Shift+S`）合并/逐条/AI 提炼存为音视频笔记并自动抓取 `[mm:ss]` 时间锚点。保留草稿、选文、朗读与导出。
+ * [OUTPUT]: 核对其他设备最近问答，确认后接入本集。保存回执关联发起的单集与勾选消息。逐条保存保留失败项。按媒体类型切换字幕开关。MediaCompanionPanel 展示字幕、精读、问答、卡片或导读。移除顶部 Q1/Q2/Q3 导航条，问答采用独立 `<Scroll>` 与方案 A「提问顶置 + 屏外静默生成 + 悬浮回底胶囊」，问答选区浮条复用 `createAiAnswerSelectionState` 防止点击失焦误销毁，支持微信式多选消息（提问/回答独立 checkbox、Shift 连选、右键菜单、`/笔记`、`Cmd+Shift+S`）合并/逐条/AI 提炼存为音视频笔记并自动抓取 `[mm:ss]` 时间锚点。保留草稿、选文、朗读与导出。
  * [POS]: MediaReadingHeader 负责布局入口。MediaReadingScroll 恢复位置并显示精读和导读进度。伴读栏不持有播放器。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -297,6 +297,21 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
   const aiDrawingTurnIdx = signal<number | null>(null);
   const mediaNoteSelection = createChatNoteSelectionState(mediaNoteScope, buildMediaSelectableTurns);
   const mediaDraftStore = createChatDraftStore();
+  const resolvingLesson = signal(false);
+  async function resolveLesson(accept: boolean) {
+    const {episode, pendingLesson} = props.detail();
+    if (!pendingLesson || resolvingLesson() || liveChatPrep() || liveChatStream()) return;
+    resolvingLesson.set(true);
+    try {
+      const result = await sipApi.resolveListening(episode.id, pendingLesson.digest, accept);
+      activeEpisodeDetail.update(current =>
+        current?.episode.id === episode.id && current.pendingLesson?.digest === pendingLesson.digest ?
+          { ...current, pendingLesson: null, chat: result.chat } : current);
+      if (accept && props.detail().episode.id === episode.id) resetNextChat.set(false);
+    } catch (e) {
+      notify(String(e), "error");
+    } finally { resolvingLesson.set(false); }
+  }
   const mediaChatQueue = createChatQueueState();
   const mediaAttachedQuote = signal<string | null>(null);
   const mediaPastedBlocks = signal<PastedTextBlock[]>([]);
@@ -2162,6 +2177,17 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
             onScrollDragStart={mediaChatScroll.onScrollDragStart}
             onWheel={mediaChatScroll.onWheel}
           >
+            <If when={Boolean(props.detail().pendingLesson) && !liveChatPrep() && !liveChatStream()}>
+              <View class="rounded-lg bg-sidebar p-3 gap-2" testID="pending-podcast-lesson">
+                <Text class="text-xs text-muted-foreground">{t("podcastRelay.pending")}</Text>
+                <Text class="text-sm font-medium text-foreground">{props.detail().pendingLesson?.question ?? ""}</Text>
+                <Text class="text-sm text-foreground">{props.detail().pendingLesson?.answer ?? ""}</Text>
+                <View class="flex-row gap-2">
+                  <SipButton size="sm" variant="primary" label={t("podcastRelay.receive")} onPress={() => void resolveLesson(true)} />
+                  <SipButton size="sm" variant="secondary" label={t("podcastRelay.ignore")} onPress={() => void resolveLesson(false)} />
+                </View>
+              </View>
+            </If>
             <If
               when={
                 (!resetNextChat() && props.detail().chat.length > 0) ||
