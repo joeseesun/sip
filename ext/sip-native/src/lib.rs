@@ -68,7 +68,6 @@ mod video_prompt;
 mod video_stage_runtime;
 mod transcript_history;
 mod study;
-mod sync_v2;
 mod transcription;
 mod reading_cache;
 mod card_ai;

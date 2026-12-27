@@ -50,12 +50,6 @@ pub struct AppSyncScopes {
     pub memory: bool,
     #[serde(default = "default_true")]
     pub settings: bool,
-    #[serde(default = "default_true")]
-    pub transcripts: bool,
-    #[serde(default = "default_true")]
-    pub clips: bool,
-    #[serde(default = "default_true")]
-    pub ai_config: bool,
 }
 
 impl Default for AppSyncScopes {
@@ -69,9 +63,6 @@ impl Default for AppSyncScopes {
             vocab: true,
             memory: true,
             settings: true,
-            transcripts: true,
-            clips: true,
-            ai_config: true,
         }
     }
 }
@@ -87,14 +78,6 @@ pub struct AppSyncReport {
     pub memory_synced: bool,
     #[serde(default)]
     pub settings_synced: bool,
-    #[serde(default)]
-    pub transcripts_synced: usize,
-    #[serde(default)]
-    pub clips_synced: usize,
-    #[serde(default)]
-    pub ai_config_synced: bool,
-    #[serde(default)]
-    pub v2_devices_seen: usize,
     pub subscriptions_changed_local: bool,
     pub media_shows_changed_local: bool,
     pub reading_state_changed_local: bool,
@@ -124,9 +107,6 @@ impl AppSyncReport {
             || self.vocab_synced > 0
             || self.memory_synced
             || self.settings_synced
-            || self.transcripts_synced > 0
-            || self.clips_synced > 0
-            || self.ai_config_synced
     }
 
     pub fn format_parts(&self) -> Vec<String> {
@@ -146,17 +126,11 @@ impl AppSyncReport {
         if self.vocab_synced > 0 {
             parts.push(format!("生词 {} 个", self.vocab_synced));
         }
-        if self.transcripts_synced > 0 {
-            parts.push(format!("字幕 {} 集", self.transcripts_synced));
-        }
-        if self.clips_synced > 0 {
-            parts.push(format!("剪藏 {} 篇", self.clips_synced));
-        }
         if self.memory_synced {
             parts.push("阅读记忆已更新".to_string());
         }
-        if self.settings_synced || self.ai_config_synced {
-            parts.push("设置已同步".to_string());
+        if self.settings_synced {
+            parts.push("阅读设置已同步".to_string());
         }
         parts
     }
@@ -2011,7 +1985,7 @@ async fn sync_memory(
 /// Explicit allowlist of portable SipSettings fields synced across devices.
 /// Machine-local paths (posterDirectory, clipFolderPath), private bridges,
 /// viewport pane widths, API keys, and AI memory (synced separately) are excluded.
-pub(crate) const SYNCED_SETTINGS_ALLOWLIST: &[&str] = &[
+const SYNCED_SETTINGS_ALLOWLIST: &[&str] = &[
     "fontFamily",
     "englishFontFamily",
     "englishFontSizeOffset",

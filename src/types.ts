@@ -1631,9 +1631,6 @@ export interface AppSyncScopes {
   vocab: boolean;
   memory: boolean;
   settings: boolean;
-  transcripts?: boolean;
-  clips?: boolean;
-  aiConfig?: boolean;
 }
 
 export interface AppSyncReport {
@@ -1644,10 +1641,6 @@ export interface AppSyncReport {
   vocabSynced: number;
   memorySynced: boolean;
   settingsSynced?: boolean;
-  transcriptsSynced?: number;
-  clipsSynced?: number;
-  aiConfigSynced?: boolean;
-  v2DevicesSeen?: number;
   subscriptionsChangedLocal: boolean;
   mediaShowsChangedLocal: boolean;
   readingStateChangedLocal: boolean;

@@ -163,17 +163,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
     vocab: true,
     memory: true,
     settings: true,
-    transcripts: true,
-    clips: true,
-    aiConfig: true,
   });
-
-  const keysExpanded = signal(false);
-  const keyPassphrase = signal("");
-  const keyPreviewCount = signal<number | null>(null);
-  const keyFiles = signal<{ id: string; time: number; legacy: boolean }[]>([]);
-  const keyBusy = signal(false);
-  const keyFeedback = signal<{ ok: boolean; text: string } | null>(null);
 
   const hydrated = signal(false);
   const editing = signal(false);
@@ -225,9 +215,6 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
       vocab: sc?.vocab !== false,
       memory: sc?.memory !== false,
       settings: sc?.settings !== false,
-      transcripts: sc?.transcripts !== false,
-      clips: sc?.clips !== false,
-      aiConfig: sc?.aiConfig !== false,
     });
   }
 
@@ -926,7 +913,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
         <View class="flex-row items-center justify-between">
           <Text class="text-[12px] font-medium text-foreground">同步内容</Text>
           <Text class="text-[11px] text-muted-foreground">
-            不含明文密钥与 Cookie，各端按设备分片合并
+            不含 API Key 与账号 Cookie，各域独立增量合并
           </Text>
         </View>
         <View class="flex-row flex-wrap gap-1.5">
@@ -935,17 +922,14 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
               ["books", "电子书与进度"],
               ["subscriptions", "订阅源与分组"],
               ["mediaShows", "播客与视频节目"],
-              ["transcripts", "字幕与双语译文"],
-              ["clips", "网页剪藏正文"],
               ["readingState", "已读与收藏"],
               ["highlights", "跨模态金句"],
-              ["vocab", "生词本与熟词"],
+              ["vocab", "生词本与已认识词"],
               ["memory", "AI 阅读记忆"],
               ["settings", "阅读与界面设置"],
-              ["aiConfig", "AI 模型与提示词"],
             ] as const
           ).map(([key, label]) => {
-            const active = () => scopes()[key] !== false;
+            const active = () => scopes()[key];
             return (
               <SipButton
                 testID={`webdav-scope-${key}`}
@@ -959,137 +943,6 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
           })}
         </View>
       </View>
-
-      {/* Encrypted API Key Backup / Restore */}
-      <If when={configured()}>
-        <View class="gap-2 pt-1 border-t border-border">
-          <View class="flex-row items-center justify-between">
-            <View class="gap-0.5">
-              <Text class="text-[12px] font-medium text-foreground">模型密钥加密迁移</Text>
-              <Text class="text-[11px] text-muted-foreground">
-                使用至少 12 位独立口令加密存入云端，不含同步密码与登录 Cookie。
-              </Text>
-            </View>
-            <SipButton
-              testID="webdav-keys-toggle"
-              label={keysExpanded() ? "收起" : "管理密钥"}
-              size="xs"
-              variant="ghost"
-              onPress={() => {
-                const next = !keysExpanded();
-                keysExpanded.set(next);
-                if (next) {
-                  keyFeedback.set(null);
-                  void sipApi
-                    .previewWebDavKeys()
-                    .then((r) => keyPreviewCount.set(r.count))
-                    .catch(() => {});
-                  void sipApi
-                    .listWebDavKeys()
-                    .then((r) => keyFiles.set(r.files))
-                    .catch(() => {});
-                }
-              }}
-            />
-          </View>
-          <If when={keysExpanded()}>
-            <View class="rounded-xl bg-[#F6F5F1] dark:bg-[#23221E] p-3 gap-2.5">
-              <View class="flex-row items-center gap-2">
-                <Input
-                  testID="webdav-keys-passphrase"
-                  masked
-                  value={keyPassphrase()}
-                  onChange={(e) => keyPassphrase.set(e.value)}
-                  placeholder="输入 12 位以上加密口令"
-                  class={`${fieldCls} flex-1`}
-                />
-                <SipButton
-                  testID="webdav-keys-save"
-                  label={
-                    keyPreviewCount() != null
-                      ? `加密上传（${keyPreviewCount()}）`
-                      : "加密上传"
-                  }
-                  loadingLabel="上传中…"
-                  size="sm"
-                  variant="primary"
-                  loading={keyBusy}
-                  disabled={() => keyBusy() || keyPassphrase().trim().length < 12}
-                  onPress={async () => {
-                    keyBusy.set(true);
-                    keyFeedback.set(null);
-                    try {
-                      const res = await sipApi.saveWebDavKeys(keyPassphrase());
-                      keyFeedback.set({
-                        ok: true,
-                        text: `已加密上传 ${res.count} 个模型密钥`,
-                      });
-                      const listed = await sipApi.listWebDavKeys();
-                      keyFiles.set(listed.files);
-                    } catch (e) {
-                      keyFeedback.set({ ok: false, text: String(e) });
-                    } finally {
-                      keyBusy.set(false);
-                    }
-                  }}
-                />
-              </View>
-              <If when={keyFiles().length > 0}>
-                <View class="gap-1.5">
-                  <Each of={keyFiles()}>
-                    {(item) => (
-                      <View class="flex-row items-center justify-between gap-2 rounded-lg bg-card px-2.5 py-1.5">
-                        <Text class="text-[11.5px] text-foreground">
-                          {formatSyncTime(item().time)}
-                          {item().legacy ? " · 移动端备份" : " · 跨端备份"}
-                        </Text>
-                        <SipButton
-                          label="解密恢复"
-                          loadingLabel="恢复中…"
-                          size="xs"
-                          variant="secondary"
-                          disabled={() => keyBusy() || keyPassphrase().trim().length < 12}
-                          onPress={async () => {
-                            keyBusy.set(true);
-                            keyFeedback.set(null);
-                            try {
-                              const res = await sipApi.restoreWebDavKeys(
-                                item().id,
-                                keyPassphrase(),
-                                item().legacy
-                              );
-                              keyFeedback.set({
-                                ok: true,
-                                text: `已补入 ${res.added} 个密钥，跳过 ${res.skipped} 个已有项`,
-                              });
-                            } catch (e) {
-                              keyFeedback.set({ ok: false, text: String(e) });
-                            } finally {
-                              keyBusy.set(false);
-                            }
-                          }}
-                        />
-                      </View>
-                    )}
-                  </Each>
-                </View>
-              </If>
-              <If when={Boolean(keyFeedback())}>
-                <Text
-                  testID="webdav-keys-feedback"
-                  class={
-                    keyFeedback()?.ok
-                      ? "text-[11.5px] text-[#2F7D4E] dark:text-[#6BCB8B]"
-                      : "text-[11.5px] text-[#C44234] dark:text-[#F08074]"
-                  }
-                >
-                  {keyFeedback()?.text}
-                </Text>
-              </If>
-            </View>
-          </If>
-        </View>
-      </If>
 
       {/* Plain-Language Preference Toggles */}
       <View class="gap-2 pt-1 border-t border-border">
