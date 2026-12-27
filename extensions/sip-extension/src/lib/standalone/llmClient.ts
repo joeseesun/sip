@@ -21,6 +21,14 @@ import {
 } from "./oauth.ts";
 import { getProviderPreset, type StandaloneProtocol, type StandaloneProviderAccount } from "./providers.ts";
 
+/** 仅向 TrustedRouter 官方接口标明来源应用，其他服务收到的请求不变。 */
+function appHeaders(url: string): Record<string, string> {
+  const { protocol, hostname } = new URL(url);
+  return protocol === "https:" && hostname === "api.trustedrouter.com"
+    ? { "HTTP-Referer": "https://sip.qiaomu.ai", "X-Title": "Sip" }
+    : {};
+}
+
 export function normalizeOpenAIChatEndpoint(raw: string): string {
   const url = new URL(raw.trim());
   const pathname = url.pathname.replace(/\/+$/, "");
@@ -182,6 +190,7 @@ export function buildProviderRequest(
 
   // OpenAI compatible
   const url = normalizeOpenAIChatEndpoint(account.baseUrl);
+  Object.assign(headers, appHeaders(url));
   if (account.apiKey) headers.Authorization = `Bearer ${account.apiKey}`;
   const isDeepseek = nameLower.includes("deepseek");
   return {
@@ -406,6 +415,7 @@ export function buildModelsListRequest(
   } else {
     parsed.pathname = "/v1/models";
   }
+  Object.assign(headers, appHeaders(parsed.href));
   const token = account.oauth?.access || account.apiKey;
   if (token) headers.Authorization = `Bearer ${token}`;
   return {
@@ -429,6 +439,9 @@ export function parseModelsListResponse(
   };
   if (Array.isArray(obj.data)) {
     for (const item of obj.data) {
+      // 聚合服务会一并列出图像、语音和向量模型。这里只保留能输出文字的模型。
+      const outputs = (item as { architecture?: { output_modalities?: unknown } } | null)?.architecture?.output_modalities;
+      if (Array.isArray(outputs) && !outputs.includes("text")) continue;
       if (typeof item === "string") add(item);
       else if (item && typeof item === "object") add((item as { id?: unknown; name?: unknown }).id ?? (item as { name?: unknown }).name);
     }

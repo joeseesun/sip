@@ -496,7 +496,7 @@ export function SettingsAiPanel() {
                 云端与本机模型
               </Text>
               <Text class="text-[12px] text-muted-foreground">
-                · 支持 OpenRouter、OpenAI、Anthropic 及 Ollama
+                · 支持 OpenRouter、TrustedRouter、OpenAI、Anthropic 及 Ollama
               </Text>
             </View>
 

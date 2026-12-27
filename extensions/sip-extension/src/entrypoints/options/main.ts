@@ -44,6 +44,7 @@ import {
   shortcutFromKeyboardEvent,
   type ShortcutActionId,
 } from "../../lib/shortcuts.ts";
+import { MAX_FETCHED_MODELS } from "../../lib/standalone/providers.ts";
 import { getBrowserRuntime, sendBgMessage } from "../../lib/storage.ts";
 import {
   DEFAULT_TRIPLE_KEY_MAP,
@@ -2275,7 +2276,7 @@ function renderModal(): string {
                   ${modelChoices.length >= 6 ? `<input class="input" id="peModelQuery" placeholder="在 ${modelChoices.length} 个模型中筛选…" value="${escapeHtml(modal.modelQuery)}" />` : ""}
                   <div class="fetched-models">
                     ${visibleModels
-                      .slice(0, 80)
+                      .slice(0, MAX_FETCHED_MODELS)
                       .map(
                         (m) => `<button type="button" class="fetched-model-row ${modal!.kind === "provider-edit" && modal!.modelDraft === m ? "active" : ""}" data-pick-model="${escapeHtml(m)}">
                           <span>${escapeHtml(m)}</span>

@@ -35,6 +35,7 @@ import piIcon from "../../assets/brand-icons/pi.png";
 import qwenIcon from "../../assets/brand-icons/qwen.png";
 import siliconflowIcon from "../../assets/brand-icons/siliconflow.png";
 import stepfunIcon from "../../assets/brand-icons/stepfun.png";
+import trustedrouterIcon from "../../assets/brand-icons/trustedrouter.png";
 import volcengineIcon from "../../assets/brand-icons/volcengine.png";
 import xaiIcon from "../../assets/brand-icons/xai.png";
 import zhipuIcon from "../../assets/brand-icons/zhipu.png";
@@ -68,6 +69,7 @@ export type BrandId =
   | "qwen"
   | "siliconflow"
   | "stepfun"
+  | "trustedrouter"
   | "volcengine"
   | "xai"
   | "zhipu";
@@ -101,6 +103,7 @@ const BRAND_ASSETS: Record<BrandId, unknown> = {
   qwen: qwenIcon,
   siliconflow: siliconflowIcon,
   stepfun: stepfunIcon,
+  trustedrouter: trustedrouterIcon,
   volcengine: volcengineIcon,
   xai: xaiIcon,
   zhipu: zhipuIcon,
@@ -135,6 +138,7 @@ export const BRAND_LABELS: Record<BrandId, string> = {
   qwen: "Qwen",
   siliconflow: "硅基流动",
   stepfun: "阶跃星辰",
+  trustedrouter: "TrustedRouter",
   volcengine: "火山方舟",
   xai: "xAI",
   zhipu: "智谱 GLM",
@@ -203,6 +207,7 @@ function brandFromProviderId(providerId: string): BrandId | null {
   if (p === "minimax") return "minimax";
   if (p === "siliconflow" || p === "siliconcloud") return "siliconflow";
   if (p === "openrouter") return "openrouter";
+  if (p === "trustedrouter") return "trustedrouter";
   if (p === "ollama") return "ollama";
   if (p === "lmstudio" || p === "lm-studio") return "lmstudio";
   if (p === "magpie" || p === "magpie-local") return "magpie";

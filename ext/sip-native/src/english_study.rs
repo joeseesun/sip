@@ -1414,8 +1414,7 @@ pub async fn explain_web_image(state: &SipState, payload: &Value) -> Result<Valu
                 ]
             }]
         });
-        let mut r = client
-            .post(url)
+        let mut r = llm::with_app_title(client.post(url), base)
             .header("content-type", "application/json")
             .timeout(std::time::Duration::from_secs(35))
             .json(&body);

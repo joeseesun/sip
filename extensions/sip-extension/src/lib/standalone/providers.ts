@@ -62,7 +62,7 @@ export interface StandaloneConfig {
 /**
  * 按主流程度排序：
  * 1. Tier 1（oauth）：ChatGPT / Codex / OpenRouter / TokenDance 一键授权（仅 Chrome）
- * 2. Tier 2（api）：DeepSeek / Gemini / OpenAI / Anthropic / Moonshot / 硅基流动 / Magpie / 自定义
+ * 2. Tier 2（api）：DeepSeek / Gemini / OpenAI / Anthropic / Moonshot / 硅基流动 / TrustedRouter / Magpie / 自定义
  * 3. Tier 4（local）：Ollama / LM Studio（折叠在高级设置里，默认不推）
  */
 export const STANDALONE_PROVIDER_PRESETS: StandaloneProviderPreset[] = [
@@ -226,6 +226,22 @@ export const STANDALONE_PROVIDER_PRESETS: StandaloneProviderPreset[] = [
     ],
   },
   {
+    id: "trustedrouter",
+    name: "TrustedRouter",
+    tier: "api",
+    protocol: "openai",
+    baseUrl: "https://api.trustedrouter.com/v1/chat/completions",
+    keyRequired: true,
+    keyHelpUrl: "https://trustedrouter.com/console/api-keys?utm_source=sip",
+    note: "一个 Key 可调用多家模型，点击「拉取模型」查看完整列表",
+    defaultModel: "deepseek/deepseek-v4-flash",
+    models: [
+      { id: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash" },
+      { id: "anthropic/claude-haiku-5.5", name: "Claude Haiku 5.5" },
+      { id: "google/gemini-3.5-flash", name: "Gemini 3.5 Flash" },
+    ],
+  },
+  {
     id: "magpie",
     name: "Magpie",
     tier: "api",
@@ -281,6 +297,9 @@ export const STANDALONE_PROVIDER_PRESETS: StandaloneProviderPreset[] = [
 ];
 
 export const STANDALONE_CONFIG_KEY = "sip_ext_standalone_config_v1";
+
+/** 聚合服务会返回数百个模型。上限只防异常响应撑大本地存储。 */
+export const MAX_FETCHED_MODELS = 2000;
 
 // -- 只切换目录入口。已有模型、账号编号和请求协议保持不变。 --
 export function availableProviderPresets(oauth: boolean): StandaloneProviderPreset[] {
@@ -354,7 +373,7 @@ export function sanitizeStandaloneConfig(raw: unknown): StandaloneConfig {
         apiKey: typeof a.apiKey === "string" ? a.apiKey.trim().slice(0, 500) : "",
         oauth: cleanOAuth(a.oauth),
         fetchedModels: Array.isArray(a.fetchedModels)
-          ? Array.from(new Set(a.fetchedModels.filter((m): m is string => typeof m === "string" && Boolean(m.trim())).map((m) => m.trim().slice(0, 140)))).slice(0, 200)
+          ? Array.from(new Set(a.fetchedModels.filter((m): m is string => typeof m === "string" && Boolean(m.trim())).map((m) => m.trim().slice(0, 140)))).slice(0, MAX_FETCHED_MODELS)
           : undefined,
         enabled: a.enabled !== false,
       };

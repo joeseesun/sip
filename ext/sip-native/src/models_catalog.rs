@@ -149,6 +149,12 @@ fn parse_models_payload_into(
                 continue;
             }
         }
+        // Relays that list every modality say what each model returns. Only text models can chat.
+        if let Some(outputs) = item.pointer("/architecture/output_modalities").and_then(Value::as_array) {
+            if !outputs.iter().any(|m| m == "text") {
+                continue;
+            }
+        }
         let raw_id = item
             .get("slug")
             .and_then(Value::as_str)
@@ -249,6 +255,7 @@ async fn request_json(
             .header("HTTP-Referer", "https://sip.qiaomu.ai")
             .header("X-Title", "Sip");
     }
+    req = llm::with_app_title(req, url);
 
     let resp = req
         .send()
@@ -454,5 +461,18 @@ mod tests {
         // Ensure generic OpenAI parsing still works
         let openai_payload = json!({ "data": [{ "id": "gpt-5.6-luna" }] });
         assert_eq!(parse_models_payload(&openai_payload)[0].id, "gpt-5.6-luna");
+    }
+
+    #[test]
+    fn relay_catalog_keeps_only_models_that_return_text() {
+        let payload = json!({ "data": [
+            { "id": "google/gemini-4-hydrogen", "context_length": 1048576, "architecture": { "output_modalities": ["text"] } },
+            { "id": "vendor/draws-and-writes", "architecture": { "output_modalities": ["image", "text"] } },
+            { "id": "vendor/embedding", "architecture": { "output_modalities": ["embedding"] } },
+            { "id": "vendor/image", "architecture": { "output_modalities": ["image"] } },
+            { "id": "vendor/undeclared" }
+        ] });
+        let ids: Vec<String> = parse_models_payload(&payload).into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["google/gemini-4-hydrogen", "vendor/draws-and-writes", "vendor/undeclared"]);
     }
 }

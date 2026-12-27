@@ -56,6 +56,7 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
     ProviderPreset { id: "siliconflow", name: "硅基流动", group: "relay", protocol: "openai", base_url: "https://api.siliconflow.cn/v1", model: "deepseek-ai/deepseek-v4-flash", needs_key: true, models: &["deepseek-ai/deepseek-v4-flash", "deepseek-ai/deepseek-v4-pro"] },
     ProviderPreset { id: "tokendance", name: "TokenDance", group: "relay", protocol: "openai", base_url: "https://tokendance.space/gateway/v1", model: "deepseek-v4-flash", needs_key: true, models: &["deepseek-v4-flash", "qwen3.8-flash", "kimi-k3"] },
     ProviderPreset { id: "openrouter", name: "OpenRouter", group: "relay", protocol: "openai", base_url: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-5.5", needs_key: true, models: &["anthropic/claude-sonnet-5.5"] },
+    ProviderPreset { id: "trustedrouter", name: "TrustedRouter", group: "relay", protocol: "openai", base_url: "https://api.trustedrouter.com/v1", model: "anthropic/claude-sonnet-5.5", needs_key: true, models: &["anthropic/claude-sonnet-5.5"] },
     ProviderPreset { id: "opencode-go", name: "OpenCode Go", group: "relay", protocol: "openai", base_url: "https://opencode.ai/zen/go/v1", model: "deepseek-v4.1-flash", needs_key: true, models: &["deepseek-v4.1-flash", "glm-5.3-flash", "kimi-k3", "longcat-2.0", "mimo-v2.6-flash"] },
     ProviderPreset { id: "anthropic", name: "Claude（Anthropic）", group: "provider", protocol: "anthropic", base_url: "https://api.anthropic.com", model: "claude-opus-5-5", needs_key: true, models: &["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] },
     ProviderPreset { id: "openai", name: "OpenAI", group: "provider", protocol: "openai", base_url: "https://api.openai.com/v1", model: "gpt-5.6-luna", needs_key: true, models: &["gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"] },
@@ -775,6 +776,19 @@ mod tests {
         assert_eq!(normalize_model_id("openrouter", "https://openrouter.ai/api/v1", "models/foo"), "models/foo");
         let defs = defaults_json();
         assert_eq!(defs["cliMaxConcurrency"], 3);
+    }
+
+    #[test]
+    fn trustedrouter_is_a_relay_and_keeps_vendor_prefixed_models() {
+        let preset = PROVIDER_PRESETS.iter().find(|p| p.id == "trustedrouter").unwrap();
+        assert_eq!((preset.group, preset.protocol), ("relay", "openai"));
+        assert_eq!(preset.base_url, "https://api.trustedrouter.com/v1");
+        assert!(preset.needs_key && preset.models.contains(&preset.model));
+        assert_eq!(normalize_model_id(preset.id, preset.base_url, preset.model), preset.model);
+        for model in ["google/gemini-4-hydrogen", "deepseek/deepseek-v4-flash"] {
+            assert!(is_model_compatible_with_provider(preset.id, preset.protocol, preset.base_url, preset.group, model));
+        }
+        assert_eq!(defaults_json()["providers"]["trustedrouter"]["baseUrl"], preset.base_url);
     }
 
     #[test]

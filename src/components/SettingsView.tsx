@@ -312,8 +312,8 @@ const SETTINGS_SEARCH_INDEX: SearchEntry[] = [
     section: "ai",
     subTab: "engines",
     title: "本机 Agent 与云端模型",
-    desc: "Claude Code / Codex / OpenCode / DeepSeek / OpenRouter / Ollama 与模型搜索",
-    keywords: "ai llm agent claude codex opencode gemini deepseek openrouter ollama api key 模型 并发",
+    desc: "Claude Code / Codex / OpenCode / DeepSeek / OpenRouter / TrustedRouter / Ollama 与模型搜索",
+    keywords: "ai llm agent claude codex opencode gemini deepseek openrouter trustedrouter ollama api key 模型 并发",
   },
   {
     section: "ai",

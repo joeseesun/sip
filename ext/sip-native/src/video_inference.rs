@@ -91,8 +91,7 @@ pub(super) async fn critique_contact_sheet_with_vlm(
                 ]
             }]
         });
-        let mut r = client
-            .post(url)
+        let mut r = llm::with_app_title(client.post(url), base)
             .header("content-type", "application/json")
             .timeout(Duration::from_secs(9))
             .json(&body);

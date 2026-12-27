@@ -51,6 +51,13 @@ test("classifyAiError 精准识别 AI 登录过期与配置异常，排除社交
     subTab: "engines",
   });
 
+  expect(classifyAiError("TrustedRouter 返回 401 invalid_api_key")).toEqual({
+    kind: "configure",
+    label: "去配置模型",
+    providerId: "trustedrouter",
+    subTab: "engines",
+  });
+
   expect(classifyAiError("生图失败：未配置生图模型 API Key")).toEqual({
     kind: "configure",
     label: "去配置模型",

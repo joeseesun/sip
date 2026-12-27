@@ -16,7 +16,7 @@ const SOCIAL_OR_MEDIA_AUTH_RE =
   /微博|weibo|即刻|jike|知乎|zhihu|小红书|xiaohongshu|youtube|b\s*站|bilibili|ted|微信读书|weread|公众号|wechat_mp|reddit|\bx\s*(?:oauth|登录|授权|cookie|返回)/i;
 
 const AI_PROVIDER_OR_CONTEXT_RE =
-  /chatgpt|chatgpt-siwc|tokendance|openrouter|deepseek|anthropic|claude|gemini|siliconflow|硅基流动|openai|豆包|seedream|火山方舟|模型调用失败|ai\s*模型|视频生成|生图/i;
+  /chatgpt|chatgpt-siwc|tokendance|openrouter|trustedrouter|deepseek|anthropic|claude|gemini|siliconflow|硅基流动|openai|豆包|seedream|火山方舟|模型调用失败|ai\s*模型|视频生成|生图/i;
 
 const RELOGIN_SIGNAL_RE =
   /invalid_grant|登录已过期|登录态已失效|授权已过期|请前往设置重新登录|重新登录|重新授权|失去套餐直连|尚未授权套餐直连|客户端标识校验失败|刷新令牌响应无效|refresh\s+token\s+revoked|token\s+expired/i;
@@ -33,6 +33,7 @@ function inferAiProviderId(text: string): string | undefined {
   if (/chatgpt-siwc|chatgpt/i.test(text)) return "chatgpt";
   if (/tokendance/i.test(text)) return "tokendance";
   if (/openrouter/i.test(text)) return "openrouter";
+  if (/trustedrouter/i.test(text)) return "trustedrouter";
   if (/deepseek/i.test(text)) return "deepseek";
   if (/anthropic|claude/i.test(text)) return "anthropic";
   if (/google-gemini|gemini/i.test(text)) return "google-gemini";

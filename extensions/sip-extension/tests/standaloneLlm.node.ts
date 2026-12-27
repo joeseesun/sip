@@ -14,6 +14,7 @@ import {
 } from "../src/lib/standalone/llmClient.ts";
 import {
   STANDALONE_PROVIDER_PRESETS,
+  getProviderPreset,
   modeOfAccount,
   pickActiveAccount,
   sanitizeStandaloneConfig,
@@ -190,4 +191,42 @@ test("buildModelsListRequest and parseModelsListResponse support OpenAI, Gemini,
     parseModelsListResponse("ollama", { models: [{ name: "qwen3.5:latest" }, { name: "gemma4:latest" }] }),
     ["gemma4:latest", "qwen3.5:latest"],
   );
+});
+
+test("TrustedRouter 使用自己的密钥拉取完整文字模型列表，只有官方接口带来源标记", () => {
+  const preset = getProviderPreset("trustedrouter")!;
+  assert.equal(preset.tier, "api");
+  assert.ok(preset.keyRequired && preset.models.some((m) => m.id === preset.defaultModel));
+  const account = {
+    id: preset.id, name: preset.name, protocol: preset.protocol,
+    baseUrl: preset.baseUrl, model: preset.defaultModel, apiKey: "sk-tr", enabled: true,
+  };
+  const chat = buildProviderRequest(account, preset.defaultModel, "sys", [{ role: "user", content: "hi" }]);
+  const list = buildModelsListRequest(account);
+  assert.equal(chat.url, "https://api.trustedrouter.com/v1/chat/completions");
+  assert.equal(list.url, "https://api.trustedrouter.com/v1/models");
+  for (const req of [chat, list]) {
+    const headers = req.init.headers as Record<string, string>;
+    assert.equal(headers.Authorization, "Bearer sk-tr");
+    assert.equal(headers["X-Title"], "Sip");
+    assert.equal(headers["HTTP-Referer"], "https://sip.qiaomu.ai");
+  }
+  for (const baseUrl of ["https://openrouter.ai/api/v1", "https://api.trustedrouter.com.example.org/v1"]) {
+    const other = buildProviderRequest({ ...account, baseUrl }, "m", "sys", [{ role: "user", content: "hi" }]);
+    assert.ok(!("X-Title" in (other.init.headers as Record<string, string>)));
+  }
+
+  const data = Array.from({ length: 800 }, (_, i) => ({ id: `vendor/text-${i}`, architecture: { output_modalities: ["text"] } }));
+  const models = parseModelsListResponse("openai", {
+    data: [
+      ...data,
+      { id: "vendor/embedding", architecture: { output_modalities: ["embeddings"] } },
+      { id: "vendor/image", architecture: { output_modalities: ["image"] } },
+      { id: "vendor/undeclared" },
+    ],
+  });
+  assert.equal(models.length, 801);
+  assert.ok(models.includes("vendor/undeclared") && !models.includes("vendor/image") && !models.includes("vendor/embedding"));
+  const saved = sanitizeStandaloneConfig({ accounts: { trustedrouter: { ...account, fetchedModels: models } } });
+  assert.equal(saved.accounts.trustedrouter?.fetchedModels?.length, 801);
 });

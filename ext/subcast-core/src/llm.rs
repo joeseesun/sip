@@ -176,6 +176,7 @@ fn std_env_var(provider: &str) -> Option<&'static str> {
         "anthropic" => Some("ANTHROPIC_API_KEY"),
         "deepseek" | "asr.deepseek" | "tts.deepseek" => Some("DEEPSEEK_API_KEY"),
         "openrouter" => Some("OPENROUTER_API_KEY"),
+        "trustedrouter" => Some("TRUSTEDROUTER_API_KEY"),
         "google-gemini" => Some("GEMINI_API_KEY"),
         "groq" | "asr.groq" => Some("GROQ_API_KEY"),
         "siliconflow" | "asr.siliconflow" | "tts.siliconflow" => Some("SILICONFLOW_API_KEY"),
@@ -261,6 +262,13 @@ fn opencode_session() -> &'static str {
 }
 
 fn needs_opencode_session(base_url: &str) -> bool { base_url.contains("opencode.ai") }
+
+/// Names the app to TrustedRouter, as the catalog request does for OpenRouter. Only its own host gets the headers.
+pub fn with_app_title(req: reqwest::RequestBuilder, base_url: &str) -> reqwest::RequestBuilder {
+    let trusted = reqwest::Url::parse(base_url.trim())
+        .is_ok_and(|url| url.scheme() == "https" && url.host_str() == Some("api.trustedrouter.com"));
+    if trusted { req.header("HTTP-Referer", "https://sip.qiaomu.ai").header("X-Title", "Sip") } else { req }
+}
 
 fn openai_url(base: &str) -> String {
     let b = base.trim().trim_end_matches('/');
@@ -834,7 +842,7 @@ pub async fn chat_with_images_ext(
                         body["reasoning_effort"] = json!(lvl);
                     }
                 }
-                let mut r = net::client().post(openai_url(&p.base_url)).json(&body);
+                let mut r = with_app_title(net::client().post(openai_url(&p.base_url)), &p.base_url).json(&body);
                 if needs_opencode_session(&p.base_url) {
                     r = r.header("x-opencode-session", opencode_session());
                 }
@@ -1300,6 +1308,21 @@ mod think_off_tests {
         assert!(step_down_budget(&mut b, &mut omit, false) && omit);
         assert!(!step_down_budget(&mut b, &mut omit, false));
     }
+    #[test]
+    fn only_trustedrouter_gets_the_app_title() {
+        assert_eq!(std_env_var("trustedrouter"), Some("TRUSTEDROUTER_API_KEY"));
+        for (url, title) in [
+            ("https://api.trustedrouter.com/v1", Some("Sip")),
+            ("https://openrouter.ai/api/v1", None),
+            ("http://api.trustedrouter.com/v1", None),
+            ("https://api.trustedrouter.com.example.org/v1", None),
+            ("https://example.org/api.trustedrouter.com", None),
+        ] {
+            let req = with_app_title(reqwest::Client::new().post(openai_url(url)), url).build().unwrap();
+            assert_eq!(req.headers().get("X-Title").and_then(|v| v.to_str().ok()), title, "{url}");
+        }
+    }
+
     #[test]
     fn keychain_duplicate_error_detection() {
         assert!(is_keychain_duplicate_msg("Platform secure storage failure: The specified item already exists in the keychain."));

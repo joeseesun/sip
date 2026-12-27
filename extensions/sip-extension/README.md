@@ -17,7 +17,7 @@
 
 ## 独立模式（未安装 Sip 也能用）
 
-- **主流登录与模型优先级**：Chrome 支持零服务器 PKCE 一键授权（ChatGPT / Codex / OpenRouter / TokenDance），以及 DeepSeek / Gemini / OpenAI / Anthropic / Moonshot / 硅基流动等 API Key；个人 Gemini 订阅（AGY CLI）受浏览器沙盒限制需连接 Sip 桌面端，无 Sip 时可直接改用 Gemini API Key；本机 Ollama / LM Studio 折叠在高级选项中按需启用。Safari 可用 API Key（包括 OpenRouter 和 TokenDance）或连接 Sip 桌面端。使用 ChatGPT / Codex 账号时，请在 Sip 桌面端登录。
+- **主流登录与模型优先级**：Chrome 支持零服务器 PKCE 一键授权（ChatGPT / Codex / OpenRouter / TokenDance），以及 DeepSeek / Gemini / OpenAI / Anthropic / Moonshot / 硅基流动 / TrustedRouter 等 API Key；个人 Gemini 订阅（AGY CLI）受浏览器沙盒限制需连接 Sip 桌面端，无 Sip 时可直接改用 Gemini API Key；本机 Ollama / LM Studio 折叠在高级选项中按需启用。Safari 可用 API Key（包括 OpenRouter 和 TokenDance）或连接 Sip 桌面端。使用 ChatGPT / Codex 账号时，请在 Sip 桌面端登录。
 - **零静默外发**：未连接 Sip 且未配置独立模型时，首次翻译会弹出一次明确授权卡（确认后才启用免费在线翻译），内网与敏感站点始终阻止外发。
 - **离线词典与无损同步**：内置精简高频核心词库，离线划线、生词与剪藏暂存在浏览器本地 IndexedDB（带删除墓碑与字段级时间戳）；剪藏可一键复制 Markdown 或下载 `.md`。连接 Sip（支持 `offlineSync` 能力）后可幂等同步入库。
 - **无字幕音视频转写**：扩展不内置或下载大型本地 ASR/TTS 权重；无 Sip 时支持配置豆包语音 / 硅基流动 Qwen3-ASR / Groq / OpenAI 等云端 ASR 处理公开直链音频（可选发送标题与简介作为热词）；受保护加密流与免费离线模型请安装 Sip 桌面端。
