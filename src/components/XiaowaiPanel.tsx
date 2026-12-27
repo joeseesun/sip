@@ -1,24 +1,36 @@
 /**
- * [INPUT]: xiaowai 提供匹配依据和协作进度。助理页面负责原句回跳。
- * [OUTPUT]: 查看本机依据，提交选读或原句核对请求。保留分工回执。
+ * [INPUT]: xiaowai 提供匹配依据和协作进度。助理页面负责打开原文。
+ * [OUTPUT]: 按需展示本机推荐依据。确认后提交摘录分析。保留分工回执。
  * [POS]: 小歪专属对话的尾部。用户明确提交前不调用云模型。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { signal, Text, View } from "nsh";
 import { assistantBusy, assistantConfig, switchingSession } from "../store/assistant";
 import { cancelTeam, checkXiaowai, dismissItem, saveTeam, savingTask, startTeam, task, teamBusy, xiaowaiItem } from "../store/xiaowai";
+import type { XiaowaiItem } from "../types";
 import { t } from "../utils/i18n";
 import { SipButton } from "./SipButton";
 
-export function XiaowaiPanel(props: { hasDraft: () => boolean; quickRead: () => void; open: () => void; maxWidth: () => number }) {
-  const sources = signal(false);
+export function XiaowaiPanel(props: { quickRead: () => void; open: () => void; maxWidth: () => number }) {
+  type Detail = "sources" | "analysis";
+  const detail = signal<{ hit: XiaowaiItem; view: Detail } | null>(null);
   const workers = signal(false);
   const item = xiaowaiItem;
+  const hasExcerpt = () => {
+    const hit = item();
+    return !!hit?.quote.trim() && hit.quote.trim() !== hit.title.trim();
+  };
+  const expanded = (view: Detail) => detail()?.hit === item() && detail()?.view === view;
+  const toggle = (view: Detail) => {
+    const hit = item();
+    detail.set(hit && !expanded(view) ? { hit, view } : null);
+  };
   const canRecall = () => assistantConfig().learningHistoryEnabled !== false && !assistantConfig().privateSessions?.includes("0");
   const busy = () => switchingSession() || assistantBusy() || savingTask();
   const start = () => {
     const hit = item();
-    if (!hit || busy()) return;
+    if (!hit || !hasExcerpt() || !expanded("analysis") || busy()) return;
+    detail.set(null);
     const question = t("xiaowai.request", { title: hit.title });
     void startTeam(question, hit.quote);
   };
@@ -28,31 +40,42 @@ export function XiaowaiPanel(props: { hasDraft: () => boolean; quickRead: () => 
         <View testID="xiaowai-item" class="gap-2">
           <Text class="text-[13px] text-muted-foreground">{item()?.reason ?? ""}</Text>
           <Text class="text-[16px] font-semibold text-foreground">{item()?.title ?? ""}</Text>
-          <If when={!!item()?.quote}>
-            <Text class="text-[14px] leading-[23px] text-foreground line-clamp-4">{item()?.quote ?? ""}</Text>
+          <If when={hasExcerpt()}>
+            <Text testID="xiaowai-excerpt" class={`text-[14px] leading-[23px] text-foreground ${expanded("analysis") ? "" : "line-clamp-4"}`}>{item()?.quote ?? ""}</Text>
           </If>
-          <If when={sources()}>
+          <If when={!expanded("analysis")}>
+            <View class="flex-row flex-wrap gap-2">
+              <SipButton size="sm" testID="xiaowai-read" label={t("xiaowai.read")} onPress={() => { detail.set(null); props.open(); }} />
+              <If when={hasExcerpt()}>
+                <SipButton size="sm" variant="secondary" testID="xiaowai-check-source" disabled={busy}
+                  label={t("xiaowai.check")} onPress={() => toggle("analysis")} />
+              </If>
+              <If when={!!item()?.signals.length}>
+                <SipButton size="sm" testID="xiaowai-why" variant="ghost"
+                  label={() => expanded("sources") ? t("xiaowai.hide") : t("xiaowai.why")} onPress={() => toggle("sources")} />
+              </If>
+              <SipButton size="sm" testID="xiaowai-ignore" label={t("xiaowai.ignore")} variant="ghost"
+                onPress={() => { detail.set(null); dismissItem(); }} />
+            </View>
+          </If>
+          <If when={expanded("sources")}>
             <Text testID="xiaowai-evidence" class="text-[13px] leading-[21px] text-muted-foreground">{item()?.signals.join("\n") ?? ""}</Text>
           </If>
-          <View class="flex-row flex-wrap gap-2">
-            <SipButton size="sm" testID="xiaowai-read" label={t("xiaowai.read")} onPress={props.open} />
-            <SipButton size="sm" variant="secondary" testID="xiaowai-check-source" disabled={busy}
-              label={t("xiaowai.check")} onPress={start} />
-            <SipButton size="sm" testID="xiaowai-why" label={t("xiaowai.why")} variant="ghost" onPress={() => sources.update(v => !v)} />
-            <SipButton size="sm" testID="xiaowai-ignore" label={t("xiaowai.ignore")} variant="ghost" onPress={dismissItem} />
-          </View>
+          <If when={expanded("analysis")}>
+            <Text class="text-[14px] text-foreground">{t("xiaowai.purpose")}</Text>
+            <Text testID="xiaowai-disclosure" class="text-[13px] leading-[21px] text-muted-foreground">{t("xiaowai.disclosure")}</Text>
+            <View class="flex-row flex-wrap gap-2">
+              <SipButton size="sm" testID="xiaowai-confirm" label={t("xiaowai.confirm")} disabled={busy} onPress={start} />
+              <SipButton size="sm" testID="xiaowai-back" variant="ghost" label={t("xiaowai.back")} onPress={() => detail.set(null)} />
+            </View>
+          </If>
         </View>
       </If>
-      <If when={!task() && canRecall()}>
-        <If when={!!item() && !props.hasDraft()}>
-          <Text class="w-full text-[12px] leading-[19px] text-muted-foreground">{t("xiaowai.hint")}</Text>
-        </If>
-        <If when={!item()}>
-          <View class="flex-row flex-wrap gap-2 items-center justify-center">
-            <SipButton size="sm" testID="xiaowai-check" variant="secondary" label={t("xiaowai.find")} onPress={() => void checkXiaowai(true)} />
-            <SipButton size="sm" testID="xiaowai-quick" variant="secondary" label={t("assistant.quickFive")} disabled={busy} onPress={props.quickRead} />
-          </View>
-        </If>
+      <If when={!task() && canRecall() && !item()}>
+        <View class="flex-row flex-wrap gap-2 items-center justify-center">
+          <SipButton size="sm" testID="xiaowai-check" variant="secondary" label={t("xiaowai.find")} onPress={() => void checkXiaowai(true)} />
+          <SipButton size="sm" testID="xiaowai-quick" variant="secondary" label={t("assistant.quickFive")} disabled={busy} onPress={props.quickRead} />
+        </View>
       </If>
       <If when={!!task()}>
         <View class="gap-2" testID="xiaowai-task">

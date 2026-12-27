@@ -1,12 +1,12 @@
 /**
  * [INPUT]: 真实主界面，进程内会话和固定的候鸟示例。
- * [OUTPUT]: 独立助理配置与问答，不改其他整机测试使用的会话索引。
+ * [OUTPUT]: 模拟缺失摘录，记录协作请求，不改其他整机测试使用的会话索引。
  * [POS]: 小歪原生窗口测试。模型回执仅在本地生成。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import "../src/store/firstTouch";
 import "../src/store/briefingVideo";
-import { mount } from "nsh";
+import { mount, Storage } from "nsh";
 import { Window } from "nsh/desktop";
 import { sipApi } from "../src/api/client";
 import { activeAssistantPersona, assistantConfig, assistantSessions } from "../src/store/assistant";
@@ -15,7 +15,7 @@ import { SipShell } from "../src/components/SipShell";
 const sample = {
   id: "wetland", articleId: "wetland", title: "沿海湿地的冬天，候鸟回来了吗？",
   quote: "观测记录显示，沿海湿地恢复后，越冬候鸟的种类逐年增加。",
-  reason: "与搜索「沿海湿地」同主题", signals: ["搜索 · 沿海湿地"],
+  reason: "延伸阅读 · 沿海湿地", signals: ["搜索 · 沿海湿地"],
 };
 sipApi.getAssistantState = async () => ({
   config: { ...assistantConfig(), quietHoursStart: 0, quietHoursEnd: 0 },
@@ -30,11 +30,15 @@ sipApi.switchAssistantSession = async (from, target) => ({
 let dismissed = false;
 sipApi.xiaowaiWatch = async input => {
   if (input.action === "dismiss") dismissed = true;
-  return { item: input.action === "peek" && !dismissed ? sample : null, searches: ["沿海湿地"] };
+  const article = await Storage.getItem("titleOnly") ? {...sample, quote:sample.title, signals:[]} : sample;
+  return { item: input.action === "peek" && !dismissed ? article : null, searches: ["沿海湿地"] };
 };
-sipApi.xiaowaiTeam = async input => ({
-  answer: input.context === sample.quote ? "有原句依据" : "仅收到问题",
-  workers: [{personaId:"shiba-editor",name:"柴主编",answer:"先看观测时间。"},
-    {personaId:"capybara-zen",name:"卡皮巴拉",answer:"再看统计口径。"}],
-});
+sipApi.xiaowaiTeam = async input => {
+  await Storage.setItem("analysis", input.question);
+  return {
+    answer: input.context === sample.quote ? "有原句依据" : "仅收到问题",
+    workers: [{personaId:"shiba-editor",name:"柴主编",answer:"先看观测时间。"},
+      {personaId:"capybara-zen",name:"卡皮巴拉",answer:"再看统计口径。"}],
+  };
+};
 mount(() => <Window id="main" title="小歪"><SipShell /></Window>);

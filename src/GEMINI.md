@@ -61,7 +61,7 @@ utils/useChatImageGen.ts: 读图方案跳过正文拼接。文章、音视频与
 utils/updater.ts: 按开关、安装权限和跳过记录决定下载。合并分片回调。Windows 手动查询正式版，使用 ZIP 完整包。统一更新决策、Beta 频道解析（`defaultBetaChannel`/`resolveUpdateChannel`）、传输速度/ETA 平滑测速器、版本跳过键、相对检查时间与分类错误诊断工具（原生内核更新优先于 TSX 增量热更、不吞网络/签名异常、实时字节/速率/ETA 进度、AbortError 识别与 GitHub Releases 兜底链接）。
 utils/appMenu.ts: 下载和准备安装各设置一次菜单。macOS 原生顶部菜单栏（`Menu.setApplicationMenu`），响应式联动 `updaterState()` 与界面语言提供「检查更新… / 下载进度 / 立即重启更新」，同时完整保留系统标准编辑与窗口角色快捷键。
 utils/threadLedger.ts: 对话与伴读按发送编号合并历史，保留已删除记录的边界。
-utils/whatsNew.ts: 0.5.9 说明小歪、搜书、伴读、接续与配色。0.5.8 说明 Safari 剪藏 X 的修复。0.5.7 说明内置 Safari、播客桌面字幕、可选来源、对读回跳与体验修复、Mac CLI 与 MCP。0.5.6 说明图标、会话、图解、订阅与剪藏。按运行版本筛选离线说明。0.5.5 的五条说明与三端候选共用词典顺序。
+utils/whatsNew.ts: 0.5.9 说明小歪的推荐与协作、搜书、伴读、接续与配色。0.5.8 说明 Safari 剪藏 X 的修复。0.5.7 说明内置 Safari、播客桌面字幕、可选来源、对读回跳与体验修复、Mac CLI 与 MCP。0.5.6 说明图标、会话、图解、订阅与剪藏。按运行版本筛选离线说明。0.5.5 的五条说明与三端候选共用词典顺序。
 utils/bookSearch.ts: 本机生成简繁、拼音与别名。远端书源按需补查。多源共用同一次模型请求。
 utils/bookHan.json: Unicode 17.0 简繁对应和拼音表。由 pack-book-search.py 生成。
 utils/bookAliases.json: 中外书名与作者对照。第二列供古腾堡在线检索。

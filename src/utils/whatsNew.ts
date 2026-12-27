@@ -1,6 +1,6 @@
 /**
  * [INPUT]: i18n 提供四语说明。nsh/updater 提供运行包和外壳版本。updater 提供发布页地址。
- * [OUTPUT]: 0.5.9 说明小歪、搜书、伴读、接续与配色。按版本筛选离线更新记录。
+ * [OUTPUT]: 0.5.9 说明小歪的推荐与协作、搜书、伴读、接续与配色。按版本筛选离线更新记录。
  * [POS]: 设置页与 appStore 共用离线版本记录。热更缓存只覆盖匹配的更新提示。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */

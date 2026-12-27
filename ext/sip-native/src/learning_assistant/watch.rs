@@ -1,5 +1,5 @@
 //! [INPUT]: 本地已提交搜索、学习配置开关、真实阅读/播客收听/划线、其他会话提问与新入库未读文章或剪藏。
-//! [OUTPUT]: xiaowai_watch 处理 search/clear/dismiss/peek，本地提取短期与长期反复出现的兴趣，返回可核对的同主题新进展与原始标题原句。
+//! [OUTPUT]: xiaowai_watch 处理 search/clear/dismiss/peek，本地提取短期与长期反复出现的兴趣，返回延伸阅读、可选摘录与独立的本机匹配依据。
 //! [POS]: 零云调用、无长锁与全表扫描。遵守回顾与跨会话开关，关闭时停用并清理额外索引，不归因用户观点。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{
@@ -93,21 +93,27 @@ impl Lang {
         ];
         TABLE[self as usize][kind as usize]
     }
-    fn reason(self, kind: SignalKind, recurring: bool, topic: &str) -> String {
-        const FMT: [[(&str, &str); 4]; 4] = [
-            [("与搜索「", "」同主题"), ("与历史提问「", "」同主题"), ("与多次出现的主题「", "」相关"), ("与近期记录「", "」同主题")],
-            [("與搜尋「", "」同主題"), ("與歷史提問「", "」同主題"), ("與多次出現的主題「", "」相關"), ("與近期記錄「", "」同主題")],
-            [("検索「", "」と同じ話題"), ("過去の質問「", "」と同じ話題"), ("繰り返し登場する話題「", "」に関連"), ("最近の記録「", "」と同じ話題")],
-            [("Matches search: ", ""), ("Matches past question: ", ""), ("Matches recurring topic: ", ""), ("Matches recent activity: ", "")],
-        ];
-        let slot = match (kind, recurring) {
-            (SignalKind::Search, _) => 0,
-            (SignalKind::Question, _) => 1,
-            (_, true) => 2,
-            (_, false) => 3,
+    fn reason(self, topic: &str, title: &str, quote: &str) -> String {
+        let heading = match self {
+            Self::ZhCn => "延伸阅读",
+            Self::ZhTw => "延伸閱讀",
+            Self::Ja => "あわせて読みたい記事",
+            Self::En => "Related reading",
         };
-        let (head, tail) = FMT[self as usize][slot];
-        format!("{head}{topic}{tail}")
+        // 只从读者可见的文章文本取主题，保留原文大小写。搜索和提问留在展开的依据里。
+        let topic = topic.trim();
+        if (2..=24).contains(&topic.chars().count()) && !topic.contains(['\n', '\r', '？', '?']) {
+            let key = topic.to_ascii_lowercase();
+            for text in [title, quote] {
+                let lower = text.to_ascii_lowercase();
+                if profile::contains_topic(&lower, &key)
+                    && let Some(pos) = lower.find(&key)
+                {
+                    return format!("{heading} · {}", &text[pos..pos + key.len()]);
+                }
+            }
+        }
+        heading.into()
     }
 }
 
@@ -405,7 +411,7 @@ fn load_candidates(state: &SipState, store: &WatchStore, excl: &Exclusions, now_
 fn match_signal(
     signal: &Signal, stats: &HashMap<String, TermStats>, cand_lower: &str, cand_title_lower: &str,
     cand_terms: &HashSet<String>, cand_concepts: &HashSet<String>, today: NaiveDate,
-) -> Option<(f64, String, bool)> {
+) -> Option<(f64, String)> {
     let age = (today - signal.day).num_days().max(0);
     let in_short = age <= if signal.kind == SignalKind::Search { SEARCH_ACTIVE_DAYS } else { SHORT_DAYS };
     let matched_phrase = signal.phrases.iter().find(|p| profile::contains_topic(cand_lower, &p.to_lowercase())).cloned();
@@ -431,7 +437,7 @@ fn match_signal(
         if signal.kind == SignalKind::Search { signal.label.clone() }
         else { active_shared.iter().max_by_key(|t| (t.chars().count(), t.as_str())).map(|t| (*t).clone()).unwrap_or_else(|| signal.label.clone()) }
     });
-    Some((score, topic, recurring))
+    Some((score, topic))
 }
 
 fn best_sentence(text: &str, terms: &HashSet<String>, phrase: &str) -> Option<String> {
@@ -458,7 +464,7 @@ fn extract_quote(article: &RssArticle, topics_md: &str, avoid: &str, matched_ter
     if let Some(q) = best_sentence(&summary, matched_terms, topic) { return q; }
     if let Some(q) = passages::starting_quote(article, topics_md) { return q; }
     if !summary.is_empty() { return truncate_chars(&summary, passages::MAX_QUOTE_CHARS); }
-    truncate_chars(article.title.trim(), passages::MAX_QUOTE_CHARS)
+    String::new()
 }
 
 fn peek(state: &SipState, language: &str) -> Result<Value> {
@@ -498,23 +504,22 @@ fn peek(state: &SipState, language: &str) -> Result<Value> {
         if !excl.withdrawn.is_empty() && !cand_terms.is_disjoint(&excl.withdrawn) { continue; }
         let (cand_lower, cand_title_lower, cand_concepts) = (combined.to_lowercase(), title_both.to_lowercase(), extract_concepts(&combined));
 
-        let mut hits: Vec<(f64, &Signal, String, bool)> = signals.iter().filter_map(|sig| {
+        let mut hits: Vec<(f64, &Signal, String)> = signals.iter().filter_map(|sig| {
             match_signal(sig, &stats, &cand_lower, &cand_title_lower, &cand_terms, &cand_concepts, today)
-                .map(|(sc, topic, rec)| (sc, sig, topic, rec))
+                .map(|(sc, topic)| (sc, sig, topic))
         }).collect();
         if hits.is_empty() { continue; }
         hits.sort_by(|a, b| b.0.total_cmp(&a.0));
 
-        let (top_score, top_sig, top_topic, top_recurring) = &hits[0];
+        let (top_score, _, top_topic) = &hits[0];
         let (mut origins, mut labels, mut matched_terms, mut topic_lines) = (HashSet::new(), Vec::new(), HashSet::new(), Vec::new());
-        let (mut extra_bonus, mut any_recurring) = (0.0, *top_recurring);
-        for (sc, sig, topic, rec) in &hits {
-            any_recurring |= *rec;
+        let mut extra_bonus = 0.0;
+        for (sc, sig, topic) in &hits {
             matched_terms.extend(sig.terms.intersection(&cand_terms).cloned());
             if !topic_lines.contains(topic) && (2..=40).contains(&topic.chars().count()) { topic_lines.push(topic.clone()); }
             if origins.insert(sig.origin_key.clone()) {
                 if labels.len() < 3 {
-                    let entry = format!("{}: {}", lang.prefix(sig.kind), sig.label);
+                    let entry = format!("{} · {}", lang.prefix(sig.kind), sig.label);
                     if !labels.contains(&entry) { labels.push(entry); }
                 }
                 if origins.len() > 1 { extra_bonus += (sc * 0.25).min(1.2); }
@@ -526,7 +531,7 @@ fn peek(state: &SipState, language: &str) -> Result<Value> {
         let quote = extract_quote(art, &topics_md, &excl.avoid_topics, &matched_terms, top_topic);
         best = Some((total, json!({
             "id": art.id, "title": orig_title,
-            "reason": lang.reason(top_sig.kind, any_recurring, top_topic),
+            "reason": lang.reason(top_topic, orig_title, &quote),
             "quote": quote, "articleId": art.id, "signals": labels,
         })));
     }

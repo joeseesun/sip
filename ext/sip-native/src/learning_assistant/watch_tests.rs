@@ -1,5 +1,5 @@
 //! [INPUT]: 独立临时三库、会话历史与合成文章/剪藏/播客/划线。
-//! [OUTPUT]: 验证小歪搜索过滤去重限长限量清空、短期与长期反复兴趣匹配、已读与忽略排除、配置开关停用清理及多语言原句输出。
+//! [OUTPUT]: 验证小歪搜索过滤去重限长限量清空、短期与长期反复兴趣匹配、已读与忽略排除、配置开关停用清理及四语主题与摘录边界。
 //! [POS]: 零外部网络与模型调用，核对 watch.rs 的本地算法与隐私边界。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::*;
@@ -235,7 +235,7 @@ fn distinguishes_recurring_long_term_interest_from_single_old_read() -> Result<(
     assert_eq!(recurring["item"]["quote"], new_quote);
     let signals = recurring["item"]["signals"].as_array().unwrap();
     assert!(signals.len() >= 2);
-    assert!(recurring["item"]["reason"].as_str().unwrap().contains("多次"));
+    assert!(recurring["item"]["reason"].as_str().unwrap().starts_with("延伸阅读"));
     Ok(())
 }
 
@@ -277,14 +277,14 @@ fn respects_cross_session_and_learning_history_switches_and_multilingual_origina
         en["item"]["reason"]
             .as_str()
             .unwrap()
-            .starts_with("Matches past question:")
+            .starts_with("Related reading")
     );
     assert!(
         en["item"]["signals"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|v| v.as_str().unwrap().starts_with("Question:"))
+            .any(|v| v.as_str().unwrap().starts_with("Question · "))
     );
 
     // 先覆盖活动对话，再核对已归档的私密会话不参与匹配。
@@ -317,5 +317,29 @@ fn respects_cross_session_and_learning_history_switches_and_multilingual_origina
     let blocked_search = xiaowai_watch(&state, &json!({"action": "search", "query": "SQLite WAL"}))?;
     assert_eq!(blocked_search["searches"], json!([]));
     assert!(!watch_path(dir.path()).exists());
+    Ok(())
+}
+
+#[test]
+fn reading_heading_uses_visible_topic_only() {
+    assert_eq!(Lang::ZhCn.reason("claude", "本周 Claude 更新", ""), "延伸阅读 · Claude");
+    assert_eq!(Lang::ZhTw.reason("濕地", "候鳥", "沿海濕地"), "延伸閱讀 · 濕地");
+    assert_eq!(Lang::Ja.reason("非公開の質問", "渡り鳥", ""), "あわせて読みたい記事");
+    assert_eq!(Lang::En.reason("AI", "AIM", ""), "Related reading");
+    assert_eq!(Lang::ZhCn.reason("这是什么？", "这是什么？", ""), "延伸阅读");
+}
+
+#[test]
+fn title_only_match_has_no_invented_excerpt() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = make_test_state(dir.path());
+    insert_article(
+        &state, "title-only", "personal", "沿海湿地新观察", "", "",
+        chrono::Utc::now().timestamp_millis(),
+    )?;
+    xiaowai_watch(&state, &json!({"action": "search", "query": "沿海湿地"}))?;
+    let hit = xiaowai_watch(&state, &json!({"action": "peek", "language": "zh-CN"}))?;
+    assert_eq!(hit["item"]["reason"], "延伸阅读 · 沿海湿地");
+    assert_eq!(hit["item"]["quote"], "");
     Ok(())
 }

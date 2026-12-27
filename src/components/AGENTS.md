@@ -29,7 +29,7 @@ SipTooltip.tsx: 标签与快捷键都为空时禁用浮层。按系统转换组�
 SipDialog.tsx: 遵循减少动态效果。重开恢复完整可见状态。autoFocus 默认聚焦首个控件。弹窗打开时卡片主体执行 `scale(0.968 -> 1)` + `translateY(8 -> 0)` 入场动效（尊重 `reduceMotion()`），关闭按钮接入 `sipIconPressStyle`。SipToastLayer 在最上层弹窗显示反馈与撤销入口。activeDialogToastSlot 连接 SipShell。统一弹窗容器。导出 SipDialog、SipDialogCloseButton、SipDialogFooter、SipDialogSize、openSipDialogCount 与 dismissTopSipDialog；内置遮罩点击关闭、Esc 分层退出、进行态关闭锁定、顶部图标关闭和底栏左辅右主动作层级。
 Splitter.tsx: 单击不保存窄窗下的临时列宽。Reusable PanResponder-driven vertical column splitter supporting reactive max bounds, col-resize cursor, and double-click width reset.
 XiaowaiLogo.tsx: 展开栏和图标栏共用入口。同一发现只歪头一次。减少动态效果时只显示气泡。
-XiaowaiPanel.tsx: 展示新进展、原句与依据。提交双人协作。展示汇总和成员答复。
+XiaowaiPanel.tsx: 展示延伸阅读。按需展开本机依据。确认后提交摘录分析。展示汇总和成员答复。
 SidebarHeader.tsx: 从标志打开小歪。字标、搜索与命令、后退和前进。按钮与键盘共用 SipShell 路由。
 Sidebar.tsx: 折叠栏从标志进入小歪。常用助理保留自己的头像。主栏与折叠栏复用选中反馈。更新入口按阶段切换，进度条独立刷新。书架接受拖放。单本打开，多本定位本地书架。站内收藏显示文章与单集合计。剪藏与导入汇总文件、链接和本地媒体。在临时侧栏选择完成后关闭抽屉。公开导航选中状态。覆盖列表时只关闭侧栏，不改变常规折叠偏好。提供订阅虚拟列表的滚动视口。三抽屉左栏导航壳（组1高频阅读：今日细品/全部订阅/随机漫步/探索发现；组2书房：电子书架/剪藏与导入/收藏/知识本；组3订阅区委托），移除重复「精选栏目」，底栏提供全局「编辑侧栏」图标按钮（`sidebar-edit-btn`），编辑态顶栏仅保留单处轻文字 `完成`/Esc、底栏「恢复默认」与「已显示 X / Y」，折叠态图标栏 100% 同步显隐、空分区自动消失。
 SidebarEditRow.tsx: 向辅助功能提供勾选状态。侧栏原地编辑模式共用勾选行组件（保留左侧原图标，右侧 16×16 轻量圆形勾选指示器，零布局抖动与零左竖线）。
@@ -40,7 +40,7 @@ ArticleFlow.tsx: 文章标题区展示原文、来源与阅读估时。文末预
 AssistantMemorySources.tsx: 区分输入来源与写入。按编号回到消息，按版本打开记忆。
 AssistantMemoryEntries.tsx: 逐行编辑唯一 Markdown 草稿。保留分区和列表前缀。
 AssistantSessionsMenu.tsx: 显示摘要。搜索旧问答并定位原消息。顶栏提供新对话。按最近更新时间展示历史标题。
-LearningAssistantView.tsx: 按会话恢复草稿。小歪可从输入框上方委派任务。按发送键恢复滚动偏移。从来源定位问答。记录生图依据。按对话恢复草稿。绘图冻结选文或上一条回答。编辑与听写时暂停主动提醒。切换助理关闭弹窗后在对话流底部呈现接班问候与 2 个可点话题按钮。支持选中 AI 回复弹出引用追问 / 存笔记 / 复制浮条（`AiAnswerSelectionPill` + `attachedQuote`）。顶栏右上角提供简洁 Aa 对话排版浮层（字体风格/字号/排版松紧/对话宽度/纸面）并支持恢复默认。在最新对话按需出题。首访可直接练习。Tab 采纳建议。原文往返恢复聊天位置和作答。输入框保留独立草稿。
+LearningAssistantView.tsx: 按会话恢复草稿。小歪从输入区提交草稿。推荐卡单独确认摘录分析。按发送键恢复滚动偏移。从来源定位问答。记录生图依据。按对话恢复草稿。绘图冻结选文或上一条回答。编辑与听写时暂停主动提醒。切换助理关闭弹窗后在对话流底部呈现接班问候与 2 个可点话题按钮。支持选中 AI 回复弹出引用追问 / 存笔记 / 复制浮条（`AiAnswerSelectionPill` + `attachedQuote`）。顶栏右上角提供简洁 Aa 对话排版浮层（字体风格/字号/排版松紧/对话宽度/纸面）并支持恢复默认。在最新对话按需出题。首访可直接练习。Tab 采纳建议。原文往返恢复聊天位置和作答。输入框保留独立草稿。
 AssistantMemoryModal.tsx: 排除私密会话。查看和清除小歪的搜索。打开指定页。保存时核对原文。按设备保存下一句预测开关。编辑想多看和少看的主题。设置跨午夜的安静时段。保留未保存的草稿。
 AssistantPersonaPicker.tsx: 首访与切换共用三张助理卡。收起时保留当前选择。用界面语言说明特长。
 AssistantPersonaModal.tsx: 上传或恢复头像。切换与完成前保存名字、回复篇幅、表达倾向和性格。写入失败保留输入。关闭弹窗且最终助理变化时触发本机接班问候。
@@ -82,7 +82,7 @@ BookReaderInspector.tsx: 按别名选择对照书籍。按书取本地划线。�
 WalkView.tsx: 页签保留固定点击区域与字重。收藏词、例句以及文章/播客的英文标题与摘要均支持英文单词直点查词与加生词本，全部中英文段落支持划词弹出 SelectionBar（翻译/查词/析句/收金句/复制）。查词保留自测状态。单条漫步、分类、双向历史游标与原文查词；底栏区分「下一条」与「换一条」并提示 `← → / J K / 空格 切换`。WalkTab 统一选项尺寸。WalkReturn 内嵌阅读器顶栏。英文标题和摘要支持原文、中文和对照。
 ForYouView.tsx: 详情载入后记录打开事件。保存偏好后只更新原批次。今日细品与更多推荐。原位阅读打开后才计入进度。保持简报位置和模式。
 BriefingSpread.tsx: 精读按可用宽度选择单列或双列。先显示标题，封面加载时保留导读。
-DailyBriefingPanel.tsx: 展示继续阅读与限时短文。将速览偏好交给简报会话。在刊头提供模型设置与缺译补全入口。期次切换、分组计数、音视频早报和热点。精读与速览共用简报会话。
+DailyBriefingPanel.tsx: Mac 直接展示当期内容。其他桌面挂载 ReadingShelf。将速览偏好交给简报会话。在刊头提供模型设置与缺译补全入口。期次切换、分组计数、音视频早报和热点。精读与速览共用简报会话。
 BriefingVideoDefaults.tsx: 保存日报默认风格和自动预制设置。音色与片尾的输入草稿交给制片页。
 BriefingVideoSetupDialog.tsx: 新建整期与单篇。切换文章或关闭时清除本次风格。设置区滚动，保留确认按钮。高级设置修改日报默认。显示首镜与进度。
 BriefingVideoStyles.tsx: BRIEFING_CHOICES 供新建与重绘共用。briefingPreset 区分日报预设与自由定制。放映室可编辑提示，确认后才提交。

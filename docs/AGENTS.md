@@ -1,7 +1,7 @@
 # docs/
 > L2 | Parent: ../AGENTS.md
 
-ASSISTANT-CONTEXT.md: 小歪的入口、检索范围、分工和保留时间。对照 Cindy 的摘要、历史检索、记忆回执与灯箱。说明数据边界和复验入口。
+ASSISTANT-CONTEXT.md: 小歪的入口、推荐依据、分析确认、检索范围和保留时间。对照 Cindy 的摘要、历史检索、记忆回执与灯箱。说明数据边界和复验入口。
 BOOK-PLUGINS.md: 说明 OPDS 目录、插件清单、授权与测试。
 perf/: 记录 SQLite 合成数据基准。
 RELEASING.md: 区分公开和草稿 Intel 镜像验收。记录保留日用版的验包方式与轻量 CLI 验证。记录内置 Safari 扩展的构建、签名与验收。主干混合 CI 安装、预传、复验、公开与恢复。记录 Homebrew 双架构同步。Sip 发布、Apple 公证与 Windows 成品验证手册。说明 Windows 窄屏桌面字幕、四语剪藏、窄窗听写与深色开关的截图验收、四语更新日志、三端并行构建、候选包预备、公证与差分缓存验收、草稿复制、续跑和官网同步。
