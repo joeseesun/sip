@@ -258,7 +258,7 @@ pub fn save_config(db: &BookDb, cfg: &WebDavConfig) -> Result<()> {
     db.set_kv(WEBDAV_CONFIG_KEY, &serde_json::to_string(cfg)?)
 }
 
-fn get_password(state: &SipState) -> String {
+pub(crate) fn get_password(state: &SipState) -> String {
     state
         .local_keys
         .lock()
@@ -305,7 +305,7 @@ pub fn webdav_get_status_with_detect(state: &SipState, detect_folders: bool) -> 
     Ok(serde_json::to_value(status)?)
 }
 
-fn build_transport(cfg: &WebDavConfig, password: &str) -> Result<SyncTransport> {
+pub(crate) fn build_transport(cfg: &WebDavConfig, password: &str) -> Result<SyncTransport> {
     if cfg.mode == "folder" {
         return Ok(SyncTransport::LocalFolder(LocalSyncClient::new(
             &cfg.local_folder,
@@ -573,53 +573,7 @@ async fn download_book_binary(
     client: &SyncTransport,
     book: &BookItem,
 ) -> Result<BookItem> {
-    let Some((bytes, _)) = client.get_bytes(&book.remote_path).await? else {
-        return Err(anyhow!("WebDAV 上找不到原件：{}", book.remote_path));
-    };
-    let hash = sha256_bytes(&bytes);
-    let file_size = bytes.len() as i64;
-    let books_dir = state.book_db.lock().books_dir();
-    std::fs::create_dir_all(&books_dir)?;
-
-    let target = choose_local_book_path(&books_dir, &book.file_name, &book.format, &hash);
-    std::fs::write(&target, &bytes)?;
-    let target_str = target.to_string_lossy().to_string();
-
-    let db = state.book_db.lock();
-    // If this was a manually-dropped cloud book (empty hash) and another local row already had this exact hash, merge cleanly.
-    if book.file_hash.is_empty() {
-        if let Some(existing) = db.find_by_hash(&hash)? {
-            if existing.id != book.id {
-                db.update_book_sync_fields(
-                    &existing.id,
-                    "synced",
-                    &book.remote_path,
-                    Some(&target_str),
-                    Some(&hash),
-                    Some(file_size),
-                )?;
-                let _ = db.delete_book_from_sync(&book.id);
-                db.mark_sync_dirty();
-                return db
-                    .get_book(&existing.id)?
-                    .ok_or_else(|| anyhow!("同步后读取书籍失败"));
-            }
-        }
-    }
-
-    db.update_book_sync_fields(
-        &book.id,
-        "synced",
-        &book.remote_path,
-        Some(&target_str),
-        Some(&hash),
-        Some(file_size),
-    )?;
-    if book.file_hash.is_empty() {
-        db.mark_sync_dirty();
-    }
-    db.get_book(&book.id)?
-        .ok_or_else(|| anyhow!("下载后读取书籍失败"))
+    crate::sync_v2::download_book_streaming_nfc(state, client, book).await
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -962,11 +916,13 @@ pub async fn run_sync_with_client(
     let app_local_dirty = app_sync::local_app_dirty(state, &cfg.scopes);
 
     // Unified 1-HEAD fast path when both books and all enabled app domains are clean locally
+    // and no mobile v2 peers have been registered yet.
     if !force_scan
         && !books_local_dirty
         && !app_local_dirty
         && !should_scan_remote_root
         && !cfg.last_index_etag.is_empty()
+        && !crate::sync_v2::has_mobile_peers(state)
     {
         if let Ok(Some(head)) = client.head(INDEX_PATH).await {
             if head.etag.as_deref() == Some(cfg.last_index_etag.as_str()) {
@@ -988,11 +944,25 @@ pub async fn run_sync_with_client(
         books_up_to_date = run_books_sync_phase(state, client, &mut cfg, force_scan, now, &mut report).await?;
     }
 
-    let app_report = app_sync::sync_all_domains(state, client, &cfg.scopes, force_scan).await?;
+    let mut app_report = app_sync::sync_all_domains(state, client, &cfg.scopes, force_scan).await?;
+
+    // Run unified sip-sync-v2 per-device sync (bidirectional books with mobile, lossless 2-level folders,
+    // dual-track podcast/video transcripts, clips, and non-local AI config). Errors are non-fatal only if
+    // legacy v1 already succeeded? No, surface real errors if v2 fails during explicit sync.
+    let v2_report = crate::sync_v2::run_sync_v2(state, client, &cfg, force_scan).await?;
+    report.uploaded_books += v2_report.uploaded_books;
+    report.cloud_added += v2_report.cloud_added;
+    report.updated_states += v2_report.updated_book_states;
+    v2_report.merge_into_app_report(&mut app_report);
+
     let app_had_activity = app_report.any_activity();
     let app_pushed = app_report.any_pushed;
     report.app = app_report;
-    report.up_to_date = books_up_to_date && !app_had_activity;
+    report.up_to_date = books_up_to_date
+        && !app_had_activity
+        && v2_report.uploaded_books == 0
+        && v2_report.cloud_added == 0
+        && v2_report.updated_book_states == 0;
     report.summary = format_report_summary(&report);
 
     // Bump index.json app_revision when any app domain pushed changes so other devices invalidate their 1-HEAD fast path
@@ -1018,7 +988,7 @@ pub async fn run_sync_with_client(
         }
     }
 
-    cfg.last_sync_at = now;
+    cfg.last_sync_at = now.max(chrono::Utc::now().timestamp_millis());
     cfg.last_sync_summary = report.summary.clone();
     cfg.last_sync_error.clear();
     {
@@ -1752,7 +1722,7 @@ fn pick_remote_book_path(
     format!("{stem}-{}.{format}", &hash[..6.min(hash.len())])
 }
 
-fn choose_local_book_path(books_dir: &Path, file_name: &str, format: &str, hash: &str) -> std::path::PathBuf {
+pub(crate) fn choose_local_book_path(books_dir: &Path, file_name: &str, format: &str, hash: &str) -> std::path::PathBuf {
     let safe = sanitize_filename(file_name);
     let mut target = books_dir.join(&safe);
     if target.exists() {
@@ -1765,7 +1735,7 @@ fn choose_local_book_path(books_dir: &Path, file_name: &str, format: &str, hash:
     target
 }
 
-fn mime_for_format(fmt: &str) -> &'static str {
+pub(crate) fn mime_for_format(fmt: &str) -> &'static str {
     match fmt {
         "epub" => "application/epub+zip",
         "pdf" => "application/pdf",

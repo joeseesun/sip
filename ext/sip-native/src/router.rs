@@ -2629,6 +2629,34 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
             let book = state.book_db.lock().release_local_book_file(id)?;
             json!({ "book": book })
         }
+        "/books/webdav/keys/preview" => crate::sync_v2::webdav_keys_preview(&state)?,
+        "/books/webdav/keys/save" => {
+            let passphrase = payload
+                .get("passphrase")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            state
+                .rt
+                .block_on(crate::sync_v2::webdav_keys_save(&state, passphrase))?
+        }
+        "/books/webdav/keys/list" => state.rt.block_on(crate::sync_v2::webdav_keys_list(&state))?,
+        "/books/webdav/keys/restore" => {
+            let id = payload
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| anyhow!("缺少备份 id"))?;
+            let passphrase = payload
+                .get("passphrase")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let legacy = payload
+                .get("legacy")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            state
+                .rt
+                .block_on(crate::sync_v2::webdav_keys_restore(&state, id, passphrase, legacy))?
+        }
         "/books/audio/attach" => {
             let book_id = payload
                 .get("bookId")

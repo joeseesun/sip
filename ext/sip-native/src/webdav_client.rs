@@ -206,6 +206,44 @@ impl LocalSyncClient {
         }
         Ok(())
     }
+
+    pub fn put_file_streaming(&self, rel_path: &str, local_path: &Path) -> Result<Option<String>> {
+        let target = self.resolve_rel(rel_path);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let nanos = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_name = format!(
+            "_sip_tmp_{}_{nanos}",
+            target
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("file")
+        );
+        let tmp_path = target.with_file_name(tmp_name);
+        std::fs::copy(local_path, &tmp_path)?;
+        std::fs::rename(&tmp_path, &target)?;
+        let meta = std::fs::metadata(&target)?;
+        Ok(Some(Self::meta_etag(&meta)))
+    }
+
+    pub fn get_file_streaming(&self, rel_path: &str, dest_path: &Path) -> Result<Option<Option<String>>> {
+        let p = self.resolve_rel(rel_path);
+        if !p.is_file() {
+            return Ok(None);
+        }
+        if let Some(parent) = dest_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let tmp_path = dest_path.with_extension("sip_tmp");
+        std::fs::copy(&p, &tmp_path)?;
+        std::fs::rename(&tmp_path, dest_path)?;
+        let meta = std::fs::metadata(&p)?;
+        Ok(Some(Some(Self::meta_etag(&meta))))
+    }
 }
 
 #[derive(Clone)]
@@ -274,6 +312,49 @@ impl SyncTransport {
             Self::WebDav(c) => c.delete(rel_path).await,
             Self::LocalFolder(c) => c.delete(rel_path),
         }
+    }
+
+    pub async fn put_file_streaming(
+        &self,
+        rel_path: &str,
+        local_path: &Path,
+        content_type: &str,
+    ) -> Result<Option<String>> {
+        match self {
+            Self::WebDav(c) => c.put_file_streaming(rel_path, local_path, content_type).await,
+            Self::LocalFolder(c) => c.put_file_streaming(rel_path, local_path),
+        }
+    }
+
+    pub async fn get_file_streaming(
+        &self,
+        rel_path: &str,
+        dest_path: &Path,
+    ) -> Result<Option<Option<String>>> {
+        match self {
+            Self::WebDav(c) => c.get_file_streaming(rel_path, dest_path).await,
+            Self::LocalFolder(c) => c.get_file_streaming(rel_path, dest_path),
+        }
+    }
+
+    /// Resolve a remote path even if macOS/iOS stored filenames in Unicode NFD while caller uses NFC (or vice versa).
+    pub async fn resolve_remote_path_nfc(&self, rel_path: &str) -> Option<String> {
+        let clean = rel_path.trim().trim_matches('/');
+        if clean.is_empty() {
+            return None;
+        }
+        if let Ok(Some(_)) = self.head(clean).await {
+            return Some(clean.to_string());
+        }
+        let (dir, target_name) = match clean.rsplit_once('/') {
+            Some((d, f)) => (d, f),
+            None => ("", clean),
+        };
+        let entries = self.propfind(dir, "1").await.ok()?;
+        let found = entries
+            .into_iter()
+            .find(|e| !e.is_dir && sip_sync_core::remote_paths_equal_nfc(&e.name, target_name))?;
+        Some(found.rel_path)
     }
 }
 
@@ -897,6 +978,153 @@ impl WebDavClient {
             return Ok(());
         }
         Err(anyhow!("删除 {rel_path} 失败（HTTP {}）", status.as_u16()))
+    }
+
+    /// Stream a local file via HTTP PUT without buffering the entire file in memory.
+    pub async fn put_file_streaming(
+        &self,
+        rel_path: &str,
+        local_path: &Path,
+        content_type: &str,
+    ) -> Result<Option<String>> {
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| anyhow!("WebDAV 并发调度器已关闭"))?;
+        let url = self.build_url(rel_path, false);
+        let file_len = tokio::fs::metadata(local_path).await?.len();
+
+        let send_once = || async {
+            self.pace().await;
+            let file = tokio::fs::File::open(local_path).await?;
+            let body = reqwest::Body::wrap_stream(FramedReadBytes::new(file));
+            let mut req = self
+                .http
+                .request(Method::PUT, &url)
+                .header("Content-Type", content_type)
+                .header("Content-Length", file_len.to_string())
+                .body(body);
+            if !self.auth_header.is_empty() {
+                req = req.header("Authorization", &self.auth_header);
+            }
+            req.send().await.map_err(|e| anyhow!("WebDAV 流式上传失败：{e}"))
+        };
+
+        let mut resp = send_once().await?;
+        if resp.status() == StatusCode::CONFLICT {
+            drop(_permit);
+            let _ = self.ensure_root_dir().await;
+            if let Some((parent, _)) = rel_path.rsplit_once('/') {
+                if !parent.trim().is_empty() {
+                    let _ = self.ensure_dir(parent).await;
+                }
+            }
+            let _permit2 = self
+                .semaphore
+                .acquire()
+                .await
+                .map_err(|_| anyhow!("WebDAV 并发调度器已关闭"))?;
+            self.pace().await;
+            let file = tokio::fs::File::open(local_path).await?;
+            let body = reqwest::Body::wrap_stream(FramedReadBytes::new(file));
+            let mut req = self
+                .http
+                .request(Method::PUT, &url)
+                .header("Content-Type", content_type)
+                .header("Content-Length", file_len.to_string())
+                .body(body);
+            if !self.auth_header.is_empty() {
+                req = req.header("Authorization", &self.auth_header);
+            }
+            resp = req.send().await.map_err(|e| anyhow!("WebDAV 流式上传失败：{e}"))?;
+        }
+        let status = resp.status();
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(anyhow!("账号或密码不对，请检查（坚果云需填写网页版生成的「应用密码」）"));
+        }
+        if !status.is_success() {
+            return Err(anyhow!("流式上传 {rel_path} 失败（HTTP {}）", status.as_u16()));
+        }
+        let etag = resp
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        Ok(etag)
+    }
+
+    /// Stream a remote file directly to disk via temp file + atomic rename.
+    pub async fn get_file_streaming(
+        &self,
+        rel_path: &str,
+        dest_path: &Path,
+    ) -> Result<Option<Option<String>>> {
+        use tokio::io::AsyncWriteExt;
+        let url = self.build_url(rel_path, false);
+        let mut resp = self.send_with_retry(Method::GET, &url, &[], None).await?;
+        let status = resp.status();
+        if status == StatusCode::NOT_FOUND || status == StatusCode::CONFLICT {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            return Err(anyhow!("流式下载 {rel_path} 失败（HTTP {}）", status.as_u16()));
+        }
+        let etag = resp
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(parent) = dest_path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        let tmp_path = dest_path.with_extension("sip_tmp");
+        let mut out = tokio::fs::File::create(&tmp_path).await?;
+        while let Some(chunk) = resp.chunk().await? {
+            out.write_all(&chunk).await?;
+        }
+        out.flush().await?;
+        drop(out);
+        tokio::fs::rename(&tmp_path, dest_path).await?;
+        Ok(Some(etag))
+    }
+}
+
+struct FramedReadBytes {
+    file: tokio::fs::File,
+}
+
+impl FramedReadBytes {
+    fn new(file: tokio::fs::File) -> Self {
+        Self { file }
+    }
+}
+
+impl futures_core::Stream for FramedReadBytes {
+    type Item = Result<Vec<u8>, std::io::Error>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        use tokio::io::AsyncRead;
+        let mut buf = vec![0u8; 64 * 1024];
+        let mut read_buf = tokio::io::ReadBuf::new(&mut buf);
+        match std::pin::Pin::new(&mut self.file).poll_read(cx, &mut read_buf) {
+            std::task::Poll::Ready(Ok(())) => {
+                let n = read_buf.filled().len();
+                if n == 0 {
+                    std::task::Poll::Ready(None)
+                } else {
+                    buf.truncate(n);
+                    std::task::Poll::Ready(Some(Ok(buf)))
+                }
+            }
+            std::task::Poll::Ready(Err(e)) => std::task::Poll::Ready(Some(Err(e))),
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
     }
 }
 

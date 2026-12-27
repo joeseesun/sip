@@ -1599,3 +1599,266 @@ fn single_side_recolor_survives_cross_device_app_sync_and_book_merge() {
         "sky"
     );
 }
+
+#[test]
+fn sync_v2_desktop_mobile_roundtrip_books_folders_transcripts_and_keys() {
+    use sip_sync_core::*;
+    let _guard = TEST_SYNC_LOCK.lock();
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (dav_url, _mock_store) = rt.block_on(spawn_mock_webdav("u", "p"));
+    let _dir = tempfile::tempdir().unwrap();
+    let state = make_test_state(_dir.path());
+
+    // Seed Desktop 2-level folder (Tech -> AI)
+    {
+        let db = state.rss_db.lock();
+        let _ = db.set_kv("feed_folders", r#"["Tech","AI"]"#);
+        let _ = db.set_kv("feed_folder_parents", r#"{"AI":"Tech"}"#);
+        let _ = db.set_kv("subscriptions_org_updated_at", "1000");
+        let _ = db.upsert_personal_feed_raw(&crate::rss_db::PersonalFeed {
+            id: "pf-ex".into(),
+            title: "Example Feed".into(),
+            url: "https://example.com/rss.xml".into(),
+            group_name: "Tech".into(),
+            site_url: None,
+            updated_at: 1000,
+            last_error: None,
+            unread_count: 0,
+            article_count: 0,
+            latest_published_ts: 0,
+            feed_kind: "rss".into(),
+            platform: String::new(),
+            handle: String::new(),
+            avatar_url: None,
+            created_at: 1000,
+        });
+    }
+
+    // Seed a podcast episode on Desktop
+    let ep_audio = "https://cdn.example.com/ep1.mp3";
+    let ep_key = canonical_episode_key(Some(ep_audio), None, None, None).unwrap();
+    {
+        let mut conn = state.subcast.db.lock();
+        let show = subcast_core::model::Show {
+            id: "show-1".into(),
+            kind: "podcast".into(),
+            title: "Test Pod".into(),
+            feed_url: "https://example.com/pod.xml".into(),
+            updated_at: 1000,
+            ..Default::default()
+        };
+        subcast_core::db::upsert_show(&conn, &show).unwrap();
+        let ep = subcast_core::model::Episode {
+            id: "ep-1".into(),
+            show_id: "show-1".into(),
+            guid: "g1".into(),
+            title: "Episode One".into(),
+            published: Some(2000),
+            duration: Some(60.0),
+            audio_url: Some(ep_audio.into()),
+            ..Default::default()
+        };
+        subcast_core::db::upsert_episodes(&mut conn, &[ep]).unwrap();
+    }
+
+    // Configure WebDAV on Desktop
+    state.set_local_api_key("webdav_password", "p").unwrap();
+    let cfg = WebDavConfig {
+        enabled: true,
+        mode: "webdav".into(),
+        url: dav_url.clone(),
+        remote_dir: "/SipBooks".into(),
+        username: "u".into(),
+        auto_sync: false,
+        on_demand_download: true,
+        ..Default::default()
+    };
+    save_config(&state.book_db.lock(), &cfg).unwrap();
+    let client = build_transport(&cfg, "p").unwrap();
+
+    // Simulate a Mobile v2 device writing:
+    //  1) An EPUB book uploaded with NFD accented filename
+    //  2) Subscription update moving example feed to leaf folder "AI" (no parent info)
+    //  3) Podcast transcript + Chinese translation blob
+    let mobile_id = "22222222222222222222222222222222";
+    let book_bytes = b"PK\x03\x04fake-epub-content-from-iphone";
+    let book_hash = sha256_hex(book_bytes);
+    let nfd_book_name = format!("e\u{0301}clair__{}.epub", &book_hash[..8]);
+    let nfc_book_name = format!("\u{00e9}clair__{}.epub", &book_hash[..8]);
+
+    let mut mob_books = BooksCatalogDomain {
+        version: PROTOCOL_VERSION,
+        updated_hlc: Hlc::new(5000, 0, mobile_id),
+        books: BTreeMap::new(),
+    };
+    mob_books.books.insert(
+        book_hash.clone(),
+        SyncedBookEntry {
+            file_hash: book_hash.clone(),
+            remote_path: nfc_book_name, // references NFC while disk has NFD!
+            file_name: "eclair.epub".into(),
+            format: "epub".into(),
+            file_size: book_bytes.len() as i64,
+            title: "Éclair from iPhone".into(),
+            author: "Mobile Author".into(),
+            added_hlc: Hlc::new(5000, 0, mobile_id),
+            meta_hlc: Hlc::new(5000, 0, mobile_id),
+            ..Default::default()
+        },
+    );
+
+    let mut mob_subs = SubscriptionsDomain {
+        version: PROTOCOL_VERSION,
+        updated_hlc: Hlc::new(5000, 0, mobile_id),
+        ..Default::default()
+    };
+    mob_subs.folders.insert(
+        "AI".into(),
+        SyncedFolder {
+            name: "AI".into(),
+            parent: None, // single-level mobile does not set parent
+            updated_hlc: Hlc::new(5000, 0, mobile_id),
+            ..Default::default()
+        },
+    );
+    let fk = canonical_feed_key("https://example.com/rss.xml");
+    mob_subs.feeds.insert(
+        fk.clone(),
+        SyncedFeed {
+            key: fk,
+            url: "https://example.com/rss.xml".into(),
+            title: "Example Feed".into(),
+            folder: "AI".into(),
+            folder_hlc: Hlc::new(5000, 0, mobile_id),
+            updated_hlc: Hlc::new(5000, 0, mobile_id),
+            ..Default::default()
+        },
+    );
+
+    let mut tr_blob = TranscriptBlob {
+        version: PROTOCOL_VERSION,
+        ep_key: ep_key.clone(),
+        track_id: "tmobile".into(),
+        language: "en".into(),
+        source: "whisper".into(),
+        model_tier: 2,
+        updated_hlc: Hlc::new(5000, 0, mobile_id),
+        cues: vec![TranscriptCue {
+            start: 0.0,
+            end: 3.5,
+            text: "Hello from iPhone".into(),
+            speaker: None,
+        }],
+        ..Default::default()
+    };
+    tr_blob.translations.insert(
+        "zh-CN".into(),
+        TranscriptTranslationTrack {
+            lang: "zh-CN".into(),
+            items: vec!["来自 iPhone 的问候".into()],
+            model_tier: 2,
+            updated_hlc: Hlc::new(5000, 0, mobile_id),
+            ..Default::default()
+        },
+    );
+    let tr_blob_path = transcript_blob_path(&ep_key, "tmobile");
+    let tr_blob_gz = encode_json_gz(&tr_blob).unwrap();
+    let mut mob_tr_idx = TranscriptsIndexDomain {
+        version: PROTOCOL_VERSION,
+        updated_hlc: Hlc::new(5000, 0, mobile_id),
+        entries: BTreeMap::new(),
+    };
+    mob_tr_idx.entries.insert(
+        ep_key.clone(),
+        SyncedTranscriptRef {
+            ep_key: ep_key.clone(),
+            track_id: "tmobile".into(),
+            blob_path: tr_blob_path.clone(),
+            blob_hash: sha256_hex(&tr_blob_gz),
+            language: "en".into(),
+            source: "whisper".into(),
+            cue_count: 1,
+            has_zh: true,
+            model_tier: 2,
+            updated_hlc: Hlc::new(5000, 0, mobile_id),
+            ..Default::default()
+        },
+    );
+
+    state.rt.block_on(async {
+        let _ = client.ensure_root_dir().await;
+        client.ensure_dir(&device_dir(mobile_id)).await.unwrap();
+        client.put_bytes(&nfd_book_name, book_bytes.to_vec(), "application/epub+zip").await.unwrap();
+        client.put_bytes(&tr_blob_path, tr_blob_gz, "application/gzip").await.unwrap();
+        let bgz = encode_json_gz(&mob_books).unwrap();
+        let sgz = encode_json_gz(&mob_subs).unwrap();
+        let tgz = encode_json_gz(&mob_tr_idx).unwrap();
+        let mut domain_hashes = BTreeMap::new();
+        domain_hashes.insert(DOMAIN_BOOKS.into(), sha256_hex(&bgz));
+        domain_hashes.insert(DOMAIN_SUBSCRIPTIONS.into(), sha256_hex(&sgz));
+        domain_hashes.insert(DOMAIN_TRANSCRIPTS_INDEX.into(), sha256_hex(&tgz));
+        client.put_bytes(&device_domain_path(mobile_id, DOMAIN_BOOKS), bgz, "application/gzip").await.unwrap();
+        client.put_bytes(&device_domain_path(mobile_id, DOMAIN_SUBSCRIPTIONS), sgz, "application/gzip").await.unwrap();
+        client.put_bytes(&device_domain_path(mobile_id, DOMAIN_TRANSCRIPTS_INDEX), tgz, "application/gzip").await.unwrap();
+        let manifest = DeviceManifest {
+            protocol_version: PROTOCOL_VERSION,
+            device_id: mobile_id.into(),
+            device_name: "iPhone".into(),
+            platform: "ios".into(),
+            updated_hlc: Hlc::new(5000, 0, mobile_id),
+            domain_hashes,
+            ..Default::default()
+        };
+        client
+            .put_bytes(
+                &device_manifest_path(mobile_id),
+                serde_json::to_vec(&manifest).unwrap(),
+                "application/json",
+            )
+            .await
+            .unwrap();
+    });
+
+    // Run full Desktop sync!
+    state.rt.block_on(webdav_sync_now(&state, true)).unwrap();
+
+    // 1. Verify cloud-only book from iPhone appeared & downloads exact bytes via NFC fallback
+    let discovered = state.book_db.lock().find_by_hash(&book_hash).unwrap().unwrap();
+    assert_eq!(discovered.title, "Éclair from iPhone");
+    assert_eq!(discovered.sync_status, "cloud_only");
+    let dl = state.rt.block_on(ensure_book_downloaded(&state, &discovered.id)).unwrap();
+    assert_eq!(dl.sync_status, "synced");
+    assert_eq!(std::fs::read(&dl.file_path).unwrap(), book_bytes);
+
+    // 2. Verify Desktop kept 2-level folder (AI -> Tech) while moving feed to AI
+    {
+        let db = state.rss_db.lock();
+        let parents = db.get_feed_folder_parents();
+        assert_eq!(parents.get("AI").map(String::as_str), Some("Tech"));
+        let feeds = db.list_personal_feeds().unwrap();
+        assert_eq!(feeds[0].group_name, "AI");
+    }
+
+    // 3. Verify Desktop received podcast transcript + Chinese translation
+    {
+        let conn = state.subcast.db.lock();
+        let tr = subcast_core::db::get_transcript(&conn, "ep-1").unwrap().unwrap();
+        assert_eq!(tr.segments[0].text, "Hello from iPhone");
+        let zh = subcast_core::db::get_blob(&conn, "ep-1", "zh").unwrap().unwrap();
+        assert!(zh.contains("来自 iPhone 的问候"));
+    }
+
+    // 4. Verify encrypted API key backup & restore (excluding sync.* / opencode-session)
+    state.set_local_api_keys(&[("openai", "sk-desktop-test-999"), ("opencode-session", "secret-local")]).unwrap();
+    let preview = crate::sync_v2::webdav_keys_preview(&state).unwrap();
+    assert_eq!(preview["count"], 1);
+    let saved = state.rt.block_on(crate::sync_v2::webdav_keys_save(&state, "my-strong-pass-123")).unwrap();
+    let bundle_id = saved["id"].as_str().unwrap().to_string();
+    state.set_local_api_key("openai", "").unwrap();
+    let listed = state.rt.block_on(crate::sync_v2::webdav_keys_list(&state)).unwrap();
+    assert_eq!(listed["files"].as_array().unwrap().len(), 1);
+    let restored = state.rt.block_on(crate::sync_v2::webdav_keys_restore(&state, &bundle_id, "my-strong-pass-123", false)).unwrap();
+    assert_eq!(restored["added"], 1);
+    assert_eq!(state.local_keys.lock().get("openai").map(String::as_str), Some("sk-desktop-test-999"));
+}

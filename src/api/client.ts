@@ -2139,6 +2139,28 @@ export const sipApi = {
       { items, downloadNow }
     ),
 
+  previewWebDavKeys: () =>
+    rpc<{ count: number; accounts: string[] }>("/books/webdav/keys/preview", {}),
+
+  saveWebDavKeys: (passphrase: string) =>
+    rpc<{ id: string; count: number; createdAt: number; path: string }>(
+      "/books/webdav/keys/save",
+      { passphrase }
+    ),
+
+  listWebDavKeys: () =>
+    rpc<{ files: { id: string; time: number; legacy: boolean }[] }>(
+      "/books/webdav/keys/list",
+      {}
+    ),
+
+  restoreWebDavKeys: (id: string, passphrase: string, legacy = false) =>
+    rpc<{ added: number; skipped: number }>("/books/webdav/keys/restore", {
+      id,
+      passphrase,
+      legacy,
+    }),
+
   attachBookAudio: (bookId: string, audioPath: string) =>
     rpc<BookAudioState>("/books/audio/attach", { bookId, audioPath }),
 

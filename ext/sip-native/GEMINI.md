@@ -1,6 +1,7 @@
 # ext/sip-native/
 > L2 | Parent: ../../AGENTS.md
 
+src/sync_v2.rs: sip-sync-v2 对等双向同步引擎（每设备独占 `_sip/v2/devices/<id>/` + 内容寻址 blobs、无损两级分组、双轨播客/视频字幕与译文、剪藏正文、非本机 AI 配置与 `age` 独立口令加密密钥迁移）。
 src/macos_app_icon.m: 主队列绘制带透明边距的 Dock 图标。
 src/macos_safari.m: 检查当前应用包的内置扩展。通过 SafariServices 查询状态或打开设置。
 src/safari_extension.rs: 仅允许桌面查询状态和打开扩展设置。

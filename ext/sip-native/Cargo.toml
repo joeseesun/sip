@@ -21,6 +21,7 @@ serde_json = "1"
 [dependencies]
 nsh-core = "=0.11.1"
 subcast-core = { path = "../subcast-core" }
+sip-sync-core = { path = "../sip-sync-core" }
 anyhow = "1"
 libloading = "0.8.9"
 tempfile = "3"
