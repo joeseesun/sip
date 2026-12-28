@@ -51,6 +51,7 @@ companionReading.ts: 伴读和字幕共用文楷加载器。共用排版控件�
 companionReadingStyles.ts: 统一侧栏和抽屉的 Markdown 层级、表格滚动与代码换行。设置页复用控件样式。
 companionBrainUI.ts: 伴读窗注入来源页剪藏回调。伴读设置展示排版与全局指令。原位展开输入框并保留选区。侧栏和抽屉共用素白极简常驻 3 Tab（AI 助手 / 笔记 / 生词本）伴读界面。支持 AI 回答 Markdown 渲染、选文译文卡片与快速追问直达 AI 助手（发送后消费引用并智能滚底）、同步 Sip 本机 CLI 与云端模型、升级版 `/` 快捷提示词菜单（与 Sip 桌面端互通，支持实时模糊筛选、分类切换、Enter 发送/Tab 填入、内联新建与跳转管理页）、输入框 `@` 手动引用其他来源的记忆、顶栏用 Lucide Scissors 剪藏当前页、网页划线自动切笔记 Tab 并聚焦发布、所有笔记与划线支持二次确认直接删除并与网页标注联动同步、中文页随时查词与美/英单词发音。
 companionWindow.ts: 识别 Safari 扩展协议。按来源窗口复用独立伴读窗。关闭后释放映射。
+lazyCompanionDrawer.ts: 伴读抽屉的懒加载门面。首次打开才加载，并发只加载一次，失败后可重试。未加载时查询、关闭和划线推送为空操作。
 companionDrawer.ts: 拖动边缘调宽。双击或回车换边。封闭影子树隔离听写和草稿。支持带选文引用打开并传递选文和定位回调。会话跨抽屉开关恢复并跟随当前地址。
 clipReceipt.ts: YouTube 剪藏仅凭单集编号确认成功。ClipDocument 携带可选的正文范围、首发时间、videoUrl/cover 与 X 连续自回复。合并来源页的剪藏请求。回执按保存编号打开，失败在原页重试。
 knowledgeSpotlight.ts: 在网页内检索 Sip 知识库并高亮关键词；Enter/单击在 Sip 客户端直达打开，⌘↵/Ctrl+↵ 打开原网页（无公网链接回退 Sip）。

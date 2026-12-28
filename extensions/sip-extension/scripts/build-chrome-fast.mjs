@@ -1,6 +1,6 @@
 /**
  * [INPUT]: wxt.config.ts、package.json、src/entrypoints/* 与 public/ 静态资源。
- * [OUTPUT]: 同步 Chrome 商店主页与固定指南。基于 esbuild 的极速 Chrome MV3 增量构建器（导出 createFastBuilder 并支持 CLI / --watch / --if-stale / --check）。
+ * [OUTPUT]: 同步 Chrome 商店主页与固定指南。基于 esbuild 的极速 Chrome MV3 增量构建器（导出 createFastBuilder 并支持 CLI / --watch / --if-stale / --check）。另行输出伴读抽屉分包，把 import.meta.env.SAFARI 固定为 false。
  * [POS]: 日常开发与本地 E2E 回归专用快车道；正式发版与 Safari 构建继续走 WXT。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -197,6 +197,7 @@ function makeEsbuildSpecs(outDir) {
     absWorkingDir: EXT_ROOT,
     define: {
       "process.env.NODE_ENV": '"development"',
+      "import.meta.env.SAFARI": "false",
     },
   };
   return [
@@ -250,6 +251,23 @@ cs?.main?.();
         resolveDir: EXT_ROOT,
         loader: "ts",
         sourcefile: "virtual-yt-bootstrap.ts",
+      },
+    },
+    {
+      ...common,
+      format: "iife",
+      outfile: join(outDir, "companion-drawer.js"),
+      banner: {
+        js: "var defineUnlistedScript = function (def) { return typeof def === 'function' ? { main: def } : def; };",
+      },
+      stdin: {
+        contents: `
+import chunk from "./src/entrypoints/companion-drawer.ts";
+chunk?.main?.();
+`,
+        resolveDir: EXT_ROOT,
+        loader: "ts",
+        sourcefile: "virtual-companion-drawer.ts",
       },
     },
     ...UI_PAGES.map((page) => ({

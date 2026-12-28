@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 网页正文、浏览器选区、键鼠事件和本地偏好。
  * [OUTPUT]: 悬浮球可打开网页工具设置。右键临时打开操作条或按选文检索，不改变拖选偏好。固定时轻按 Shift 只更新卡片。选区与 Shift 段落共用笔记卡。轻按 Shift 翻译选文，无选区时按住 300 毫秒才翻译段落，横向滚轮和组合键取消。右键加工不预取译文。Chrome 双击单词独立查词。悬停设置只控制图片按钮。右键译图仍遵守网站开关。换页和网站停用时清除固定卡片。YouTube 视频按单集剪藏。剪藏优先使用站点已核对的摘要、正文范围与首发信息。核对来源后定位指定划线。划词操作条默认关闭，支持开启操作条或即刻译，并响应 Alt+T / Alt+Q / Alt+Enter 选区快捷键与伴读引用。按用户设置和本页临时选择挂载悬浮球。
- * [POS]: 页面入口。停用的网站不向伴读窗交付正文。
+ * [POS]: 页面入口。停用的网站不向伴读窗交付正文。伴读抽屉经懒加载门面在首次打开时加载，Chrome 由后台注入分包。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { buildCleanBilingualHtml, exportToSipEpub, extractReadingContext, openCleanPrintPdf } from "../lib/bilingualExporter";
@@ -12,7 +12,7 @@ import {
 } from "../lib/bilingualPage";
 import { installClipReceipt, youtubeWatchUrl } from "../lib/clipReceipt";
 import { companionSourceKey } from "../lib/companionSessions";
-import { CompanionDrawer } from "../lib/companionDrawer";
+import { LAZY_DRAWER_GLOBAL, LazyCompanionDrawer, type CompanionDrawerCtor } from "../lib/lazyCompanionDrawer";
 import { DifficultAnnotator } from "../lib/difficultAnnotator";
 import { matchesDomain, normalizeHost, toggleDomainInList } from "../lib/domainRules";
 import { FloatingPill } from "../lib/floatingPill";
@@ -78,6 +78,22 @@ function extractPageHtmlForClip() {
     siteName: clean.siteName || siteName,
     excerpt,
   };
+}
+
+// Chrome 由后台按需注入抽屉分包，Safari 仍随内容脚本打包。
+async function loadCompanionDrawer(): Promise<CompanionDrawerCtor> {
+  if (import.meta.env.SAFARI) return (await import("../lib/companionDrawer")).CompanionDrawer;
+  const scope = globalThis as Record<string, unknown>;
+  if (typeof scope[LAZY_DRAWER_GLOBAL] !== "function") {
+    const res = await sendBgMessage<{ ok?: boolean; error?: string }>({
+      type: "SIP_LOAD_CONTENT_CHUNK",
+      chunk: "companion-drawer",
+    });
+    if (!res?.ok) throw new Error(res?.error || "伴读抽屉加载失败，请刷新网页后重试");
+  }
+  const Ctor = scope[LAZY_DRAWER_GLOBAL];
+  if (typeof Ctor !== "function") throw new Error("伴读抽屉加载失败，请刷新网页后重试");
+  return Ctor as CompanionDrawerCtor;
 }
 
 export default defineContentScript({
@@ -183,7 +199,7 @@ export default defineContentScript({
       return text.length <= 18000 ? text : "";
     };
 
-    const drawer = new CompanionDrawer(extractPageContext, () => {
+    const drawer = new LazyCompanionDrawer([extractPageContext, () => {
       void refreshVocab(true);
     }, {
       locate: async (id, url) => locateQuote(id, url),
@@ -193,7 +209,7 @@ export default defineContentScript({
         webHighlights.removeLocalItem(id);
         floatingPill.refresh();
       }
-    });
+    }], loadCompanionDrawer);
 
     const difficult = new DifficultAnnotator((hit) => {
       if (isDisabledOnHost()) return;
@@ -913,6 +929,16 @@ export default defineContentScript({
       sendResponse(payload);
       return undefined;
     };
+    const replyLater = (sendResponse: (r: unknown) => void, promise: Promise<unknown>) => {
+      const settled = promise.catch((err) => ({
+        ok: false,
+        open: false,
+        error: err instanceof Error ? err.message : String(err),
+      }));
+      if (usesPromiseApi) return settled;
+      void settled.then((res) => sendResponse(res));
+      return true;
+    };
 
     api?.runtime?.onMessage.addListener((rawMsg, _sender, sendResponse) => {
       const msg = (rawMsg ?? {}) as Record<string, unknown>;
@@ -1050,19 +1076,17 @@ export default defineContentScript({
         case "TOGGLE_COMPANION_DRAWER": {
           if (isDisabledOnHost()) return reply(sendResponse, { ok: false, open: false });
           if (msg.tab === "ai" || msg.tab === "notes" || msg.tab === "vocab") {
-            drawer.openTab(msg.tab);
-            return reply(sendResponse, { ok: true, open: true });
+            return replyLater(sendResponse, drawer.openTab(msg.tab).then(() => ({ ok: true, open: true })));
           }
           if (!isDisabledOnHost()) {
             const selText = studySelection(location.href);
             if (selText) {
               popover.hide();
-              drawer.openWithQuote(selText, location.href);
-              return reply(sendResponse, { ok: true, open: true, quoted: true });
+              return replyLater(sendResponse, drawer.openWithQuote(selText, location.href)
+                .then(() => ({ ok: true, open: true, quoted: true })));
             }
           }
-          const open = drawer.toggle();
-          return reply(sendResponse, { ok: true, open });
+          return replyLater(sendResponse, drawer.toggle().then((open) => ({ ok: true, open })));
         }
         case "READ_SELECTION_FOR_ASK": {
           if (isDisabledOnHost()) return reply(sendResponse, { ok: true, text: "", url: location.href });
@@ -1079,8 +1103,8 @@ export default defineContentScript({
             ...(typeof msg.question === "string" && msg.question.trim() ? { question: msg.question.trim() } : {}),
           };
           popover.hide();
-          drawer.openWithQuote(text, location.href, Object.keys(handoff).length ? handoff : undefined);
-          return reply(sendResponse, { ok: true, open: true, quoted: Boolean(text) });
+          return replyLater(sendResponse, drawer.openWithQuote(text, location.href, Object.keys(handoff).length ? handoff : undefined)
+            .then(() => ({ ok: true, open: true, quoted: Boolean(text) })));
         }
         case "TOGGLE_SPOTLIGHT": {
           if (msg.fromMenu && isDisabledOnHost()) return reply(sendResponse, { ok: false });

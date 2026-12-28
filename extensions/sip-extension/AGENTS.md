@@ -5,7 +5,7 @@ README.md: 构建和安装双端扩展，说明悬浮球的开启和恢复、听
 package.json: 固定 markdown-it 与 highlight.js。声明扩展版本、Safari 构建修订号以及 Chrome、Safari 和 Node 测试入口。
 package-lock.json: 锁定 npm ci 的依赖版本和完整性摘要。
 tsconfig.json: 继承 WXT 类型，允许运行时导入 TypeScript 测试依赖。
-wxt.config.ts: Chrome 工具栏右键标题指向 Sip 商店页。为 Safari 后台和内容脚本写入 UTF-8 BOM。允许网页抽屉加载随包的文楷。按浏览器声明权限和命令。只在 Chrome 声明侧边栏。
+wxt.config.ts: 正式构建压缩脚本。Chrome 声明 scripting 以注入伴读抽屉分包。Chrome 工具栏右键标题指向 Sip 商店页。为 Safari 后台和内容脚本写入 UTF-8 BOM。允许网页抽屉加载随包的文楷。按浏览器声明权限和命令。只在 Chrome 声明侧边栏。
 src/entrypoints/: [浏览器入口](src/entrypoints/AGENTS.md)。连接网页、工具栏、原生侧边栏和后台。
 src/lib/: [扩展业务模块](src/lib/AGENTS.md)。负责正文、学习交互和本机桥接。
 public/about/: 随包分发与 Sip 桌面端一致的公众号与赞赏二维码（供关于页双卡片展示）。
@@ -18,7 +18,7 @@ public/yt-hook.js: 从网页播放器向隔离内容脚本转发字幕数据。
 scripts/check-manifest.mjs: 核对 Chrome 商店主页。校验 Safari 脚本编码标记。检查设置页与独立伴读窗入口。核对固定指南仅随 Chrome 打包。核对浏览器和 Safari 宿主的 manifest、工具栏倍率和 PNG 实际尺寸。
 scripts/package-chrome.mjs: 按固定顺序和时间戳打包 Chrome ZIP。
 scripts/package-safari.sh: 在支持的系统与 SDK 上验证内嵌脚本的原生消息回执。按版本和构建修订号生成宿主与扩展的统一构建号。核对桌面图标、引导图与 Safari 宿主。比对 WXT 产物与内嵌资源。显式选项启用公证或安装。
-scripts/build-chrome-fast.mjs: 同步 Chrome 商店主页。基于 esbuild 的 Chrome MV3 增量快构器（热重构 ~12ms），支持 --watch / --if-stale / --check。
+scripts/build-chrome-fast.mjs: 同步 Chrome 商店主页。另行输出伴读抽屉分包。基于 esbuild 的 Chrome MV3 增量快构器（热重构 ~12ms），支持 --watch / --if-stale / --check。
 scripts/cdp-client.mjs: 零依赖 CDP WebSocket 客户端（Node 24 原生 WebSocket），供开发守护进程与控制 CLI 共用。
 scripts/chrome-dev.mjs: 常驻隔离 Chromium + 内置 Mock Sip 桥接/夹具服务 + 增量热重载守护进程。
 scripts/chrome-ctl.mjs: 零冷启直连常驻 Chromium 的控制 CLI（status / reload / open / eval / screenshot / stop）。
@@ -43,6 +43,7 @@ tests/cloudTts.node.ts: 验证各服务的鉴权、请求、音频与错误边�
 tests/cloud_tts_e2e.py: 用回环接口验证试听、后台唤醒、正文、双语、选文和密钥隔离。
 tests/local_voice_e2e.py: 通过模拟任务验证无字幕启动、失败重试、取消和时间轴回填。
 tests/translationLayout.node.ts: 验证推文空行、网页换行、分批还原、缺译重试和笔记快照。
+tests/lazyCompanionDrawer.node.ts: 验证抽屉未打开前不加载分包、并发只加载一次和失败重试。
 tests/core.node.ts: 核对双击单词翻译默认开启、悬停译图和三空格翻译的新装与升级默认。覆盖新装和升级的悬浮球偏好、连接码、翻译、字幕、划词和域名规则。
 tests/clip-benchmark/: [网页快照与剪藏回放](tests/clip-benchmark/AGENTS.md)。独立安装评测依赖。
 tests/siteAdapters.node.ts: 验证 X 两种帖子结构、元数据来源和连续回复。核对文章排版和外链清理。

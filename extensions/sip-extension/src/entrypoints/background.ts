@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Chrome 安装事件、浏览器命令、右键菜单和扩展页消息。
- * [OUTPUT]: 悬浮球直达网页工具设置。右键开关同步划词操作条与悬浮球。页面动作发往原标签。选文笔记和加工菜单仅打开来源页卡片。翻译或剪藏成功后标记一次性固定提醒。校验朗读消息来源。仅按已选配置合成。校验 YouTube 视频来源后导入单集，不启动听写。仅扩展弹窗可请求下载模型。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。按来源窗口复用 Safari 独立伴读窗。管理侧栏麦克风授权弹窗与设置跳转。
+ * [OUTPUT]: 悬浮球直达网页工具设置。右键开关同步划词操作条与悬浮球。页面动作发往原标签。选文笔记和加工菜单仅打开来源页卡片。翻译或剪藏成功后标记一次性固定提醒。校验朗读消息来源。仅按已选配置合成。校验 YouTube 视频来源后导入单集，不启动听写。仅扩展弹窗可请求下载模型。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。按来源窗口复用 Safari 独立伴读窗。管理侧栏麦克风授权弹窗与设置跳转。Chrome 按内容脚本请求把伴读抽屉分包注入到来源标签和框架。
  * [POS]: 分派内容脚本和扩展弹窗请求，复用本机桥接。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -406,6 +406,24 @@ function closeOpenSidePanel(source?: SourceTab): boolean {
 
 function validBrowserId(value?: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+// 内容脚本首包之外的分包，只注入到发起请求的标签和框架。
+const CONTENT_CHUNKS: Record<string, string> = { "companion-drawer": "companion-drawer.js" };
+
+async function injectContentChunk(
+  chunk: unknown,
+  sender?: { tab?: SourceTab; frameId?: number },
+): Promise<{ ok: boolean; error?: string }> {
+  const file = typeof chunk === "string" && Object.hasOwn(CONTENT_CHUNKS, chunk) ? CONTENT_CHUNKS[chunk] : undefined;
+  const tabId = sender?.tab?.id;
+  type Scripting = { executeScript?: (inj: { target: { tabId: number; frameIds?: number[] }; files: string[] }) => Promise<unknown> };
+  const scripting = (globalThis as { chrome?: { scripting?: Scripting } }).chrome?.scripting;
+  if (!file || !validBrowserId(tabId) || !scripting?.executeScript) {
+    return { ok: false, error: "伴读抽屉加载失败，请刷新网页后重试" };
+  }
+  await scripting.executeScript({ target: { tabId, frameIds: [sender?.frameId ?? 0] }, files: [file] });
+  return { ok: true };
 }
 
 async function sendToTab(message: Record<string, unknown>, source?: SourceTab): Promise<unknown> {
@@ -1340,6 +1358,8 @@ const selectionEngineOnly =
       if (await companionWindows.open(windowId)) return { ok: true, mode: "window" };
       return openCompanionBrain(tab, false, "ai");
     }
+    case "SIP_LOAD_CONTENT_CHUNK":
+      return await injectContentChunk(msg.chunk, sender);
     case "SIP_OPEN_COMPANION":
       return await openCompanionBrain(
         sender?.tab ?? {

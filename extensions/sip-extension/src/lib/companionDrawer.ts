@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 内容脚本提供网页上下文，窗口地址随页内导航变化。
  * [OUTPUT]: 支持拖动调宽和双击换边。封闭影子树隔离听写和草稿。重开时恢复原来源会话。助理从当前页取选文并定位已存划线。
- * [POS]: Safari 等无原生侧栏的浏览器使用此抽屉。只在打开期间观察当前地址。
+ * [POS]: Safari 等无原生侧栏的浏览器使用此抽屉。只在打开期间观察当前地址。内容脚本经 lazyCompanionDrawer 按需加载。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { COMPANION_STYLES, mountCompanionBrainUI, type CompanionTab } from "./companionBrainUI.ts";
