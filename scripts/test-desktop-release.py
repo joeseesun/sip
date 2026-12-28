@@ -1,6 +1,6 @@
 """
 [INPUT]: 独立目录、模拟的 Rust 工具链、GitHub 任务和 Apple 工具、NSH 编译记录、微型安装包和 macOS 签名工具。
-[OUTPUT]: 核对嵌入的 Safari 身份、构建号和权限。核对 NSH 的精确版本。隔离不同候选版本的原生程序。核查 macOS 符号工具的动态库路径。验证 NSH 首次解析和热缓存的版本一致。用 Bash 验证制镜、签名和公证失败立即停止。核验麦克风权限与本地化、缓存、临时下载隔离、版本、源码提交和跨进程续跑。
+[OUTPUT]: 核对嵌入的 Safari 身份、构建号和权限。核对 NSH 的精确版本。隔离不同候选版本的原生程序。核查 macOS 符号工具的动态库路径。验证 NSH 首次解析和热缓存的版本一致。用 Bash 验证公证上传超时只切换一次端点。制镜、签名和公证失败停止移交。核验麦克风权限与本地化、缓存、临时下载隔离、版本、源码提交和跨进程续跑。
 [POS]: 与 test-sync-release.py 分别覆盖公开之前和之后的发布流程。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
@@ -509,6 +509,20 @@ xcrun() {
   if [[ "$3" == *.dmg ]]; then kind=dmg; fi
   case "$1 $2" in
     "notarytool submit")
+      if [[ "$kind" == app && "$FAIL" == timeout-* ]]; then
+        step submit-app
+        if [[ "$FAIL" == timeout-wait ]]; then echo "HTTPClientError.deadlineExceeded"; return 1; fi
+        if [[ "$*" != "notarytool submit $3 --keychain-profile mock --wait --no-s3-acceleration" ]]; then
+          echo "Error: abortedUpload(resumeRequest: mock-secret, error: HTTPClientError.deadlineExceeded)"
+          return 1
+        fi
+        step fallback
+        case "$FAIL" in
+          timeout-ok) echo "status: Accepted"; return 0 ;;
+          timeout-invalid) echo "status: Invalid"; return 0 ;;
+          timeout-twice) echo "Error: abortedUpload(mock-secret, error: HTTPClientError.deadlineExceeded)"; return 1 ;;
+        esac
+      fi
       if ! step "submit-$kind"; then
         echo "Error: No Keychain password item found for profile: mock" >&2
         return 69
@@ -542,14 +556,25 @@ step handoff
                 env={"PATH": str(tools), "HOME": tmp, "TMPDIR": tmp, "FAIL": fail},
             )
             trace = (root / "steps").read_text().splitlines()
-            self.assertEqual(result.returncode, 1 if fail else 0, (trace, result.stderr))
+            failed = fail not in ("", "timeout-ok")
+            self.assertEqual(result.returncode, int(failed), (trace, result.stderr))
             self.assertFalse((root / "out/dmg-stage-x86_64").exists())
             self.assertFalse((root / "out/Sip.tar.gz.part").exists())
             if fail == "archive":
                 self.assertFalse((root / "out/Sip.tar.gz").exists())
-            self.assertEqual((root / "out/Sip-macos-x86_64.dmg").exists(), not fail)
-            self.assertEqual((root / "out/Sip-1.0-macos-x86_64.dmg").exists(), not fail)
+            self.assertEqual((root / "out/Sip-macos-x86_64.dmg").exists(), not failed)
+            self.assertEqual((root / "out/Sip-1.0-macos-x86_64.dmg").exists(), not failed)
             return trace, result.stderr
+
+    def test_retry_only_interrupted_upload_once(self):
+        initial = self.steps[:2]
+        retry = initial + ["submit-app", "fallback"]
+        for reason, expected in [("wait", initial), ("twice", retry), ("invalid", retry),
+                                 ("ok", retry + self.steps[2:])]:
+            with self.subTest(reason=reason):
+                trace, error = self.finish("timeout-" + reason)
+                self.assertEqual(trace, expected)
+                self.assertNotIn("mock-secret", error)
 
     def test_locked_keychain_stops_before_stapling(self):
         trace, error = self.finish("submit-dmg")

@@ -296,6 +296,9 @@ SIP_WAIT_FOR_DESKTOP=1 ./scripts/release.sh app "$VERSION" "$NOTES" --notes-en "
 ## 六、事故排查与回滚指南
 
 1. **Apple 公证中断或复核**：
+   如果分片上传返回 `abortedUpload` 和 `HTTPClientError.deadlineExceeded`，脚本关闭 S3 传输加速重传一次。
+   等待审核超时或公证被拒时不自动重传。先核对提交编号。只有退出码为零且状态为 `Accepted` 才能装订。
+
    ```sh
    xcrun notarytool history --keychain-profile "notary"
    xcrun notarytool log <submission-id> --keychain-profile "notary"
