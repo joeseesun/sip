@@ -1,6 +1,6 @@
 /**
  * [INPUT]: companionReading 提供与侧栏同步的排版控件。扩展本地设置、Sip 本机桥接状态、AI 模型目录、本机语音清单与云端 ASR、TTS 配置。
- * [OUTPUT]: 英语与网页工具分区挂载 X 分组（常用 @、浏览量、传播表现与常用联系人），#x-tools 直达该分组。一键安装 NeuTTS，下载期间保留原有声音。 说明 Shift 选文翻译和操作条笔记、加工入口。双击单词翻译独立于拖选。区分悬停译图入口与右键操作。Safari 在设置内修改快捷键并分别说明网站与系统授权。区分视频整体缩放和逐行字号。渲染双栏设置页：支持乔木剪藏式可编辑三连击快捷键（默认 t/b/s/h）、Sip 桌面端式 AI 三分页（模型与 CLI + 拉取模型弹窗 / 6 场景分配 / 角色与排版）、ASR 弹窗与云端朗读服务选择。
+ * [OUTPUT]: 英语与网页工具分区挂载 X 分组（常用 @、浏览量、传播表现与常用联系人），#x-tools 直达该分组。一键安装 NeuTTS，下载期间保留原有声音。说明轻按 Shift 译选文、按住译段落和操作条笔记、加工入口。双击单词翻译独立于拖选。区分悬停译图入口与右键操作。Safari 在设置内修改快捷键并分别说明网站与系统授权。区分视频整体缩放和逐行字号。渲染双栏设置页：支持乔木剪藏式可编辑三连击快捷键（默认 t/b/s/h）、Sip 桌面端式 AI 三分页（模型与 CLI + 拉取模型弹窗 / 6 场景分配 / 角色与排版）、ASR 弹窗与云端朗读服务选择。
  * [POS]: 未安装的旧朗读模型按需展开。Sip 浏览器扩展独立设置页入口控制器。严禁原生 alert/confirm/prompt/title、左竖线、悬停抖动或 AI 闪烁星星图标。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -1486,7 +1486,7 @@ function renderTranslation(): string {
           </div>
         </div>
         <div class="item">
-          <div class="item-info"><span class="item-label">Shift 翻译</span><span class="item-desc">轻按 Shift 翻译选文或鼠标所在段落。固定卡片后可原位切换段落。</span></div>
+          <div class="item-info"><span class="item-label">Shift 翻译</span><span class="item-desc">轻按 Shift 翻译选文。按住 Shift 翻译鼠标所在段落，按住时移动鼠标可继续翻译。固定卡片后轻按即可原位换段。</span></div>
           <input type="checkbox" class="toggle" data-toggle="shiftHoverParagraph" ${settings.shiftHoverParagraph ? "checked" : ""} />
         </div>
         <div class="item">

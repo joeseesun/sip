@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 页面、后台和 Sip 桌面桥接的消息约定。
- * [OUTPUT]: voicePokkaSpeaker 与 voiceNeuSpeaker 独立保存音色。独立保存 NeuTTS 安装意图和音色。 声明选文笔记和加工操作。Chrome 默认开启双击单词翻译，关闭悬停译图。约定字幕时间标记与播放器样式。声明伴读字体、字号、行高和段距。声明本机语音偏好、默认隐藏的悬浮球、默认关闭的划词操作条、独立划词引擎和桥接响应。网页划线带回外部编号，区分可改译的原文。
+ * [OUTPUT]: voicePokkaSpeaker 与 voiceNeuSpeaker 独立保存音色。独立保存 NeuTTS 安装意图和音色。声明选文笔记和加工操作。Chrome 默认开启双击单词翻译。两端新装默认关闭悬停译图和三连空格输入翻译。记录首次选中外文的提示是否看过。约定字幕时间标记与播放器样式。声明伴读字体、字号、行高和段距。声明本机语音偏好、默认隐藏的悬浮球、默认关闭的划词操作条、独立划词引擎和桥接响应。网页划线带回外部编号，区分可改译的原文。
  * [POS]: 为扩展入口和业务模块提供共享类型。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -138,6 +138,7 @@ export interface ExtSettings {
   bilingualStyle: BilingualStyle;
   bilingualDisplayMode: BilingualDisplayMode;
   shiftHoverParagraph: boolean;
+  selectionHintSeen: boolean;
   showFloatingPill: boolean;
   floatingPillTop: number;
   hiddenPillDomains: string[];
@@ -210,18 +211,19 @@ export const DEFAULT_EXT_SETTINGS: ExtSettings = {
   bilingualStyle: "subtle",
   bilingualDisplayMode: "bilingual",
   shiftHoverParagraph: true,
+  selectionHintSeen: false,
   showFloatingPill: false,
   floatingPillTop: 42,
   hiddenPillDomains: [],
   offlineFallbackEnabled: false,
   vocabHighlightEnabled: true,
   webHighlightsEnabled: true,
-  showImageTranslateOnHover: import.meta.env?.SAFARI === true,
+  showImageTranslateOnHover: false,
   smartMergeCaptions: true,
   englishLevel: "off",
   flashcardAutoSpeak: true,
   difficultMode: "inline",
-  inputTranslateEnabled: true,
+  inputTranslateEnabled: false,
   hoverModifier: "alt",
   youtubeDualSubEnabled: true,
   youtubeBlurZh: false,

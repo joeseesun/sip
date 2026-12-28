@@ -1,6 +1,6 @@
 """
 [INPUT]: Rust 隔离剪藏用例通过标准输入发来临时回环端口和令牌。复用 reading_e2e 的合成文章和鼠标操作。
-[OUTPUT]: 可选回放公开快照。验证正文范围握手和公式去重。验证 Shift 翻译、双引擎选译、改译和剪藏回读。Rust 对照 SQLite、Markdown 和待打开队列。
+[OUTPUT]: 可选回放公开快照。验证正文范围握手和公式去重。验证按住 Shift 翻译段落、双引擎选译、改译和剪藏回读。Rust 对照 SQLite、Markdown 和待打开队列。
 [POS]: 仅显式验收时加载已构建的 MV3 包。只模拟段落和选文译文，禁用自动配对和外部网络。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -137,8 +137,9 @@ def check_article(page, cdp, url, committed, opened, evidence):
     expect(page.get_by_role("button", name="Sip 快捷菜单")).to_be_visible()
     paragraph = page.locator("#quote-block")
     paragraph.hover()
-    page.keyboard.press("Shift")
+    page.keyboard.down("Shift")
     expect(paragraph.locator(".sip-ext-tr")).to_have_text(SHIFT_RESULT)
+    page.keyboard.up("Shift")
     page.screenshot(path=evidence / "00-shift.png")
     drag_text(page, page.locator("#quote-second"), QUOTE)
     card = page.get_by_role("dialog", name="Sip 语境查词与高亮")

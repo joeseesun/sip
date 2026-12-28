@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 后台请求参数、Sip 桥接状态、独立账号配置、本地存储与词典。
  * [OUTPUT]: 本地笔记写入回执标明独立存储。统一能力路由：连上 Sip 优先走桌面端（并按需触发 offlineSync）；离线时按「OAuth → 主流 API → 折叠本机模型 → 显式授权免费翻译/本地词典/Markdown 剪藏」优雅降级。
- * [POS]: background.ts 唯一的能力分发层，严禁后台轮询或多端口扫描，严格守住零静默外发红线。
+ * [POS]: 并发状态查询合并为一次握手，失效后的迟到结果不写缓存。background.ts 唯一的能力分发层，严禁后台轮询或多端口扫描，严格守住零静默外发红线。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { ClipDocument, ClipResult } from "../clipReceipt.ts";
@@ -97,8 +97,28 @@ import {
 let cachedBridge: { ts: number; status: BridgeStatus } | null = null;
 const BRIDGE_CACHE_MS = 10_000;
 
+let bridgeInflight: Promise<BridgeStatus> | null = null;
+let bridgeGen = 0;
+
 export function invalidateBridgeCache(): void {
   cachedBridge = null;
+  bridgeInflight = null;
+  bridgeGen += 1;
+}
+
+// 打开网页时生词、划线和偏好会同时查询状态。合并成一次握手，失效后的迟到结果不写缓存。
+async function fetchBridgeStatusShared(): Promise<BridgeStatus> {
+  const gen = bridgeGen;
+  if (!bridgeInflight) {
+    const p = getBridgeStatus();
+    bridgeInflight = p;
+    void p.finally(() => {
+      if (bridgeInflight === p) bridgeInflight = null;
+    }).catch(() => {});
+  }
+  const status = await bridgeInflight;
+  if (gen === bridgeGen) cachedBridge = { ts: Date.now(), status };
+  return status;
 }
 
 function formatModeLabel(mode: StandaloneMode, active?: StandaloneProviderAccount): string {
@@ -115,8 +135,7 @@ export async function getRuntimeStatus(force = false): Promise<BridgeStatus> {
   if (!force && cachedBridge && now - cachedBridge.ts < BRIDGE_CACHE_MS) {
     bridge = cachedBridge.status;
   } else {
-    bridge = await getBridgeStatus();
-    cachedBridge = { ts: now, status: bridge };
+    bridge = await fetchBridgeStatusShared();
   }
   const pending = await getPendingSyncCount();
   if (bridge.connected) {

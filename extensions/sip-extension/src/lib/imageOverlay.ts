@@ -1,7 +1,7 @@
 /**
  * [INPUT]: cardControls 提供共享控件样式。floatingCard 提供视口定位和手势。storage.ts 转发图片地址。types.ts 定义视觉解读响应。
  * [OUTPUT]: ImageOverlay 保留固定位置、复制与保存笔记。新请求替换旧结果。
- * [POS]: 悬停入口默认隐藏。右键译图独立可用。视觉模型请求交给后台。
+ * [POS]: 悬停入口默认隐藏，关闭时不监听鼠标移动。右键译图独立可用。视觉模型请求交给后台。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { CARD_CONTROLS_CSS } from "./cardControls.ts";
@@ -38,33 +38,33 @@ export class ImageOverlay {
   private activeImg: HTMLImageElement | null = null;
   private hideTimer: number | null = null;
 
+  private readonly onMouseMove = (ev: MouseEvent): void => {
+    const target = ev.target as Element | null;
+    if (target?.closest?.(`#${PILL_HOST_ID}, #${RESULT_HOST_ID}`)) {
+      if (this.hideTimer !== null) {
+        window.clearTimeout(this.hideTimer);
+        this.hideTimer = null;
+      }
+      return;
+    }
+    if (isEligibleImage(target)) {
+      if (this.hideTimer !== null) {
+        window.clearTimeout(this.hideTimer);
+        this.hideTimer = null;
+      }
+      if (this.activeImg !== target) {
+        this.activeImg = target;
+        this.showPill(target);
+      }
+    } else if (this.pillHost && this.hideTimer === null) {
+      this.hideTimer = window.setTimeout(() => {
+        this.hideTimer = null;
+        this.hidePill();
+      }, 350);
+    }
+  };
+
   constructor() {
-    document.addEventListener("mousemove", (ev) => {
-      if (!this.hoverEnabled) return;
-      const target = ev.target as Element | null;
-      if (target?.closest?.(`#${PILL_HOST_ID}, #${RESULT_HOST_ID}`)) {
-        if (this.hideTimer !== null) {
-          window.clearTimeout(this.hideTimer);
-          this.hideTimer = null;
-        }
-        return;
-      }
-      if (isEligibleImage(target)) {
-        if (this.hideTimer !== null) {
-          window.clearTimeout(this.hideTimer);
-          this.hideTimer = null;
-        }
-        if (this.activeImg !== target) {
-          this.activeImg = target;
-          this.showPill(target);
-        }
-      } else if (this.pillHost && this.hideTimer === null) {
-        this.hideTimer = window.setTimeout(() => {
-          this.hideTimer = null;
-          this.hidePill();
-        }, 350);
-      }
-    });
     document.addEventListener(
       "mousedown",
       (ev) => {
@@ -90,8 +90,15 @@ export class ImageOverlay {
   }
 
   setHoverEnabled(enabled: boolean): void {
+    if (enabled === this.hoverEnabled) return;
     this.hoverEnabled = enabled;
-    if (!enabled) this.hidePill();
+    // 悬停入口默认关闭。关闭时不挂 mousemove，避免每次移动鼠标都读图片尺寸。
+    if (enabled) {
+      document.addEventListener("mousemove", this.onMouseMove, { passive: true });
+    } else {
+      document.removeEventListener("mousemove", this.onMouseMove);
+      this.hidePill();
+    }
   }
 
   private hidePill(): void {

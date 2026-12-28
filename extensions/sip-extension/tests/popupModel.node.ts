@@ -1,12 +1,17 @@
 /**
  * [INPUT]: 页面语言采样文本、docLang 与弹窗场景状态输入。
- * [OUTPUT]: 验证中/外文判定边界与五类场景优先级。
+ * [OUTPUT]: 验证中/外文判定边界与五类场景优先级。核对快捷键缺失判定与只提示一次。
  * [POS]: 方案 1 弹窗场景模型纯函数单测。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyPageLanguage, resolvePopupScene } from "../src/lib/popupModel.ts";
+import {
+  classifyPageLanguage,
+  missingCoreShortcuts,
+  resolvePopupScene,
+  shortcutNoticeDecision,
+} from "../src/lib/popupModel.ts";
 
 test("classifyPageLanguage 准确区分纯英文、纯中文、含术语中文与极短文本回退", () => {
   assert.equal(
@@ -54,4 +59,19 @@ test("resolvePopupScene 严格遵守 disabled > pdf > video > zh-article > forei
     resolvePopupScene({ isDisabled: false, hasPdf: false, connected: true, isVideo: false, pageLang: "non-zh" }),
     "foreign-article",
   );
+});
+
+test("核心快捷键提示：Sip 内自定义不算缺失，同一批缺失只提示一次", () => {
+  const live = { "toggle-bilingual": "⌥⇧T", "clip-page": "", "open-companion": "" };
+  assert.deepEqual(missingCoreShortcuts(live), ["clip-page", "open-companion"]);
+  assert.deepEqual(missingCoreShortcuts(live, { "clip-page": "Ctrl+S" }), ["open-companion"]);
+  assert.deepEqual(missingCoreShortcuts(live, { "clip-page": "Ctrl+S", "open-companion": "" }), []);
+
+  const first = shortcutNoticeDecision(["clip-page", "open-companion"], undefined);
+  assert.deepEqual(first, { show: true, next: "clip-page,open-companion" });
+  assert.equal(shortcutNoticeDecision(["clip-page", "open-companion"], first.next).show, false);
+  assert.deepEqual(shortcutNoticeDecision(["open-companion"], first.next), { show: false, next: "open-companion" });
+  assert.equal(shortcutNoticeDecision(["toggle-bilingual", "open-companion"], "open-companion").show, true);
+  assert.deepEqual(shortcutNoticeDecision([], "open-companion"), { show: false, next: null });
+  assert.equal(shortcutNoticeDecision(["open-companion"], null).show, true);
 });

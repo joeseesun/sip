@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 浏览器扩展运行时、local 存储和默认设置。
- * [OUTPUT]: 描述右键开关的选中状态与更新接口。watchSettings 监听本地偏好更新。Chrome 默认开启双击单词翻译。忽略旧版自动写入的悬停译图选项。串行合并设置补丁，规范默认关闭的悬浮球与划词操作条。X 常用 @ 与浏览量默认开启，传播表现默认关闭。
+ * [OUTPUT]: 描述右键开关的选中状态与更新接口。watchSettings 监听本地偏好更新。Chrome 默认开启双击单词翻译。忽略旧版自动写入的悬停译图选项，Safari 旧偏好沿用开启。旧版偏好缺少三空格翻译时沿用开启，新装默认关闭。旧版偏好视为已看过外文选区提示。串行合并设置补丁，规范默认关闭的悬浮球与划词操作条。X 常用 @ 与浏览量默认开启，传播表现默认关闭。
  * [POS]: 统一处理 Chrome 与 Safari 的存储和消息接口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -74,11 +74,18 @@ export async function loadSettings(): Promise<ExtSettings> {
     const saved = raw?.[STORAGE_KEY] as (Partial<ExtSettings> & { imageTranslateHover?: unknown }) | undefined;
     if (!saved || typeof saved !== "object") return { ...DEFAULT_EXT_SETTINGS };
     // Chrome 旧版保存任意偏好都会写入 imageTranslateHover，只有新开关代表主动开启。
+    // Safari 旧版默认开启悬停译图，已有偏好的用户沿用旧默认。
     const { imageTranslateHover, ...prefs } = saved;
-    const legacyHover = DEFAULT_EXT_SETTINGS.showImageTranslateOnHover && imageTranslateHover !== false;
+    const legacyHover = import.meta.env?.SAFARI === true && imageTranslateHover !== false;
     return {
       ...DEFAULT_EXT_SETTINGS,
       ...prefs,
+      // 新装默认关闭三空格翻译。旧版保存的偏好缺少此项时沿用当时的开启默认。
+      inputTranslateEnabled: prefs.inputTranslateEnabled === undefined
+        ? true
+        : prefs.inputTranslateEnabled === true,
+      // 首次选中外文的提示只给新装用户。旧版偏好缺少此项，视为已熟悉用法。
+      selectionHintSeen: prefs.selectionHintSeen !== false,
       showImageTranslateOnHover: prefs.showImageTranslateOnHover === undefined
         ? legacyHover
         : prefs.showImageTranslateOnHover === true,

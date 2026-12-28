@@ -1,7 +1,7 @@
 /**
  * [INPUT]: Chrome 安装事件、浏览器命令、右键菜单和扩展页消息。
- * [OUTPUT]: 悬浮球直达网页工具设置。右键开关同步划词操作条与悬浮球。页面动作发往原标签。选文笔记和加工菜单仅打开来源页卡片。翻译或剪藏成功后标记一次性固定提醒。校验朗读消息来源。仅按已选配置合成。校验 YouTube 视频来源后导入单集，不启动听写。仅扩展弹窗可请求下载模型。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。按来源窗口复用 Safari 独立伴读窗。管理侧栏麦克风授权弹窗与设置跳转。串行读写 X 常用 @ 通讯录。
- * [POS]: 分派内容脚本和扩展弹窗请求，复用本机桥接。
+ * [OUTPUT]: 悬浮球直达网页工具设置。右键开关同步划词操作条与悬浮球。页面动作发往原标签。选文笔记和加工菜单仅打开来源页卡片。翻译或剪藏成功后标记一次性固定提醒。校验朗读消息来源，允许任意框架的内容脚本发起。SIP_RELAY_DISPLAY_MODE 把顶层翻译模式转发给同标签全部框架。仅按已选配置合成。校验 YouTube 视频来源后导入单集，不启动听写。仅扩展弹窗可请求下载模型。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。按来源窗口复用 Safari 独立伴读窗。管理侧栏麦克风授权弹窗与设置跳转。Chrome 按内容脚本请求把伴读抽屉分包注入到来源标签和框架。串行读写 X 常用 @ 通讯录。
+ * [POS]: 分派内容脚本和扩展弹窗请求，复用本机桥接。多标签同时读取生词索引时共用一次请求。外文提示的已看标记只做轻量广播。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { activeSource, createCompanionWindows, safariExtension } from "../lib/companionWindow.ts";
@@ -345,13 +345,31 @@ function storePendingQuote(tabId: number, url: string, quote: string, handoff?: 
   }
 }
 
+let vocabInflight: Promise<VocabIndexResponse> | null = null;
+let vocabGen = 0;
+
+function invalidateVocabCache(): void {
+  vocabCache = null;
+  vocabInflight = null;
+  vocabGen += 1;
+}
+
+// 多个标签同时加载时共用一次生词索引请求。写入生词后的迟到旧结果不进缓存。
 async function getVocabIndexCached(force = false): Promise<VocabIndexResponse> {
-  const now = Date.now();
-  if (!force && vocabCache && now - vocabCache.ts < VOCAB_CACHE_TTL_MS) {
+  if (!force && vocabCache && Date.now() - vocabCache.ts < VOCAB_CACHE_TTL_MS) {
     return vocabCache.data;
   }
-  const data = await routedVocabIndex(false);
-  vocabCache = { ts: now, data };
+  if (force) invalidateVocabCache();
+  const gen = vocabGen;
+  if (!vocabInflight) {
+    const p = routedVocabIndex(false);
+    vocabInflight = p;
+    void p.finally(() => {
+      if (vocabInflight === p) vocabInflight = null;
+    }).catch(() => {});
+  }
+  const data = await vocabInflight;
+  if (gen === vocabGen) vocabCache = { ts: Date.now(), data };
   return data;
 }
 
@@ -408,6 +426,24 @@ function closeOpenSidePanel(source?: SourceTab): boolean {
 
 function validBrowserId(value?: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+// 内容脚本首包之外的分包，只注入到发起请求的标签和框架。
+const CONTENT_CHUNKS: Record<string, string> = { "companion-drawer": "companion-drawer.js" };
+
+async function injectContentChunk(
+  chunk: unknown,
+  sender?: { tab?: SourceTab; frameId?: number },
+): Promise<{ ok: boolean; error?: string }> {
+  const file = typeof chunk === "string" && Object.hasOwn(CONTENT_CHUNKS, chunk) ? CONTENT_CHUNKS[chunk] : undefined;
+  const tabId = sender?.tab?.id;
+  type Scripting = { executeScript?: (inj: { target: { tabId: number; frameIds?: number[] }; files: string[] }) => Promise<unknown> };
+  const scripting = (globalThis as { chrome?: { scripting?: Scripting } }).chrome?.scripting;
+  if (!file || !validBrowserId(tabId) || !scripting?.executeScript) {
+    return { ok: false, error: "伴读抽屉加载失败，请刷新网页后重试" };
+  }
+  await scripting.executeScript({ target: { tabId, frameIds: [sender?.frameId ?? 0] }, files: [file] });
+  return { ok: true };
 }
 
 async function sendToTab(message: Record<string, unknown>, source?: SourceTab): Promise<unknown> {
@@ -731,7 +767,7 @@ async function handleMessage(
       const api = getChromeExtApi();
       const id = api.chrome?.runtime?.id ?? api.browser?.runtime?.id;
       const page = sender?.url && new URL(sender.url);
-      const content = page && /^https?:$/.test(page.protocol) && sender?.tab?.id != null && sender.frameId === 0;
+      const content = page && /^https?:$/.test(page.protocol) && sender?.tab?.id != null && typeof sender?.frameId === "number";
       const popup = sender?.url === getExtPageUrl("popup.html");
       if (!id || sender?.id !== id || !(content || (popup && type === "SIP_TTS_STATUS"))) {
         return { ok: false, error: "请从当前网页发起朗读" };
@@ -822,8 +858,11 @@ async function handleMessage(
 const selectionEngineOnly =
         Object.keys(patch).length === 1 &&
         ("selectionTranslateEngine" in patch || "selectionEngines" in patch);
+      const hintSeenOnly = Object.keys(patch).length === 1 && "selectionHintSeen" in patch;
       void broadcastToTabs(
-        selectionEngineOnly
+        hintSeenOnly
+          ? { type: "SIP_SETTINGS_UPDATED", selectionHintSeen: next.selectionHintSeen }
+          : selectionEngineOnly
           ? {
               type: "SIP_SETTINGS_UPDATED",
               ...("selectionTranslateEngine" in patch
@@ -1133,28 +1172,28 @@ const selectionEngineOnly =
       return await getVocabIndexCached(Boolean(msg.force));
     case "SIP_VOCAB_ADD": {
       const res = await routedVocabAdd(msg as Parameters<typeof routedVocabAdd>[0]);
-      vocabCache = null;
+      invalidateVocabCache();
       invalidateBgWordLookup(typeof msg.word === "string" ? msg.word : undefined);
       void broadcastToTabs({ type: "SIP_VOCAB_UPDATED" });
       return res;
     }
     case "SIP_VOCAB_FAMILIARITY": {
       const res = await routedVocabFamiliarity(String(msg.id ?? ""), Number(msg.level ?? 1));
-      vocabCache = null;
+      invalidateVocabCache();
       invalidateBgWordLookup();
       void broadcastToTabs({ type: "SIP_VOCAB_UPDATED" });
       return res;
     }
     case "SIP_VOCAB_RATE": {
       const res = await rateVocabWord(String(msg.id ?? ""), Number(msg.grade ?? 3));
-      vocabCache = null;
+      invalidateVocabCache();
       invalidateBgWordLookup();
       void broadcastToTabs({ type: "SIP_VOCAB_UPDATED" });
       return res;
     }
     case "SIP_VOCAB_KNOWN": {
       const res = await routedVocabKnown(String(msg.word ?? ""));
-      vocabCache = null;
+      invalidateVocabCache();
       invalidateBgWordLookup(String(msg.word ?? ""));
       void broadcastToTabs({ type: "SIP_VOCAB_UPDATED" });
       return res;
@@ -1254,6 +1293,12 @@ const selectionEngineOnly =
       }
       return { ok: true, url: item.url, highlight: item.highlight };
     }
+    case "SIP_RELAY_DISPLAY_MODE": {
+      const mode = String(msg.mode ?? "");
+      if (mode !== "bilingual" && mode !== "translation-only" && mode !== "off") return { ok: false };
+      void sendToTab({ type: "SET_DISPLAY_MODE", mode }, sender?.tab);
+      return { ok: true };
+    }
     case "SIP_ASK_SELECTION":
       return await openCompanionAskSelection(
         sender?.tab ?? {
@@ -1348,6 +1393,8 @@ const selectionEngineOnly =
       if (await companionWindows.open(windowId)) return { ok: true, mode: "window" };
       return openCompanionBrain(tab, false, "ai");
     }
+    case "SIP_LOAD_CONTENT_CHUNK":
+      return await injectContentChunk(msg.chunk, sender);
     case "SIP_OPEN_COMPANION":
       return await openCompanionBrain(
         sender?.tab ?? {

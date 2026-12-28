@@ -1,6 +1,6 @@
 /**
  * [INPUT]: storage 直读本地设置。videoPlayerMount 识别播放页。工具栏固定状态、扩展连接状态、当前标签、页面语言探测、本地偏好与多倍率图标。
- * [OUTPUT]: 先显示可用操作。异步补齐连接、朗读和页面信息。操作条预览保留末项。Safari 用方向键选择阅读动作，按系统符号显示快捷键。可选择独立伴读窗。连接动作在站点偏好下方。极简原生菜单风弹窗：域名主标题 + 图标角连接圆点 + 本机与云端正文朗读 + 场景自适应主动作 + 统一清单 + 人话站点开关。
+ * [OUTPUT]: 快捷键缺失在弹窗只提示一次，Sip 内自定义过的不算缺失。先显示可用操作。异步补齐连接、朗读和页面信息。操作条预览保留末项。Safari 用方向键选择阅读动作，按系统符号显示快捷键。可选择独立伴读窗。连接动作在站点偏好下方。极简原生菜单风弹窗：域名主标题 + 图标角连接圆点 + 本机与云端正文朗读 + 场景自适应主动作 + 统一清单 + 人话站点开关。
  * [POS]: 工具栏弹窗入口。保留打开弹窗时的标签编号供伴读、剪藏与语音使用；低频设置统一去完整设置页。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -14,6 +14,8 @@ import {
   STYLE_LABELS,
   resolvePopupScene,
   classifyPageLanguage,
+  missingCoreShortcuts,
+  shortcutNoticeDecision,
   type PageLang,
 } from "../../lib/popupModel";
 import { detectPdfOrArxivUrl } from "../../lib/readability";
@@ -117,9 +119,23 @@ function shortcutBadge(cmd: string): string {
   return FALLBACK_SHORTCUTS[cmd] || "";
 }
 
-function hasMissingCoreShortcut(): boolean {
-  if (!commandsApiAvailable || safariExtension()) return false;
-  return ["toggle-bilingual", "clip-page", "open-companion"].some((name) => !liveShortcuts[name]);
+let shortcutNotice = false;
+const SHORTCUT_NOTICE_KEY = "sip_shortcut_notice";
+
+async function decideShortcutNotice(): Promise<boolean> {
+  const local = (getBrowserRuntime() as { storage?: { local?: {
+    get: (key: string) => Promise<Record<string, unknown>>;
+    set: (items: Record<string, unknown>) => Promise<void>;
+    remove: (key: string) => Promise<void>;
+  } } } | undefined)?.storage?.local;
+  if (!local) return false;
+  const missing = missingCoreShortcuts(liveShortcuts, settings.customShortcuts);
+  const seen = (await local.get(SHORTCUT_NOTICE_KEY).catch(() => ({} as Record<string, unknown>)))[SHORTCUT_NOTICE_KEY];
+  const { show, next } = shortcutNoticeDecision(missing, seen);
+  if (next === null) void local.remove(SHORTCUT_NOTICE_KEY).catch(() => {});
+  else if (next !== seen) void local.set({ [SHORTCUT_NOTICE_KEY]: next }).catch(() => {});
+  shortcutNotice = show;
+  return show;
 }
 
 function openShortcutsPage(): void {
@@ -738,7 +754,7 @@ function render(): void {
       }
 
       ${
-        hasMissingCoreShortcut()
+        shortcutNotice
           ? `<div class="strip shortcut-strip">
               <span class="strip-text">快捷键未绑定或冲突</span>
               <div class="strip-actions">
@@ -1276,6 +1292,7 @@ async function init(): Promise<void> {
       liveShortcuts[c.name] = parsed ? formatShortcut(parsed, true) : shortcut;
     }
     refresh();
+    if (!safariExtension()) void decideShortcutNotice().then(show => { if (show) refresh(); });
   }).catch(() => {});
   void sendBgMessage<BridgeStatus>({ type: "SIP_STATUS" }).then(st => {
     status = st;

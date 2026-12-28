@@ -1,6 +1,6 @@
 """
 [INPUT]: 已构建的 Chrome MV3、Chromium 和可选的配对后测试路由。
-[OUTPUT]: 验证译图升级、开关与右键消息。显式打开悬浮球，核对划线的批注框、译文摘录、逐段翻译、连接重试和剪藏回执。
+[OUTPUT]: 验证译图升级、开关与右键消息。显式打开悬浮球，核对划线的批注框、译文摘录、轻按 Shift 不译段落而按住才译、连接重试和剪藏回执。
 [POS]: 使用临时浏览器配置和不转发请求的测试代理，完全隔离真实 Sip 与用户浏览器。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -47,6 +47,10 @@ SHIFT_HTML = f"""
 <article><p id="shift-paragraph">{SHIFT_TEXT}</p></article>
 <input id="typing" aria-label="Input with focus">
 <button id="other-focus">Another focused control</button>
+"""
+FRAME_HTML = """
+<p id="top-zh">这是顶层页面的中文说明段落，用来区分顶层框架和嵌入框架的状态应答。嵌入的外文内容在子框架里，整页翻译和双击查词都应该进入子框架。这一段中文足够长，可以让顶层语言判定稳定为中文。</p>
+<iframe id="inner" src="/article" style="width:680px;height:420px;border:1px solid #ddd"></iframe>
 """
 ARTICLE_HTML = f"""
 <article>
@@ -131,6 +135,7 @@ class Fixture:
 
 
 @contextmanager
+# /frame 顶层中文页内嵌 /article，核对子框架注入。
 def fixture_server(extra_route=None):
     fixture = Fixture()
 
@@ -173,11 +178,13 @@ def fixture_server(extra_route=None):
                 self.response(200, {})
                 return
             if not path.startswith("/api/"):
-                if path in ("/article", "/dynamic-a", "/dynamic-b", "/references", "/long", "/shift"):
+                if path in ("/article", "/dynamic-a", "/dynamic-b", "/references", "/long", "/shift", "/frame"):
                     if path == "/long":
                         body = f'<article><p id="long-paragraph">{LONG_ORIG}</p></article>'
                     elif path == "/shift":
                         body = SHIFT_HTML
+                    elif path == "/frame":
+                        body = FRAME_HTML
                     else:
                         body = DYNAMIC_HTML if path.startswith("/dynamic") else ARTICLE_HTML
                     self.response(200, PAGE.format(body=body), "text/html; charset=utf-8")
@@ -466,9 +473,13 @@ def test_shift_translation(page, fixture, evidence):
     page.keyboard.press("Control+Shift+ArrowRight")
     page.keyboard.press("Shift+Control+ArrowRight")
     page.evaluate("getSelection().removeAllRanges()")
+    # 切换输入法式的轻按不翻译段落。
+    page.keyboard.press("Shift")
+    page.wait_for_timeout(450)
+    expect(paragraph.locator(".sip-ext-tr")).to_have_count(0)
     assert fixture.translations[SHIFT_TEXT] == 0
 
-    # 键盘按下后保持鼠标静止。译文必须在松开 Shift 前出现。
+    # 按住 Shift 并保持鼠标静止。译文必须在松开 Shift 前出现。
     page.keyboard.down("Shift")
     try:
         expect(paragraph.locator(".sip-ext-tr")).to_have_text("合成段落译文。")

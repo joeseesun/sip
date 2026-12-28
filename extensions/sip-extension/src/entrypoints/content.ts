@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 网页正文、浏览器选区、键鼠事件和本地偏好。
- * [OUTPUT]: 悬浮球可打开网页工具设置。右键临时打开操作条或按选文检索，不改变拖选偏好。固定时 Shift 只更新卡片。选区与 Shift 段落共用笔记卡。轻按 Shift 优先翻译选文。右键加工不预取译文。Chrome 双击单词独立查词。悬停设置只控制图片按钮。右键译图仍遵守网站开关。换页和网站停用时清除固定卡片。YouTube 视频按单集剪藏。剪藏优先使用站点已核对的摘要、正文范围与首发信息。核对来源后定位指定划线。划词操作条默认关闭，支持开启操作条或即刻译，并响应 Alt+T / Alt+Q / Alt+Enter 选区快捷键与伴读引用。按用户设置和本页临时选择挂载悬浮球。
- * [POS]: 页面入口。停用的网站不向伴读窗交付正文。
+ * [OUTPUT]: 悬浮球可打开网页工具设置。右键临时打开操作条或按选文检索，不改变拖选偏好。固定时轻按 Shift 只更新卡片。选区与 Shift 段落共用笔记卡。轻按 Shift 翻译选文，无选区时按住 300 毫秒才翻译段落，横向滚轮和组合键取消。右键加工不预取译文。Chrome 双击单词独立查词。悬停设置只控制图片按钮。右键译图仍遵守网站开关。换页和网站停用时清除固定卡片。YouTube 视频按单集剪藏。剪藏优先使用站点已核对的摘要、正文范围与首发信息。核对来源后定位指定划线。划词操作条默认关闭，支持开启操作条或即刻译，并响应 Alt+T / Alt+Q / Alt+Enter 选区快捷键与伴读引用。按用户设置和本页临时选择挂载悬浮球。
+ * [POS]: 页面入口。注入所有框架：子框架保留划词、双击查词、Shift 和整页翻译；悬浮球、划线同步、剪藏、伴读抽屉与标签状态应答只在顶层。顶层本地切换翻译后经 SIP_RELAY_DISPLAY_MODE 把绝对状态同步给子框架。划词操作条关闭时，新装用户首次拖选外文显示一次用法提示。停用的网站不向伴读窗交付正文。换页优先监听 Navigation API，轮询只作兜底且后台标签暂停。伴读抽屉经懒加载门面在首次打开时加载，Chrome 由后台注入分包。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { buildCleanBilingualHtml, exportToSipEpub, extractReadingContext, openCleanPrintPdf } from "../lib/bilingualExporter";
@@ -12,7 +12,7 @@ import {
 } from "../lib/bilingualPage";
 import { installClipReceipt, youtubeWatchUrl } from "../lib/clipReceipt";
 import { companionSourceKey } from "../lib/companionSessions";
-import { CompanionDrawer } from "../lib/companionDrawer";
+import { LAZY_DRAWER_GLOBAL, LazyCompanionDrawer, type CompanionDrawerCtor } from "../lib/lazyCompanionDrawer";
 import { DifficultAnnotator } from "../lib/difficultAnnotator";
 import { matchesDomain, normalizeHost, toggleDomainInList } from "../lib/domainRules";
 import { FloatingPill } from "../lib/floatingPill";
@@ -27,6 +27,7 @@ import { matchesShortcut, resolveEffectiveShortcuts } from "../lib/shortcuts";
 import { attachTripleKeyListener, normalizeTripleKeyMap } from "../lib/tripleKey";
 import { SelectionEngineChoice } from "../lib/selectionEngineChoice";
 import { SelectionPopover, type PopoverOpenOptions } from "../lib/selectionPopover";
+import { hideSelectionHint, isForeignSelection, showSelectionHint } from "../lib/selectionHint";
 import { getBrowserRuntime, loadSettings, sendBgMessage } from "../lib/storage";
 import {
   normalizeSelectionEngines,
@@ -80,18 +81,38 @@ function extractPageHtmlForClip() {
   };
 }
 
+// Chrome 由后台按需注入抽屉分包，Safari 仍随内容脚本打包。
+async function loadCompanionDrawer(): Promise<CompanionDrawerCtor> {
+  if (import.meta.env.SAFARI) return (await import("../lib/companionDrawer")).CompanionDrawer;
+  const scope = globalThis as Record<string, unknown>;
+  if (typeof scope[LAZY_DRAWER_GLOBAL] !== "function") {
+    const res = await sendBgMessage<{ ok?: boolean; error?: string }>({
+      type: "SIP_LOAD_CONTENT_CHUNK",
+      chunk: "companion-drawer",
+    });
+    if (!res?.ok) throw new Error(res?.error || "伴读抽屉加载失败，请刷新网页后重试");
+  }
+  const Ctor = scope[LAZY_DRAWER_GLOBAL];
+  if (typeof Ctor !== "function") throw new Error("伴读抽屉加载失败，请刷新网页后重试");
+  return Ctor as CompanionDrawerCtor;
+}
+
 export default defineContentScript({
   matches: ["http://*/*", "https://*/*"],
   runAt: "document_idle",
+  allFrames: true,
   async main() {
     let settings: ExtSettings = await loadSettings();
+    const isTopFrame = window === window.top;
     const host = normalizeHost(location.hostname);
     const isDisabledOnHost = () =>
       !settings.enabled || matchesDomain(host, settings.disabledDomains);
     const isAutoOnHost = () =>
       !isDisabledOnHost() && matchesDomain(host, settings.autoBilingualDomains);
 
-    const requestClip = installClipReceipt(extractPageHtmlForClip);
+    const requestClip = isTopFrame
+      ? installClipReceipt(extractPageHtmlForClip)
+      : Object.assign(() => Promise.resolve({ ok: false }), { reset: () => {} });
     const bilingual = new BilingualPageController();
     bilingual.onParagraphNote = (line, rect) => {
       if (isDisabledOnHost()) return;
@@ -138,6 +159,7 @@ export default defineContentScript({
           if (!toggleFromSelection()) {
             bilingual.toggle();
             floatingPill.refresh();
+            syncDisplayModeToFrames();
           }
         } else if (cmd === "companion") {
           if (drawer.isOpen()) drawer.close();
@@ -183,7 +205,7 @@ export default defineContentScript({
       return text.length <= 18000 ? text : "";
     };
 
-    const drawer = new CompanionDrawer(extractPageContext, () => {
+    const drawer = new LazyCompanionDrawer([extractPageContext, () => {
       void refreshVocab(true);
     }, {
       locate: async (id, url) => locateQuote(id, url),
@@ -193,7 +215,7 @@ export default defineContentScript({
         webHighlights.removeLocalItem(id);
         floatingPill.refresh();
       }
-    });
+    }], loadCompanionDrawer);
 
     const difficult = new DifficultAnnotator((hit) => {
       if (isDisabledOnHost()) return;
@@ -250,6 +272,14 @@ export default defineContentScript({
     );
 
     let pillHiddenUntilReload = false;
+    // 悬浮球和页面内快捷键只改本地控制器。这里把结果以绝对状态 relay 给同标签的子框架。
+    const syncDisplayModeToFrames = () => {
+      if (!isTopFrame) return;
+      void sendBgMessage({
+        type: "SIP_RELAY_DISPLAY_MODE",
+        mode: bilingual.isActive() ? bilingual.getDisplayMode() : "off",
+      }).catch(() => {});
+    };
     const floatingPill = new FloatingPill({
       getState: () => ({
         active: bilingual.isActive(),
@@ -268,6 +298,7 @@ export default defineContentScript({
           });
         }
         floatingPill.refresh();
+        syncDisplayModeToFrames();
       },
       onOpenCompanion: () => {
         void sendBgMessage({ type: "SIP_OPEN_COMPANION" });
@@ -305,6 +336,7 @@ export default defineContentScript({
 
     function syncFloatingPill(): void {
       const showPill =
+        isTopFrame &&
         !isDisabledOnHost() &&
         settings.showFloatingPill &&
         !pillHiddenUntilReload &&
@@ -333,14 +365,14 @@ export default defineContentScript({
         bilingual.disable();
       }
       highlighter.setStyle(normalizeVocabHighlightStyle(next.vocabHighlightStyle));
-      highlighter.setEnabled(active && next.vocabHighlightEnabled);
-      webHighlights.setEnabled(active && next.webHighlightsEnabled);
+      highlighter.setEnabled(isTopFrame && active && next.vocabHighlightEnabled);
+      webHighlights.setEnabled(isTopFrame && active && next.webHighlightsEnabled);
       imageOverlay.setHoverEnabled(active && next.showImageTranslateOnHover === true);
       if (!active) {
         popover.hide();
         imageOverlay.reset();
       }
-      difficult.setConfig(active ? next.englishLevel : "off", next.difficultMode);
+      difficult.setConfig(isTopFrame && active ? next.englishLevel : "off", next.difficultMode);
       inputTranslator.setOptions({
         enabled: active && next.inputTranslateEnabled,
         engine: next.translateEngine,
@@ -358,7 +390,7 @@ export default defineContentScript({
     }
 
     async function refreshVocab(force = false): Promise<void> {
-      if (isDisabledOnHost()) return;
+      if (!isTopFrame || isDisabledOnHost()) return;
       try {
         const res = await sendBgMessage<VocabIndexResponse>({
           type: "SIP_VOCAB_INDEX",
@@ -375,39 +407,51 @@ export default defineContentScript({
 
     applySettings(settings);
     if (!isDisabledOnHost()) {
-      if (settings.vocabHighlightEnabled) {
+      if (isTopFrame && settings.vocabHighlightEnabled) {
         void refreshVocab(false);
       }
-      if (settings.webHighlightsEnabled) {
+      if (isTopFrame && settings.webHighlightsEnabled) {
         void webHighlights.syncFromSip(location.href).then(() => floatingPill.refresh());
       }
       if (isAutoOnHost()) {
         bilingual.enable(settings.bilingualDisplayMode);
         floatingPill.refresh();
       }
-      pdfBanner.maybeMount();
+      if (isTopFrame) pdfBanner.maybeMount();
     }
 
     // SPA navigation guard: clear stale state & re-sync highlights cleanly
-    let lastHref = location.href;
-    const handleRouteChange = () => {
-      if (location.href === lastHref) return;
-      lastHref = location.href;
-      requestClip.reset();
-      ytSubs.refreshPage();
-      popover.hide();
-      imageOverlay.reset();
-      bilingual.resetForNavigation(isAutoOnHost());
-      webHighlights.clear();
-      if (!isDisabledOnHost() && settings.webHighlightsEnabled) {
-        void webHighlights.syncFromSip(location.href).then(() => floatingPill.refresh());
-      }
-      syncFloatingPill();
-      pdfBanner.maybeMount();
-    };
-    window.addEventListener("popstate", handleRouteChange);
-    window.addEventListener("hashchange", handleRouteChange);
-    window.setInterval(handleRouteChange, 650);
+    if (isTopFrame) {
+      let lastHref = location.href;
+      const handleRouteChange = () => {
+        if (location.href === lastHref) return;
+        lastHref = location.href;
+        requestClip.reset();
+        ytSubs.refreshPage();
+        popover.hide();
+        hideSelectionHint();
+        imageOverlay.reset();
+        bilingual.resetForNavigation(isAutoOnHost());
+        webHighlights.clear();
+        if (!isDisabledOnHost() && settings.webHighlightsEnabled) {
+          void webHighlights.syncFromSip(location.href).then(() => floatingPill.refresh());
+        }
+        syncFloatingPill();
+        pdfBanner.maybeMount();
+      };
+      window.addEventListener("popstate", handleRouteChange);
+      window.addEventListener("hashchange", handleRouteChange);
+      // 内容脚本收不到页面的 pushState。支持 Navigation API 时立即响应，轮询只作兜底，后台标签暂停。
+      const nav = (globalThis as { navigation?: EventTarget }).navigation;
+      nav?.addEventListener?.("currententrychange", handleRouteChange);
+      const routePollMs = nav ? 2000 : 650;
+      window.setInterval(() => {
+        if (!document.hidden) handleRouteChange();
+      }, routePollMs);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) handleRouteChange();
+      });
+    }
 
     // Chrome 双击单词直接查词。拖选仍按操作条设置执行。
     let selTimer: number | null = null;
@@ -528,6 +572,41 @@ export default defineContentScript({
       return true;
     }
 
+    let selectionHintTimer: number | null = null;
+
+    function markSelectionHintSeen(): void {
+      if (selectionHintTimer !== null) window.clearTimeout(selectionHintTimer);
+      selectionHintTimer = null;
+      if (settings.selectionHintSeen) return;
+      settings = { ...settings, selectionHintSeen: true };
+      void sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { selectionHintSeen: true } }).catch(() => {});
+    }
+
+    // 划词操作条默认关闭，新用户拖选外文后看不到任何入口。只提示一次 Shift 与双击的用法。
+    function scheduleSelectionHint(): void {
+      if (selectionHintTimer !== null) window.clearTimeout(selectionHintTimer);
+      selectionHintTimer = window.setTimeout(() => {
+        selectionHintTimer = null;
+        if (settings.selectionHintSeen || settings.selectionActionMode !== "off" || isDisabledOnHost() || popover.isOpen()) return;
+        if (!settings.shiftHoverParagraph && !settings.doubleClickWordTranslate) return;
+        const sel = window.getSelection();
+        if (!sel?.rangeCount || sel.isCollapsed || !isForeignSelection(sel.toString(), settings.targetLang)) return;
+        const rect = sel.getRangeAt(0).getBoundingClientRect();
+        if (!rect.width && !rect.height) return;
+        markSelectionHintSeen();
+        showSelectionHint({
+          rect,
+          shift: settings.shiftHoverParagraph,
+          doubleClick: settings.doubleClickWordTranslate,
+          onEnableToolbar: () => {
+            settings = { ...settings, selectionActionMode: "toolbar" };
+            void sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { selectionActionMode: "toolbar" } }).catch(() => {});
+            openSelectionToolbar();
+          },
+        });
+      }, 700);
+    }
+
     function triggerSelectionByMode(): void {
       if (settings.selectionActionMode === "toolbar") {
         openSelectionToolbar();
@@ -559,6 +638,7 @@ export default defineContentScript({
         if (!toggleFromSelection() && !inSipUi) {
           bilingual.toggle();
           floatingPill.refresh();
+          syncDisplayModeToFrames();
         }
         handled = true;
       } else if (matchesShortcut(ev, eff["selection-translate"])) {
@@ -646,9 +726,13 @@ export default defineContentScript({
       if (ev.button !== 0) return;
       cancelSelectionTimer();
       // 第二次松键交给 dblclick，避免重复查词或绕过关闭设置。
-      if (ev.detail === 2 || isDisabledOnHost() || settings.selectionActionMode === "off") return;
+      if (ev.detail === 2 || isDisabledOnHost()) return;
       const target = ev.target as HTMLElement | null;
       if (target?.closest?.(selectionExcluded)) return;
+      if (settings.selectionActionMode === "off") {
+        if (!settings.selectionHintSeen) scheduleSelectionHint();
+        return;
+      }
       const isInteractive = Boolean(target?.closest?.("a, button, [role='link'], [role='button']"));
       selTimer = window.setTimeout(() => {
         selTimer = null;
@@ -659,13 +743,17 @@ export default defineContentScript({
       }, 90);
     });
 
-    // 轻按 Shift 优先翻译选文，否则翻译鼠标所在段落。Option/Alt 悬停查词。
+    // 轻按 Shift 翻译选文或为固定卡片换段。没有选区时按住 Shift 才翻译鼠标所在段落，
+    // 避免切换输入法的轻按误触。Option/Alt 悬停查词。
+    const SHIFT_HOLD_MS = 300;
     let hoverWordTimer: number | null = null;
     let lastHoverWord = "";
     let lastPointer: { x: number; y: number } | null = null;
     let shiftHoverTimer: number | null = null;
     let shiftPressTimer: number | null = null;
     let shiftForReading = false;
+    let shiftHeld = false;
+    let shiftTapFollows = false;
     let shiftSelection: {range: Range; at: number; url: string} | null = null;
     let lastShiftBlock: HTMLElement | null = null;
     const translatingShiftBlocks = new WeakSet<HTMLElement>();
@@ -675,6 +763,7 @@ export default defineContentScript({
       if (shiftPressTimer !== null) window.clearTimeout(shiftPressTimer);
       shiftHoverTimer = null;
       shiftPressTimer = null;
+      shiftHeld = false;
     }
 
     function translateHoveredParagraph(): void {
@@ -708,6 +797,8 @@ export default defineContentScript({
       if (target?.closest?.(".sip-ext-root")) return;
 
       if (shiftForReading && ev.shiftKey && !ev.buttons) {
+        // 未到按住时长前只记录鼠标位置，计时结束时按最新位置翻译。
+        if (!shiftHeld) return;
         if (shiftHoverTimer !== null) window.clearTimeout(shiftHoverTimer);
         shiftHoverTimer = window.setTimeout(() => {
           shiftHoverTimer = null;
@@ -776,15 +867,20 @@ export default defineContentScript({
         const active = document.activeElement;
         if (active?.closest(".sip-ext-root,input,textarea,select,[contenteditable],[role=textbox]") &&
             !(popover.pinnedForReading && active.id === "sip-ext-popover-host")) return;
+        hideSelectionHint();
+        markSelectionHintSeen();
         shiftSelection = { range: sel.getRangeAt(0).cloneRange(), at: performance.now(), url: location.href };
         return;
       }
       shiftForReading = true;
-      // 短暂等待组合键的下一个按键。单独轻按会在松开时立即翻译。
+      // 固定卡片沿用轻按换段。普通段落需要按住，组合键的下一个按键会取消计时。
+      const tapToFollow = popover.pinnedForReading;
       shiftPressTimer = window.setTimeout(() => {
         shiftPressTimer = null;
+        shiftHeld = true;
         translateHoveredParagraph();
-      }, 75);
+      }, tapToFollow ? 75 : SHIFT_HOLD_MS);
+      shiftTapFollows = tapToFollow;
     });
 
     document.addEventListener("keyup", (ev) => {
@@ -804,7 +900,8 @@ export default defineContentScript({
           } else openFromSelection(MAX_ANCHORED_QUOTE);
         }
       }
-      if (shiftPressTimer !== null) translateHoveredParagraph();
+      if (shiftPressTimer !== null && shiftTapFollows) translateHoveredParagraph();
+      shiftTapFollows = false;
       shiftForReading = false;
       cancelShiftTimers();
       lastShiftBlock = null;
@@ -823,13 +920,20 @@ export default defineContentScript({
       lastShiftBlock = null;
     };
     document.documentElement.addEventListener("mouseleave", resetReadingPointer);
+    // Shift + 滚轮是横向滚动，按住期间滚动不算翻译手势。
+    document.addEventListener("wheel", () => {
+      if (shiftPressTimer !== null && !shiftTapFollows) {
+        shiftForReading = false;
+        cancelShiftTimers();
+      }
+    }, { capture: true, passive: true });
     window.addEventListener("blur", resetReadingPointer);
 
     // Global Sip Knowledge Spotlight (default Cmd/Ctrl+Shift+K, customizable in Options)
     document.addEventListener("keydown", (ev) => {
       if (ev.isComposing || ev.repeat) return;
       const eff = resolveEffectiveShortcuts(settings.customShortcuts);
-      if (matchesShortcut(ev, eff["open-spotlight"])) {
+      if (isTopFrame && matchesShortcut(ev, eff["open-spotlight"])) {
         ev.preventDefault();
         spotlight.toggle();
       }
@@ -895,9 +999,29 @@ export default defineContentScript({
       sendResponse(payload);
       return undefined;
     };
+    const replyLater = (sendResponse: (r: unknown) => void, promise: Promise<unknown>) => {
+      const settled = promise.catch((err) => ({
+        ok: false,
+        open: false,
+        error: err instanceof Error ? err.message : String(err),
+      }));
+      if (usesPromiseApi) return settled;
+      void settled.then((res) => sendResponse(res));
+      return true;
+    };
 
+    // 这些消息由顶层框架统一应答。子框架收到时保持沉默，避免抢占响应或重复执行。
+    const TOP_FRAME_MESSAGES = new Set([
+      "LOCAL_VOICE", "GET_TAB_STATE", "TOGGLE_VOCAB_HIGHLIGHTS", "REFRESH_VOCAB_HIGHLIGHTS",
+      "SET_DIFFICULT_CONFIG", "TOGGLE_COMPANION_DRAWER", "READ_SELECTION_FOR_ASK",
+      "OPEN_COMPANION_ASK_SELECTION", "TOGGLE_SPOTLIGHT", "OPEN_PRINT_PDF", "EXPORT_EPUB",
+      "READ_STUDY_SELECTION", "LOCATE_STUDY_QUOTE", "REMOVE_PAGE_HIGHLIGHT", "EXPORT_HIGHLIGHTS_MD",
+      "EXTRACT_PAGE_CONTEXT", "EXTRACT_PAGE_FOR_CLIP", "PROBE_PAGE_MEDIA", "SIP_VOCAB_UPDATED",
+      "OPEN_SELECTION_LOOKUP", "TRANSLATE_IMAGE",
+    ]);
     api?.runtime?.onMessage.addListener((rawMsg, _sender, sendResponse) => {
       const msg = (rawMsg ?? {}) as Record<string, unknown>;
+      if (!isTopFrame && TOP_FRAME_MESSAGES.has(String(msg.type ?? ""))) return undefined;
       switch (msg.type) {
         case "LOCAL_VOICE": {
           const ok=!isDisabledOnHost() && msg.url===location.href;
@@ -1032,19 +1156,17 @@ export default defineContentScript({
         case "TOGGLE_COMPANION_DRAWER": {
           if (isDisabledOnHost()) return reply(sendResponse, { ok: false, open: false });
           if (msg.tab === "ai" || msg.tab === "notes" || msg.tab === "vocab") {
-            drawer.openTab(msg.tab);
-            return reply(sendResponse, { ok: true, open: true });
+            return replyLater(sendResponse, drawer.openTab(msg.tab).then(() => ({ ok: true, open: true })));
           }
           if (!isDisabledOnHost()) {
             const selText = studySelection(location.href);
             if (selText) {
               popover.hide();
-              drawer.openWithQuote(selText, location.href);
-              return reply(sendResponse, { ok: true, open: true, quoted: true });
+              return replyLater(sendResponse, drawer.openWithQuote(selText, location.href)
+                .then(() => ({ ok: true, open: true, quoted: true })));
             }
           }
-          const open = drawer.toggle();
-          return reply(sendResponse, { ok: true, open });
+          return replyLater(sendResponse, drawer.toggle().then((open) => ({ ok: true, open })));
         }
         case "READ_SELECTION_FOR_ASK": {
           if (isDisabledOnHost()) return reply(sendResponse, { ok: true, text: "", url: location.href });
@@ -1061,8 +1183,8 @@ export default defineContentScript({
             ...(typeof msg.question === "string" && msg.question.trim() ? { question: msg.question.trim() } : {}),
           };
           popover.hide();
-          drawer.openWithQuote(text, location.href, Object.keys(handoff).length ? handoff : undefined);
-          return reply(sendResponse, { ok: true, open: true, quoted: Boolean(text) });
+          return replyLater(sendResponse, drawer.openWithQuote(text, location.href, Object.keys(handoff).length ? handoff : undefined)
+            .then(() => ({ ok: true, open: true, quoted: Boolean(text) })));
         }
         case "TOGGLE_SPOTLIGHT": {
           if (msg.fromMenu && isDisabledOnHost()) return reply(sendResponse, { ok: false });
@@ -1116,6 +1238,8 @@ export default defineContentScript({
         case "SIP_SETTINGS_UPDATED":
           if (msg.settings) {
             applySettings(msg.settings as ExtSettings);
+          } else if ("selectionHintSeen" in msg) {
+            settings = { ...settings, selectionHintSeen: msg.selectionHintSeen === true };
           } else if ("selectionTranslateEngine" in msg || "selectionEngines" in msg) {
             settings = {
               ...settings,
