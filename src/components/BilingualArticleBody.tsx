@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 原文先通过阅读主题的字色校验，再加入译文；支持 html 与 markdown 两种源格式。depends on colorScheme/computed/effect/signal/Text/View from "nsh", TextView/TextViewBlock/TextViewDocument/TextViewInline/TextViewProps from "nsh/base", HighlightItem/BilingualDisplayMode/BilingualOrder/BilingualStyle from "../types", extractTranslatableBlocks/BilingualSourceFormat from "../utils/bilingual", applyHighlightsToDocument from "../utils/textHighlights", and prepareDocumentImages/openDocumentImageLightbox from "../utils/articleImages"
- * [OUTPUT]: 传递当前短句区间与双语正文定位接口。 exports BilingualArticleBody and buildUnifiedBilingualDocument rendering publication-grade line-by-line/paragraph-by-paragraph bilingual content inside a single selectable TextView (so both original text and Chinese translations are freely selectable and support continuous multi-paragraph drag selection across subtle/tint/paper/zh/orig modes, with selectable revealed TextView blocks in blur mode, zero left vertical bars, and unified image Lightbox support)
+ * [INPUT]: readingProse 提供正文排版。原文先通过阅读主题的字色校验，再加入译文；支持 html 与 markdown 两种源格式。depends on colorScheme/computed/effect/signal/Text/View from "nsh", TextView/TextViewBlock/TextViewDocument/TextViewInline/TextViewProps from "nsh/base", HighlightItem/BilingualDisplayMode/BilingualOrder/BilingualStyle from "../types", extractTranslatableBlocks/BilingualSourceFormat from "../utils/bilingual", applyHighlightsToDocument from "../utils/textHighlights", and prepareDocumentImages/openDocumentImageLightbox from "../utils/articleImages"
+ * [OUTPUT]: 中文译文使用所选中文字体。对照文稿保留选区。传递当前短句区间与双语正文定位接口。 exports BilingualArticleBody and buildUnifiedBilingualDocument rendering publication-grade line-by-line/paragraph-by-paragraph bilingual content inside a single selectable TextView (so both original text and Chinese translations are freely selectable and support continuous multi-paragraph drag selection across subtle/tint/paper/zh/orig modes, with selectable revealed TextView blocks in blur mode, zero left vertical bars, and unified image Lightbox support)
  * [POS]: Replaces multi-TextView / non-selectable Text bilingual rendering inside ArticleReader and HnReaderPane while preserving full cross-paragraph selection, lookup, links, inline image Lightbox zoom, and persistent colored highlights
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { proseDocument, proseHeight } from "./readingProse";
 import { colorScheme, computed, effect, signal, Text, View } from "nsh";
 import {
   TextView,
@@ -73,9 +74,7 @@ function buildChineseInlines(
     inkColor: string;
   }
 ): TextViewInline[] {
-  const inner: TextViewInline[] = opts.primaryZh
-    ? [{ type: "text", text: zh }]
-    : [{ type: "small", content: [{ type: "text", text: zh }] }];
+  const inner: TextViewInline[] = [{ type: "small", content: [{ type: "text", text: zh }] }];
   return opts.primaryZh
     ? inner
     : [{ type: "textStyle", color: opts.inkColor, content: inner }];
@@ -330,23 +329,20 @@ export function BilingualArticleBody(props: BilingualArticleBodyProps) {
   props.onRegisterBlockSelectForTest?.((idx, e) => makeBlockSelectionHandler(idx)?.(e));
 
   const isZhFirst = () => props.order() === "zh-first";
-  const zhFont = () => {
-    const fam = props.fontFamily();
-    return fam && fam !== "System" ? fam : "LXGW WenKai";
-  };
-
   const mergedTextStyles = computed<TextViewProps["styles"]>(() => {
     const base = props.textStyles() ?? {};
-    const baseSize = props.fontSize();
-    const zhFs = Math.max(13, Math.round(baseSize * 0.92));
-    const zhLh = Math.round(zhFs * Math.min(1.75, Math.max(1.48, props.lineHeight() - 0.18)));
+    const primary = isZhFirst() || props.mode() === "zh";
+    const size = props.fontSize();
+    const zhSize = primary ? size : Math.min(size, Math.max(14, Math.round(size * 0.94)));
+    const zh = {
+      fontFamily: props.fontFamily(),
+      fontSize: zhSize,
+      lineHeight: proseHeight(zhSize, props.lineHeight(), false),
+    };
     return {
       ...base,
-      small: {
-        fontFamily: zhFont(),
-        fontSize: zhFs,
-        lineHeight: zhLh,
-      },
+      root: props.mode() === "zh" ? { ...base.root, ...zh } : base.root,
+      small: zh,
     };
   });
 
@@ -368,7 +364,7 @@ export function BilingualArticleBody(props: BilingualArticleBodyProps) {
     const hl = props.highlights();
     const withHl = hl.length > 0 ? applyHighlightsToDocument(doc, hl, scheme) : doc;
     const dw = props.difficultWords?.() ?? [];
-    return dw.length > 0 ? applyDifficultWordsToDocument(withHl, dw, scheme) : withHl;
+    return proseDocument(dw.length > 0 ? applyDifficultWordsToDocument(withHl, dw, scheme) : withHl);
   });
 
   function toggleReveal(idx: number) {
@@ -410,7 +406,7 @@ export function BilingualArticleBody(props: BilingualArticleBodyProps) {
     return (
       <View class="flex-col gap-1">
         <TextView
-          document={zhDoc}
+          document={proseDocument(zhDoc)}
           selectable
           links="open"
           contextMenu={props.contextMenu()}
@@ -432,6 +428,7 @@ export function BilingualArticleBody(props: BilingualArticleBodyProps) {
         else={
           <TextView
             testID="bilingual-unified-textview"
+            classes={{ heading: "text-pretty" }}
             document={unifiedDocument()}
             ref={ref => props.onSpeechRef?.(ref)}
             searchMatches={spoken()}
@@ -459,7 +456,7 @@ export function BilingualArticleBody(props: BilingualArticleBodyProps) {
               const blockDoc = () => {
                 const hl = props.highlights();
                 const doc = item().preparedDoc;
-                return hl.length > 0 ? applyHighlightsToDocument(doc, hl, colorScheme()) : doc;
+                return proseDocument(hl.length > 0 ? applyHighlightsToDocument(doc, hl, colorScheme()) : doc);
               };
 
               return (
