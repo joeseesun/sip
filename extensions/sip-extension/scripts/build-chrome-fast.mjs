@@ -134,6 +134,7 @@ async function loadManifestJson() {
       {
         matches: ["http://*/*", "https://*/*"],
         run_at: "document_idle",
+        all_frames: true,
         js: ["content-scripts/content.js"],
       },
       {

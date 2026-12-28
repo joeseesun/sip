@@ -48,6 +48,10 @@ SHIFT_HTML = f"""
 <input id="typing" aria-label="Input with focus">
 <button id="other-focus">Another focused control</button>
 """
+FRAME_HTML = """
+<p id="top-zh">这是顶层页面的中文说明段落，用来区分顶层框架和嵌入框架的状态应答。嵌入的外文内容在子框架里，整页翻译和双击查词都应该进入子框架。这一段中文足够长，可以让顶层语言判定稳定为中文。</p>
+<iframe id="inner" src="/article" style="width:680px;height:420px;border:1px solid #ddd"></iframe>
+"""
 ARTICLE_HTML = f"""
 <article>
   <p id="quote-block">
@@ -131,6 +135,7 @@ class Fixture:
 
 
 @contextmanager
+# /frame 顶层中文页内嵌 /article，核对子框架注入。
 def fixture_server(extra_route=None):
     fixture = Fixture()
 
@@ -173,11 +178,13 @@ def fixture_server(extra_route=None):
                 self.response(200, {})
                 return
             if not path.startswith("/api/"):
-                if path in ("/article", "/dynamic-a", "/dynamic-b", "/references", "/long", "/shift"):
+                if path in ("/article", "/dynamic-a", "/dynamic-b", "/references", "/long", "/shift", "/frame"):
                     if path == "/long":
                         body = f'<article><p id="long-paragraph">{LONG_ORIG}</p></article>'
                     elif path == "/shift":
                         body = SHIFT_HTML
+                    elif path == "/frame":
+                        body = FRAME_HTML
                     else:
                         body = DYNAMIC_HTML if path.startswith("/dynamic") else ARTICLE_HTML
                     self.response(200, PAGE.format(body=body), "text/html; charset=utf-8")

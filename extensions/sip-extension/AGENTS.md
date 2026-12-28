@@ -18,7 +18,7 @@ public/yt-hook.js: 从网页播放器向隔离内容脚本转发字幕数据。
 scripts/check-manifest.mjs: 核对 Chrome 商店主页。校验 Safari 脚本编码标记。检查设置页与独立伴读窗入口。核对固定指南仅随 Chrome 打包。核对浏览器和 Safari 宿主的 manifest、工具栏倍率和 PNG 实际尺寸。
 scripts/package-chrome.mjs: 按固定顺序和时间戳打包 Chrome ZIP。
 scripts/package-safari.sh: 在支持的系统与 SDK 上验证内嵌脚本的原生消息回执。按版本和构建修订号生成宿主与扩展的统一构建号。核对桌面图标、引导图与 Safari 宿主。比对 WXT 产物与内嵌资源。显式选项启用公证或安装。
-scripts/build-chrome-fast.mjs: 同步 Chrome 商店主页。另行输出伴读抽屉分包。基于 esbuild 的 Chrome MV3 增量快构器（热重构 ~12ms），支持 --watch / --if-stale / --check。
+scripts/build-chrome-fast.mjs: manifest 与 WXT 一致声明 all_frames 子框架注入。同步 Chrome 商店主页。另行输出伴读抽屉分包。基于 esbuild 的 Chrome MV3 增量快构器（热重构 ~12ms），支持 --watch / --if-stale / --check。
 scripts/cdp-client.mjs: 零依赖 CDP WebSocket 客户端（Node 24 原生 WebSocket），供开发守护进程与控制 CLI 共用。
 scripts/chrome-dev.mjs: 常驻隔离 Chromium + 内置 Mock Sip 桥接/夹具服务 + 增量热重载守护进程。
 scripts/chrome-ctl.mjs: 零冷启直连常驻 Chromium 的控制 CLI（status / reload / open / eval / screenshot / stop）。
@@ -67,11 +67,11 @@ tests/toolbarPin.node.ts: 覆盖升级、已固定、查询失败、提醒条件
 tests/icons_e2e.py: 从 Chromium 的扩展详情和弹窗检查图源。验证首屏操作、偏好折叠、默认隐藏、设置跳转、右键直达、三种隐藏范围、站点恢复和写入失败重试。覆盖五档缩放、图标拖动、焦点和小窗边界。
 tests/command_shortcuts_macos.py: 只向临时 Chromium 发送原生组合键 ⌥⇧B 和 ⌥⇧S。核对伴读侧栏、原页回退与剪藏回执。
 tests/selection_answer_e2e.py: 检查中外文保存提示、记笔记入口、选文底栏、固定换段、草稿隔离、笔记增改和冲突。以受控事件流核对短答、复制、取消与模板。验证 Shift、字号和词典按需展开。
-tests/selection_keyboard_e2e.py: 核对首次选中外文的一次性提示、开启操作条和 Shift 让位。右键操作条与搜索不改拖选偏好。整段笔记位于复制和保存之间。核对双击查词、拖选和禁用站点。核对移动、固定、关闭的顺序。用窄窗核验选文键盘焦点、批注草稿与滚动。
+tests/selection_keyboard_e2e.py: 核对子框架内整页翻译、双击查词和顶层状态应答。核对首次选中外文的一次性提示、开启操作条和 Shift 让位。右键操作条与搜索不改拖选偏好。整段笔记位于复制和保存之间。核对双击查词、拖选和禁用站点。核对移动、固定、关闭的顺序。用窄窗核验选文键盘焦点、批注草稿与滚动。
 tests/selection_recovery_e2e.py: 提供翻译夹具。验证翻译断网和重连、补译、过期写入和窄窗草稿。
 tests/selectionEngine.node.ts: 验证对比来源、选用译文、异步偏好写入与恢复。
 tests/selection_engine_e2e.py: 展开翻译设置。验证换译不重查、不改默认，并覆盖设置恢复和写入失败。
 tests/desktop_e2e.py: 回放 22 页并记录点击到回执的时间。验证扩展向桌面交付已选正文。MV3 轻按 Shift 后勾选双引擎、切换和手改译文。Rust 复核保存和改译后的同一划线与阅读位置。
-tests/reading_e2e.py: 核对译图开关持久化与右键消息。轻按 Shift 不译段落，按住才译。隔离 Chromium 运行真实 MV3。样文显式开启悬浮球。复核划线批注和译文摘录。
+tests/reading_e2e.py: 提供 /frame 顶层中文页内嵌 /article 的框架夹具。核对译图开关持久化与右键消息。轻按 Shift 不译段落，按住才译。隔离 Chromium 运行真实 MV3。样文显式开启悬浮球。复核划线批注和译文摘录。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

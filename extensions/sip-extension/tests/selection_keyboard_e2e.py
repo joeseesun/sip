@@ -1,6 +1,6 @@
 """
 [INPUT]: 已构建的 Chrome MV3、合成网页和回环测试服务。
-[OUTPUT]: 核对首次选中外文的一次性提示。核对右键临时操作条、选文搜索与整段笔记的键盘入口。验证双击查词开关与拖选互不干扰。核对移动、固定、关闭的键盘顺序和窄窗选区卡的键盘导航、快捷键和批注草稿。
+[OUTPUT]: 核对子框架内整页翻译、双击查词和顶层状态应答。核对首次选中外文的一次性提示。核对右键临时操作条、选文搜索与整段笔记的键盘入口。验证双击查词开关与拖选互不干扰。核对移动、固定、关闭的键盘顺序和窄窗选区卡的键盘导航、快捷键和批注草稿。
 [POS]: 复用阅读测试服务和窗口隔离，执行真实扩展的选区流程。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
@@ -356,6 +356,42 @@ def test_first_selection_hint(context, worker, fixture, evidence):
     page.close()
     print("PASS first foreign selection hint shows once, enables toolbar and yields to Shift")
 
+
+def test_iframe_page(context, worker, fixture, evidence):
+    set_settings(worker, fixture.origin)
+    page = context.new_page()
+    page.set_viewport_size({"width": 900, "height": 700})
+    page.goto(fixture.origin + "/frame")
+    frame = page.frame_locator("iframe#inner")
+    expect(frame.locator("#para-one")).to_be_visible()
+    expect(page.get_by_role("button", name="Sip 快捷菜单")).to_be_visible()
+    expect(frame.get_by_role("button", name="Sip 快捷菜单")).to_have_count(0)
+    state = worker.evaluate("""async (origin) => {
+      const tabs = await chrome.tabs.query({});
+      const tab = tabs.find(t => (t.url || "").startsWith(origin + "/frame"));
+      return await chrome.tabs.sendMessage(tab.id, { type: "GET_TAB_STATE" });
+    }""", fixture.origin)
+    assert state and state["ok"] and state["pageLang"] == "zh", state
+    mode(page, "仅译")
+    expect(frame.locator("#para-one > .sip-ext-tr")).to_have_text(ONE_ZH)
+    frame.locator("body").evaluate("""body => {
+      const p = document.createElement("p");
+      p.innerHTML = 'Practice <span id="fw">orchards</span> daily.';
+      body.prepend(p);
+    }""")
+    endpoint = "/api/ext/lookup"
+    before = len(fixture.bodies(endpoint))
+    frame.locator("#fw").dblclick()
+    dialog = frame.get_by_role("dialog", name="Sip 语境查词与高亮")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("orchards")
+    page.wait_for_timeout(150)
+    calls = fixture.bodies(endpoint)[before:]
+    assert len(calls) == 1 and calls[0]["text"] == "orchards", calls
+    page.screenshot(path=evidence / "12-iframe-page.png")
+    page.close()
+    print("PASS iframe page translation, top-frame state answer and double-click lookup")
+
 def tab_through_header(page, card):
     for name in ("移动弹窗", "固定弹窗", "关闭 (Esc)"):
         page.keyboard.press("Tab")
@@ -469,6 +505,7 @@ def run(extension, evidence, include_action_modes=False):
                 test_selection_action_modes(extension, evidence, shared_context=context, shared_worker=worker)
                 test_double_click_word(context, worker, fixture)
                 test_first_selection_hint(context, worker, fixture, evidence)
+                test_iframe_page(context, worker, fixture, evidence)
         finally:
             context.close()
 

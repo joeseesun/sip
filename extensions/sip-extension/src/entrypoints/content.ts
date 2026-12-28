@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 网页正文、浏览器选区、键鼠事件和本地偏好。
  * [OUTPUT]: 悬浮球可打开网页工具设置。右键临时打开操作条或按选文检索，不改变拖选偏好。固定时轻按 Shift 只更新卡片。选区与 Shift 段落共用笔记卡。轻按 Shift 翻译选文，无选区时按住 300 毫秒才翻译段落，横向滚轮和组合键取消。右键加工不预取译文。Chrome 双击单词独立查词。悬停设置只控制图片按钮。右键译图仍遵守网站开关。换页和网站停用时清除固定卡片。YouTube 视频按单集剪藏。剪藏优先使用站点已核对的摘要、正文范围与首发信息。核对来源后定位指定划线。划词操作条默认关闭，支持开启操作条或即刻译，并响应 Alt+T / Alt+Q / Alt+Enter 选区快捷键与伴读引用。按用户设置和本页临时选择挂载悬浮球。
- * [POS]: 页面入口。划词操作条关闭时，新装用户首次拖选外文显示一次用法提示。停用的网站不向伴读窗交付正文。换页优先监听 Navigation API，轮询只作兜底且后台标签暂停。伴读抽屉经懒加载门面在首次打开时加载，Chrome 由后台注入分包。
+ * [POS]: 页面入口。注入所有框架：子框架保留划词、双击查词、Shift 和整页翻译；悬浮球、划线同步、剪藏、伴读抽屉与标签状态应答只在顶层。顶层本地切换翻译后经 SIP_RELAY_DISPLAY_MODE 把绝对状态同步给子框架。划词操作条关闭时，新装用户首次拖选外文显示一次用法提示。停用的网站不向伴读窗交付正文。换页优先监听 Navigation API，轮询只作兜底且后台标签暂停。伴读抽屉经懒加载门面在首次打开时加载，Chrome 由后台注入分包。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { buildCleanBilingualHtml, exportToSipEpub, extractReadingContext, openCleanPrintPdf } from "../lib/bilingualExporter";
@@ -100,15 +100,19 @@ async function loadCompanionDrawer(): Promise<CompanionDrawerCtor> {
 export default defineContentScript({
   matches: ["http://*/*", "https://*/*"],
   runAt: "document_idle",
+  allFrames: true,
   async main() {
     let settings: ExtSettings = await loadSettings();
+    const isTopFrame = window === window.top;
     const host = normalizeHost(location.hostname);
     const isDisabledOnHost = () =>
       !settings.enabled || matchesDomain(host, settings.disabledDomains);
     const isAutoOnHost = () =>
       !isDisabledOnHost() && matchesDomain(host, settings.autoBilingualDomains);
 
-    const requestClip = installClipReceipt(extractPageHtmlForClip);
+    const requestClip = isTopFrame
+      ? installClipReceipt(extractPageHtmlForClip)
+      : Object.assign(() => Promise.resolve({ ok: false }), { reset: () => {} });
     const bilingual = new BilingualPageController();
     bilingual.onParagraphNote = (line, rect) => {
       if (isDisabledOnHost()) return;
@@ -155,6 +159,7 @@ export default defineContentScript({
           if (!toggleFromSelection()) {
             bilingual.toggle();
             floatingPill.refresh();
+            syncDisplayModeToFrames();
           }
         } else if (cmd === "companion") {
           if (drawer.isOpen()) drawer.close();
@@ -267,6 +272,14 @@ export default defineContentScript({
     );
 
     let pillHiddenUntilReload = false;
+    // 悬浮球和页面内快捷键只改本地控制器。这里把结果以绝对状态 relay 给同标签的子框架。
+    const syncDisplayModeToFrames = () => {
+      if (!isTopFrame) return;
+      void sendBgMessage({
+        type: "SIP_RELAY_DISPLAY_MODE",
+        mode: bilingual.isActive() ? bilingual.getDisplayMode() : "off",
+      }).catch(() => {});
+    };
     const floatingPill = new FloatingPill({
       getState: () => ({
         active: bilingual.isActive(),
@@ -285,6 +298,7 @@ export default defineContentScript({
           });
         }
         floatingPill.refresh();
+        syncDisplayModeToFrames();
       },
       onOpenCompanion: () => {
         void sendBgMessage({ type: "SIP_OPEN_COMPANION" });
@@ -322,6 +336,7 @@ export default defineContentScript({
 
     function syncFloatingPill(): void {
       const showPill =
+        isTopFrame &&
         !isDisabledOnHost() &&
         settings.showFloatingPill &&
         !pillHiddenUntilReload &&
@@ -350,14 +365,14 @@ export default defineContentScript({
         bilingual.disable();
       }
       highlighter.setStyle(normalizeVocabHighlightStyle(next.vocabHighlightStyle));
-      highlighter.setEnabled(active && next.vocabHighlightEnabled);
-      webHighlights.setEnabled(active && next.webHighlightsEnabled);
+      highlighter.setEnabled(isTopFrame && active && next.vocabHighlightEnabled);
+      webHighlights.setEnabled(isTopFrame && active && next.webHighlightsEnabled);
       imageOverlay.setHoverEnabled(active && next.showImageTranslateOnHover === true);
       if (!active) {
         popover.hide();
         imageOverlay.reset();
       }
-      difficult.setConfig(active ? next.englishLevel : "off", next.difficultMode);
+      difficult.setConfig(isTopFrame && active ? next.englishLevel : "off", next.difficultMode);
       inputTranslator.setOptions({
         enabled: active && next.inputTranslateEnabled,
         engine: next.translateEngine,
@@ -375,7 +390,7 @@ export default defineContentScript({
     }
 
     async function refreshVocab(force = false): Promise<void> {
-      if (isDisabledOnHost()) return;
+      if (!isTopFrame || isDisabledOnHost()) return;
       try {
         const res = await sendBgMessage<VocabIndexResponse>({
           type: "SIP_VOCAB_INDEX",
@@ -392,49 +407,51 @@ export default defineContentScript({
 
     applySettings(settings);
     if (!isDisabledOnHost()) {
-      if (settings.vocabHighlightEnabled) {
+      if (isTopFrame && settings.vocabHighlightEnabled) {
         void refreshVocab(false);
       }
-      if (settings.webHighlightsEnabled) {
+      if (isTopFrame && settings.webHighlightsEnabled) {
         void webHighlights.syncFromSip(location.href).then(() => floatingPill.refresh());
       }
       if (isAutoOnHost()) {
         bilingual.enable(settings.bilingualDisplayMode);
         floatingPill.refresh();
       }
-      pdfBanner.maybeMount();
+      if (isTopFrame) pdfBanner.maybeMount();
     }
 
     // SPA navigation guard: clear stale state & re-sync highlights cleanly
-    let lastHref = location.href;
-    const handleRouteChange = () => {
-      if (location.href === lastHref) return;
-      lastHref = location.href;
-      requestClip.reset();
-      ytSubs.refreshPage();
-      popover.hide();
-      hideSelectionHint();
-      imageOverlay.reset();
-      bilingual.resetForNavigation(isAutoOnHost());
-      webHighlights.clear();
-      if (!isDisabledOnHost() && settings.webHighlightsEnabled) {
-        void webHighlights.syncFromSip(location.href).then(() => floatingPill.refresh());
-      }
-      syncFloatingPill();
-      pdfBanner.maybeMount();
-    };
-    window.addEventListener("popstate", handleRouteChange);
-    window.addEventListener("hashchange", handleRouteChange);
-    // 内容脚本收不到页面的 pushState。支持 Navigation API 时立即响应，轮询只作兜底，后台标签暂停。
-    const nav = (globalThis as { navigation?: EventTarget }).navigation;
-    nav?.addEventListener?.("currententrychange", handleRouteChange);
-    const routePollMs = nav ? 2000 : 650;
-    window.setInterval(() => {
-      if (!document.hidden) handleRouteChange();
-    }, routePollMs);
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) handleRouteChange();
-    });
+    if (isTopFrame) {
+      let lastHref = location.href;
+      const handleRouteChange = () => {
+        if (location.href === lastHref) return;
+        lastHref = location.href;
+        requestClip.reset();
+        ytSubs.refreshPage();
+        popover.hide();
+        hideSelectionHint();
+        imageOverlay.reset();
+        bilingual.resetForNavigation(isAutoOnHost());
+        webHighlights.clear();
+        if (!isDisabledOnHost() && settings.webHighlightsEnabled) {
+          void webHighlights.syncFromSip(location.href).then(() => floatingPill.refresh());
+        }
+        syncFloatingPill();
+        pdfBanner.maybeMount();
+      };
+      window.addEventListener("popstate", handleRouteChange);
+      window.addEventListener("hashchange", handleRouteChange);
+      // 内容脚本收不到页面的 pushState。支持 Navigation API 时立即响应，轮询只作兜底，后台标签暂停。
+      const nav = (globalThis as { navigation?: EventTarget }).navigation;
+      nav?.addEventListener?.("currententrychange", handleRouteChange);
+      const routePollMs = nav ? 2000 : 650;
+      window.setInterval(() => {
+        if (!document.hidden) handleRouteChange();
+      }, routePollMs);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) handleRouteChange();
+      });
+    }
 
     // Chrome 双击单词直接查词。拖选仍按操作条设置执行。
     let selTimer: number | null = null;
@@ -621,6 +638,7 @@ export default defineContentScript({
         if (!toggleFromSelection() && !inSipUi) {
           bilingual.toggle();
           floatingPill.refresh();
+          syncDisplayModeToFrames();
         }
         handled = true;
       } else if (matchesShortcut(ev, eff["selection-translate"])) {
@@ -915,7 +933,7 @@ export default defineContentScript({
     document.addEventListener("keydown", (ev) => {
       if (ev.isComposing || ev.repeat) return;
       const eff = resolveEffectiveShortcuts(settings.customShortcuts);
-      if (matchesShortcut(ev, eff["open-spotlight"])) {
+      if (isTopFrame && matchesShortcut(ev, eff["open-spotlight"])) {
         ev.preventDefault();
         spotlight.toggle();
       }
@@ -992,8 +1010,18 @@ export default defineContentScript({
       return true;
     };
 
+    // 这些消息由顶层框架统一应答。子框架收到时保持沉默，避免抢占响应或重复执行。
+    const TOP_FRAME_MESSAGES = new Set([
+      "LOCAL_VOICE", "GET_TAB_STATE", "TOGGLE_VOCAB_HIGHLIGHTS", "REFRESH_VOCAB_HIGHLIGHTS",
+      "SET_DIFFICULT_CONFIG", "TOGGLE_COMPANION_DRAWER", "READ_SELECTION_FOR_ASK",
+      "OPEN_COMPANION_ASK_SELECTION", "TOGGLE_SPOTLIGHT", "OPEN_PRINT_PDF", "EXPORT_EPUB",
+      "READ_STUDY_SELECTION", "LOCATE_STUDY_QUOTE", "REMOVE_PAGE_HIGHLIGHT", "EXPORT_HIGHLIGHTS_MD",
+      "EXTRACT_PAGE_CONTEXT", "EXTRACT_PAGE_FOR_CLIP", "PROBE_PAGE_MEDIA", "SIP_VOCAB_UPDATED",
+      "OPEN_SELECTION_LOOKUP", "TRANSLATE_IMAGE",
+    ]);
     api?.runtime?.onMessage.addListener((rawMsg, _sender, sendResponse) => {
       const msg = (rawMsg ?? {}) as Record<string, unknown>;
+      if (!isTopFrame && TOP_FRAME_MESSAGES.has(String(msg.type ?? ""))) return undefined;
       switch (msg.type) {
         case "LOCAL_VOICE": {
           const ok=!isDisabledOnHost() && msg.url===location.href;
