@@ -1,6 +1,6 @@
 /**
  * [INPUT]: providerKeys 选择服务的密钥入口。desktopFiles 提供本机路径或文件操作文案。recognition 读取本机默认模型。SIP_ACCENT 提供品牌橙。SettingsSegmentedTabs 与 SettingsSecretField 提供子标签切换与已保存密钥安全态。depends on nsh primitives (AudioPlayer, cleanup, computed, effect, signal, Text, View), Input from "nsh/base", sipApi, appStore, ttsCatalog (TTS_VOICE_CATALOG, persistTtsProfile, ttsPreviewTextForVoice), Icons, SipArt (SipSpinner), SipButton, SipTooltip
- * [OUTPUT]: 所有引擎共用朗读高亮偏好。 DeepSeek 和 M5 试听只在播放器应用倍速。exports SettingsVoicePanel (ASR + TTS sub-tabs), SettingsAsrSection (local/cloud tabbed switcher), and SettingsTtsSection with state hydration, saved-key masking, click-to-preview voice chips with sequence-token cancellation, and automatic persistence on ready engines
+ * [OUTPUT]: 导入 NeuTTS 后选择默认声音。倍速交给播放器。 所有引擎共用朗读高亮偏好。 DeepSeek 和 M5 试听只在播放器应用倍速。exports SettingsVoicePanel (ASR + TTS sub-tabs), SettingsAsrSection (local/cloud tabbed switcher), and SettingsTtsSection with state hydration, saved-key masking, click-to-preview voice chips with sequence-token cancellation, and automatic persistence on ready engines
  * [POS]: Mounted as Settings › 语音与朗读 inside SettingsView
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -492,6 +492,7 @@ export function SettingsAsrSection() {
 }
 
 export function SettingsTtsSection() {
+  const neuLabel = () => t("neu.label");
   const m5Label = () => t("m5.label");
   const sub = computed(() => (unifiedSettings()?.subcast ?? {}) as Record<string, unknown>);
   const selectedEngine = signal<string>("edge");
@@ -582,6 +583,15 @@ export function SettingsTtsSection() {
     return def ? [{ id: def, label: `默认音色 (${def})` }] : [];
   });
 
+  async function importNeu() {
+    try {
+      const result = await sipApi.importNeuTts();
+      if (!result) return;
+      unifiedSettings.set(result);
+      pickEngine("neutts");
+    } catch { notify(t("neu.failed"), "error"); }
+  }
+
   function pickEngine(id: string) {
     stopPreview();
     selectedEngine.set(id);
@@ -594,8 +604,8 @@ export function SettingsTtsSection() {
       selectedVoice.set(p?.voice || "");
     }
     if (id === "system") loadSystemVoices();
-    if (id === "m5") void autoSaveTts(id, selectedVoice(), ttsRate());
     ttsKeyInput.set("");
+    if (id === "m5" || id === "neutts") void autoSaveTts(id, selectedVoice(), ttsRate());
     editingTtsKey.set(false);
   }
 
@@ -674,7 +684,7 @@ export function SettingsTtsSection() {
     const p = activePreset();
     const targetVoice = voiceId.trim() || p?.voice || "";
     const rate = rateOverride ?? ttsRate();
-    const localRate = engine === "m5" || engine === "deepseek";
+    const localRate = engine === "neutts" || engine === "m5" || engine === "deepseek";
     previewTargetVoice.set(targetVoice);
     previewBusy.set(true);
     try {
@@ -780,6 +790,11 @@ export function SettingsTtsSection() {
 
         <SettingsSwitchRow title={t("speech.highlight")} testID="speech-highlight" checked={speechHighlight}
           onToggle={() => void saveSpeechOption({sipSpeechHighlight:!speechHighlight()}).catch(() => notify(t("speech.failed"),"error"))} />
+        <If when={!!unifiedSettings()?.neuttsSupported && !rankedPresets().some((p) => p.id === "neutts")}>
+          <View role="button" onPress={() => void importNeu()} class="rounded-lg bg-sidebar px-3 py-2">
+            <Text class="text-sm text-primary">{t("neu.import")}</Text>
+          </View>
+        </If>
         {/* Engine Chips */}
         <View class="flex-row flex-wrap gap-1.5">
           <Each of={rankedPresets()}>
@@ -804,7 +819,7 @@ export function SettingsTtsSection() {
                         : "text-[12px] text-muted-foreground"
                     }
                   >
-                    {t().id === "m5" ? m5Label() : t().name}
+                    {t().id === "neutts" ? neuLabel() : t().id === "m5" ? m5Label() : t().name}
                   </Text>
                   <If when={t().id !== "m5" && (!t().needsKey || t().hasKey)}>
                     <Ico
@@ -858,7 +873,7 @@ export function SettingsTtsSection() {
             <View class="flex-row flex-wrap gap-1.5">
               <Each of={voiceSuggestions()}>
                 {(v) => {
-                  const voiceLabel = () => selectedEngine() === "m5" ? v().label : v().id;
+                  const voiceLabel = () => (selectedEngine() === "neutts" || selectedEngine() === "m5") ? v().label : v().id;
                   const isSelected = () => selectedVoice() === v().id;
                   const isLoading = () => previewBusy() && previewTargetVoice() === v().id;
                   const isPlaying = () => playingPreview() && previewTargetVoice() === v().id;
@@ -915,7 +930,7 @@ export function SettingsTtsSection() {
           </If>
 
           <View class="flex-row items-center gap-3">
-            <If when={selectedEngine() !== "m5" && selectedEngine() !== "deepseek"}>
+            <If when={selectedEngine() !== "neutts" && selectedEngine() !== "m5" && selectedEngine() !== "deepseek"}>
               <View class="flex-1 gap-1">
                 <Text class="text-[11px] text-muted-foreground">自定义音色 ID</Text>
                 <View class="rounded-lg border border-border bg-card px-3 py-1.5">

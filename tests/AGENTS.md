@@ -168,8 +168,8 @@ AiErrorGuidanceFixture.tsx: 向错误引导测试提供可复现的失败场景�
 NotesUx.test.tsx: 验证笔记与记忆卡片的点击、关闭和返回。
 HnSummaryV2.test.ts: 验证讨论速读及列表文本解码。
 CustomProvider.tsx: 用合成模型目录与测试回执验证自定义协议。
-M5Voices.tsx: 提供 DeepSeek 转写密钥状态与试听回执。显示回写的高亮开关。在合成设置下核对五个音色的试听请求与保存结果。
-TtsUnified.test.ts: 测试 DeepSeek 音色与开通入口。核对自定义协议的保留和切换。验证读法、标点、双语缺段与设置回写。核对 M5 音色与文本边界。验证跨阅读场景的朗读行为。
+M5Voices.tsx: 模拟 NeuTTS 与 M5 共存。 提供 DeepSeek 转写密钥状态与试听回执。显示回写的高亮开关。在合成设置下核对五个音色的试听请求与保存结果。
+TtsUnified.test.ts: 核对 NeuTTS 推荐顺序、显式选择和首次切换。 测试 DeepSeek 音色与开通入口。核对自定义协议的保留和切换。验证读法、标点、双语缺段与设置回写。核对 M5 音色与文本边界。验证跨阅读场景的朗读行为。
 highlightAnchor.test.ts: 交叉、空格、换色、移动和替换文档不复用过时位置。验证选文锚点的重定位。
 I18n.test.ts: 验证界面语言切换和翻译。
 articleContextMenu.test.ts: 验证文章右键菜单。

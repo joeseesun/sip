@@ -1,5 +1,5 @@
 //! [INPUT]: 已授权的插件传入媒体链接、单声道采样或短句。
-//! [OUTPUT]: 返回本机模型、任务回执、时间轴或 WAV。听写不入库。
+//! [OUTPUT]: 把可用的 NeuTTS 列在首位。扩展只能请求合成。 返回本机模型、任务回执、时间轴或 WAV。听写不入库。
 //! [POS]: 网页转写复用媒体任务。短录音与朗读直连本机引擎。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{Reply, SipState, StatusCode, json_reply};
@@ -43,7 +43,13 @@ fn catalog(state: &SipState) -> Value {
             Some(json!({"id":m.id, "name":m.name, "size":m.size_mb, "installed":installed}))
         })
         .collect();
-    let tts = local_tts::status(data);
+    let mut tts = local_tts::status(data);
+    if subcast_core::neutts::available(data) {
+        tts.supported = true;
+        tts.models.insert(0, local_tts::ModelState {
+            id: "neutts".into(), installed: true, bytes: subcast_core::neutts::BYTES,
+        });
+    }
     let downloads: Vec<_> = state
         .list_tasks()
         .into_iter()
@@ -203,12 +209,15 @@ async fn request(state: &Arc<SipState>, action: &str, v: &Value) -> Result<Value
             let _slot = AUDIO.try_acquire().context("语音引擎正忙，请稍后重试")?;
             let text = field("text");
             ensure!(
-                matches!(model, "melo" | "kokoro") && (1..=240).contains(&text.chars().count()),
+                matches!(model, "neutts" | "melo" | "kokoro") && (1..=240).contains(&text.chars().count()),
                 "请检查朗读模型或短句长度"
             );
             let rate = v["rate"].as_f64().unwrap_or(1.).clamp(0.5, 2.);
-            let wav = local_tts::synthesize(&state.subcast.data, model, field("voice"), text, rate)
-                .await
+            let wav = if model == "neutts" {
+                subcast_core::speech::neu_wav(&state.subcast.data, field("voice"), text).await
+            } else {
+                local_tts::synthesize(&state.subcast.data, model, field("voice"), text, rate).await
+            }
                 .context("本机朗读失败，请检查语音模型")?;
             Ok(json!({"ok":true,"wav":STANDARD.encode(wav)}))
         }

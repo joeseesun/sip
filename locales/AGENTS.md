@@ -1,6 +1,7 @@
 # locales/
 > L2 | Parent: ../AGENTS.md
 
+neu: 提供四语离线首选、导入和失败提示。
 winUpdate 提供自动更新开关和 Windows 目录提示。
 liveAsr 提供实时转写进度与首段等待提示。
 shelfPlan 提供想读、书单、目录导入和微信关联的四语文案。

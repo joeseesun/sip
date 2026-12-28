@@ -1,3 +1,7 @@
+# [INPUT]: Rust 2024 与本机语音运行库。
+# [OUTPUT]: 通过 libloading 绑定 NeuTTS 的 C 接口。
+# [POS]: 仅加载应用运行库。模型数据独立校验。
+# [PROTOCOL]: Update this header on change, then check AGENTS.md
 [package]
 name = "subcast-core"
 version = "0.3.3"
@@ -7,6 +11,7 @@ authors = ["Qiaomu"]
 edition = "2024"
 
 [dependencies]
+libloading = "0.8.9"
 oar = { path = "vendor/oar", default-features = false, features = ["local"] }
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }

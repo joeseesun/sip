@@ -1,6 +1,6 @@
 /**
  * [INPUT]: providerKeys 提供密钥入口。M5 可用性取自 Mac 原生预设。desktopPlatform 统一系统识别。depends on sipApi from ../api/client, unifiedSettings from ../store/appStore, and MacOsVoiceItem from ../types
- * [OUTPUT]: 提供云端开通入口和推荐顺序。保存跨引擎高亮和双语朗读侧。 设置与朗读弹窗共用系统音色和一次进行中的查询。exports TTS_VOICE_CATALOG (voices + selectable models), OPENAI_VOICES, TtsProfile, TtsModelOption, TtsRecentChoice, ttsPreviewTextForVoice, engine readiness & model-option helpers, voice label resolution, recent-choice LRU management (max 8, credential-free), and unified TTS settings persistence
+ * [OUTPUT]: 首推已就绪的 NeuTTS，独立保存三个音色。 提供云端开通入口和推荐顺序。保存跨引擎高亮和双语朗读侧。 设置与朗读弹窗共用系统音色和一次进行中的查询。exports TTS_VOICE_CATALOG (voices + selectable models), OPENAI_VOICES, TtsProfile, TtsModelOption, TtsRecentChoice, ttsPreviewTextForVoice, engine readiness & model-option helpers, voice label resolution, recent-choice LRU management (max 8, credential-free), and unified TTS settings persistence
  * [POS]: Single source of truth for TTS voice/model catalogs, active profile resolution, preview sample copy, and recent voice history across SettingsVoicePanel, TtsVoicePopover, and SipTtsController
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -221,6 +221,9 @@ export const TTS_VOICE_CATALOG: Record<string, TtsVoiceCatalog> = {
       { id: "21m00Tcm4TlvDq8ikWAM", label: "Rachel（经典叙事女声）" },
     ],
   },
+  neutts: {
+    voices: [{ id: "wei", label: "Wei" }, { id: "mei", label: "Mei" }, { id: "hao", label: "Hao" }],
+  },
   m5: {
     get voices() {
       return [
@@ -269,10 +272,11 @@ export function loadSystemVoices(): void {
 }
 
 export function ttsRecommendation(id: string) {
-  return id === "deepseek" ? 0 : id === "doubao" ? 1 : 2;
+  return id === "neutts" ? -1 : id === "deepseek" ? 0 : id === "doubao" ? 1 : 2;
 }
 
 export function ttsVoiceId(engine: string, id: string) {
+  if (engine === "neutts") return id === "mei" || id === "hao" ? id : "wei";
   return engine === "deepseek" ? (id.trim().toLowerCase() === "tide" ? "tide" : "stella") : id;
 }
 
@@ -280,6 +284,7 @@ export const TTS_ENGINE_LABELS: Record<string, string> = {
   edge: "Edge",
   macos: "Mac 本机",
   system: "系统语音",
+  neutts: "NeuTTS Mini 1",
   m5: "M5",
   local: "本机模型",
   doubao: "豆包",
@@ -304,6 +309,7 @@ const ENGLISH_VOICE_IDS = new Set([
 ]);
 
 export function ttsPreviewTextForVoice(engine: string, voice: string): string {
+  if (engine === "neutts") return "在 iPad 上打开 PDF。Please read the first page.";
   if (engine === "m5") return "傍晚，雨停了。我沿着河边的小路，走进一家旧书店。";
   const v = voice.trim();
   if (
@@ -378,9 +384,10 @@ export function resolveActiveTtsProfile(): TtsProfile {
   // Upgrade legacy mismatched default (system + doubao voice) seamlessly to free Edge Neural TTS
   const isLegacyUnconfiguredDefault =
     savedEngine === "system" && savedVoice === "zh_female_vv_uranus_bigtts";
-  const rawEngine = !savedEngine || isLegacyUnconfiguredDefault ? "edge" : savedEngine;
-  // 迁移设置后若目标电脑没有 M5，只用本机系统音色，正文不转发云端。
-  if (rawEngine === "m5" && !findTtsPreset("m5")) {
+  const initial = findTtsPreset("neutts") ? "neutts" : u?.neuttsSupported ? SYSTEM_TTS_ENGINE : "edge";
+  const rawEngine = !savedEngine || isLegacyUnconfiguredDefault ? initial : savedEngine;
+  // 迁移设置后若目标电脑缺少离线模型，只用系统音色。
+  if ((rawEngine === "m5" || rawEngine === "neutts") && !findTtsPreset(rawEngine)) {
     return { engine: SYSTEM_TTS_ENGINE, protocol: "system", voice: "" };
   }
   const system = rawEngine === "system" || rawEngine === "macos";
@@ -418,12 +425,12 @@ export function isTtsEngineReady(engine: string): boolean {
     return true;
   }
   const preset = findTtsPreset(engine);
-  if (!preset) return engine !== "m5";
+  if (!preset) return engine !== "m5" && engine !== "neutts";
   return !preset.needsKey || Boolean(preset.hasKey);
 }
 
 export function getTtsModelOptions(engine: string, currentModel?: string): TtsModelOption[] {
-  if (engine === "m5" || engine === "deepseek") return [];
+  if (engine === "neutts" || engine === "m5" || engine === "deepseek") return [];
   const base = TTS_VOICE_CATALOG[engine]?.models ? [...(TTS_VOICE_CATALOG[engine]?.models ?? [])] : [];
   const presetModel = findTtsPreset(engine)?.model?.trim();
   if (presetModel && !base.some((m) => m.id === presetModel)) {

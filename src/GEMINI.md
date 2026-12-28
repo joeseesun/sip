@@ -8,7 +8,7 @@ shelfHost.tsx: 从 bookStore 读取摘要。核对书号和可读性后关联本
 utils/bookAdvice.ts: 按主题与范围选书。匹配原句编号。追问沿用上轮顺序。
 utils/highlightOverlap.ts: 按选区锚点识别已有划线。区分同文不同位置。
 utils/sipUi.ts: 解析和校验对话中的交互卡片。分离完整数据与流式片段。
-types.ts: 声明模型官方地址与朗读密钥来源。声明字幕、剪藏和模型配置的可选同步范围。外部书目可附本机书号。声明快捷提示词同步范围。声明小歪线索、全文分析范围、协作报告和私密会话编号。声明阅读列表和书页授权范围。声明听读回执、授权与待查看问答。声明记忆回执、检索结果与版本。AssistantSessions 约定当前会话和其他对话标题。约定书库插件、传书、PDF 批注与术语类型。资料卡携带可选原句和起播秒数。学习回顾与主动提醒独立配置。区分普通消息和本轮输入预测。区分本地未读笔记和网页剪藏。导读和对读用各自的文章编号和原句定位。出处保留答题时的前后文。练习按划线或词条关联例句、译文、批注和作答。推荐条目和选读卡共用原因编号和原始主题。定义主动建议和限时选读的原句、学习建议、助理消息、多处例句与剪藏定位。区分音频和视频的字幕开关。PdfFonts 约定本次 A4 导出的字体。简报携带待补译数量。定义 `ClipsMixedItem`、`mode: "clips"` 与 `collection: "imported"` 支持「剪藏与导入」三栏混排。定义下载能力、选项、字幕样本和实测进度。MediaEpisode 携带单集收藏标记。MediaEpisode 将命中译名和频道别名分开。日报新建和重绘分别用 creativeHint 与 reuseAction.creativeHint 传递本次风格。定义 `SidebarSortMode` 与 `sidebarExpandedFolders`、本机字体条目（`SystemFontEntry`）、可扩展社交平台连接器（`SocialPlatformSpec`）、Hacker News 双轨结构（`HnMeta`、`HnDiscussionBundle`、`HnTopicId`、`hnOrigin`/`hnSourceMode`）、视频与外链卡片（`SocialVideoMeta`、`SocialLinkCard`）、双语排印模式/顺序/样式（`BilingualDisplayMode`、`BilingualOrder`、`BilingualStyle`、`autoBilingual`）、跨模态学习统计与开关偏好、`PersonalFeed` 入库时间与内容活跃度字段。EpisodeDetail 引用 study 的章节、校准和离线音频路径。 单集详情携带上一版标识。定义 Sip 独立的转写偏好、节目倍速与朗读语速。 定义阅读、媒体、文件夹、书架、学习和设置的 IPC 数据结构。
+types.ts: 区分 NeuTTS 运行库支持和预设就绪。 声明模型官方地址与朗读密钥来源。声明字幕、剪藏和模型配置的可选同步范围。外部书目可附本机书号。声明快捷提示词同步范围。声明小歪线索、全文分析范围、协作报告和私密会话编号。声明阅读列表和书页授权范围。声明听读回执、授权与待查看问答。声明记忆回执、检索结果与版本。AssistantSessions 约定当前会话和其他对话标题。约定书库插件、传书、PDF 批注与术语类型。资料卡携带可选原句和起播秒数。学习回顾与主动提醒独立配置。区分普通消息和本轮输入预测。区分本地未读笔记和网页剪藏。导读和对读用各自的文章编号和原句定位。出处保留答题时的前后文。练习按划线或词条关联例句、译文、批注和作答。推荐条目和选读卡共用原因编号和原始主题。定义主动建议和限时选读的原句、学习建议、助理消息、多处例句与剪藏定位。区分音频和视频的字幕开关。PdfFonts 约定本次 A4 导出的字体。简报携带待补译数量。定义 `ClipsMixedItem`、`mode: "clips"` 与 `collection: "imported"` 支持「剪藏与导入」三栏混排。定义下载能力、选项、字幕样本和实测进度。MediaEpisode 携带单集收藏标记。MediaEpisode 将命中译名和频道别名分开。日报新建和重绘分别用 creativeHint 与 reuseAction.creativeHint 传递本次风格。定义 `SidebarSortMode` 与 `sidebarExpandedFolders`、本机字体条目（`SystemFontEntry`）、可扩展社交平台连接器（`SocialPlatformSpec`）、Hacker News 双轨结构（`HnMeta`、`HnDiscussionBundle`、`HnTopicId`、`hnOrigin`/`hnSourceMode`）、视频与外链卡片（`SocialVideoMeta`、`SocialLinkCard`）、双语排印模式/顺序/样式（`BilingualDisplayMode`、`BilingualOrder`、`BilingualStyle`、`autoBilingual`）、跨模态学习统计与开关偏好、`PersonalFeed` 入库时间与内容活跃度字段。EpisodeDetail 引用 study 的章节、校准和离线音频路径。 单集详情携带上一版标识。定义 Sip 独立的转写偏好、节目倍速与朗读语速。 定义阅读、媒体、文件夹、书架、学习和设置的 IPC 数据结构。
 api/client.ts: 按版本查询单集的实时字幕。小歪按编号和标题请求全文。提供桌面独占的 Safari 启用状态和设置入口。成功写入后通知图标挑战。助理会话切换和图片写入传递会话编号。查询 Pinterest 作者与画板。调用传书、书库和 PDF 批注接口。传递本轮图片编号和创作意图。查询 Pinterest 会话与画板，按域退出。听写绑定原生录音编号。主动消息传递语言。请求可选的输入预测。助理追问重试区分学习轮次和输出流。约定同主题选读、助理动作和原句反馈、按划线编号回到原文和前后台的剪藏轮询。简报可只读本机译文。previewCatalogFont 下载指定开源字体。addCatalogFont 将预览加入导入列表。发现目录按偏移复用分页接口。按播放位置查询单集画质、字幕选项和预览样本。getSavedCounts 分列站内收藏。listEpisodes 按 onlyFavorites 筛选。换篇传递 issueDate。封装 SipEngine 请求。提供 `reorderFolders`/`saveSubscriptionOrder` 侧栏分组与订阅手动排序接口、本机字体扫描（`listSystemFonts`）与自定义字体导入/移除接口（`importBookFont`、`deleteBookFont`）、动态搜索/预览/订阅（含即刻、Bluesky 连接测试与小红书单篇按需水合 `hydrateXhsArticle`）、批量恢复（`restorePersonalFeeds`）与批量标已读（`batchMarkSourcesRead`）、Hacker News 双轨接口（`fetchHnStories`/`fetchHnDiscussion`/`generateHnDiscussion`/`translateHnComments`）、全文抓取、段落批量双语对照翻译（`translateBilingualParagraphs`，附带文章标题与作者语境）、学习心跳与跨模态统计、本地订阅、选文翻译、查词、生词收藏、逐书同步和海报预览与保存。
 utils/assistantImage.ts: 识别省略主题的绘图追问。先取选文，再取当前会话最后一条完整回复。
 utils/assistantLinks.ts: 区分助理回答中的本地内容、订阅预览和外部链接，并在渲染期将原始 `.xml`/RSS/媒体/社交/外链改写为短 `sip://` 预览链接与可读悬停提示。
@@ -104,7 +104,7 @@ utils/downloadProgress.ts: 统一下载浮窗与任务中心的阶段说明。�
 utils/kubaiIconsData.ts: 向 KubaiIcon 提供双色图标数据。
 utils/uiTypography.ts: 定义全局界面字体预设（现代精密 / 人文书房）、中英等宽字族栈（西文严格优先于中文且不插入 `-apple-system` 抢占中文）与字号缩放归一化。
 utils/speechPlan.ts: 与移动端共用数字读法、缩写词典和短句边界。
-utils/ttsText.ts: 双语按段号映射。M5 优先按标点拆成最多 62 字。清理朗读文本。按合成引擎分句。
+utils/ttsText.ts: NeuTTS 和 M5 按短句分段。 双语按段号映射。M5 优先按标点拆成最多 62 字。清理朗读文本。按合成引擎分句。
 utils/highlightAnchor.ts: 同版正文按需构建折叠和宽松索引。生成选文锚点。原文修改后按位置和上下文重定位。
 utils/ttsController.ts: 各引擎只改合成副本。根据实测合成速度和倍速逐段预读 M5。用本机路径往返封装音频地址。协调文章、精读和书籍的语音播放。
 utils/articleFulltext.ts: 判断文章完整度。正文与媒体分别合并。已有视频和封面优先。HN 使用专用全文入口。
@@ -113,7 +113,7 @@ utils/noteMarkdown.ts: 规范显示时的换行和项目符号，保留代码块
 utils/aiChatNotes.ts: 校验勾选消息身份。保存回执绑定原来源与会话。逐条保存保留失败项。AI 伴读微信式多选状态与笔记排版工具（过滤 `<think>`、压缩内置提示词、抓取 `[mm:ss]` 时间戳、单轮/合并/逐条保存格式）。
 utils/quickPrompts.ts: 默认列表与原生合并基线一致。按伴读场景读取常用提示词，含 `/笔记` 多选对话斜杠操作。
 utils/providerKeys.ts: 模型、转写与朗读共用官方密钥入口。区分豆包语音与方舟。
-utils/ttsCatalog.ts: 提供朗读推荐顺序、文档和双音色校验。保存双语选读与高亮开关。按移动版顺序列出五种 M5 音色。统一系统音色查询和旧引擎映射。按朗读配置提供模型和声音选项。
+utils/ttsCatalog.ts: 首推已就绪的 NeuTTS，独立保存三个音色。 提供朗读推荐顺序、文档和双音色校验。保存双语选读与高亮开关。按移动版顺序列出五种 M5 音色。统一系统音色查询和旧引擎映射。按朗读配置提供模型和声音选项。
 
 utils/readingLocator.ts - 原句和前后文定位段内偏移。重复命中不跳转。
 [PROTOCOL]: Update this header on change, then check AGENTS.md

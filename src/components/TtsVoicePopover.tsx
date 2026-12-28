@@ -1,6 +1,6 @@
 /**
  * [INPUT]: ttsCatalog 提供本机音色、模型选项和共享加载状态。sipTts 立即试听并应用选择。
- * [OUTPUT]: 同等就绪状态下优先列出 DeepSeek、豆包。macOS 支持打开朗读设置并刷新音色。TtsVoicePopover 只列出本机可用的系统音色。云端引擎沿用各自的模型与音色。
+ * [OUTPUT]: 仅展示本机已就绪的 NeuTTS 和 M5。 同等就绪状态下优先列出 DeepSeek、豆包。macOS 支持打开朗读设置并刷新音色。TtsVoicePopover 只列出本机可用的系统音色。云端引擎沿用各自的模型与音色。
  * [POS]: Reusable voice & model picker popup anchored to TtsTransportBar across BookReaderWorkspace, ArticleReader, and DeepReader
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -34,6 +34,7 @@ import { SipSpinner } from "./SipArt";
 import { SipTooltip } from "./SipTooltip";
 
 const ENGINE_ORDER = [
+  "neutts",
   "m5",
   "edge",
   SYSTEM_TTS_ENGINE,
@@ -132,10 +133,10 @@ export function TtsVoicePopover(props: {
     }, 1800);
   }
 
-  const recentList = computed<TtsRecentChoice[]>(() => getRecentTtsChoices().filter((item) => item.engine !== "m5" || findTtsPreset("m5")));
+  const recentList = computed<TtsRecentChoice[]>(() => getRecentTtsChoices().filter((item) => (item.engine !== "m5" && item.engine !== "neutts") || findTtsPreset(item.engine)));
 
   const engineOptions = computed(() => {
-    const items = ENGINE_ORDER.filter((id) => id !== "m5" || findTtsPreset(id)).map((id) => {
+    const items = ENGINE_ORDER.filter((id) => (id !== "m5" && id !== "neutts") || findTtsPreset(id)).map((id) => {
       const preset = findTtsPreset(id);
       const ready = isTtsEngineReady(id);
       return {

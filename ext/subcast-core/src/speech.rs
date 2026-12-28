@@ -1,5 +1,5 @@
 //! [INPUT]: Mac M5 专用子进程、系统音色、本机语音模型和远程语音引擎。
-//! [OUTPUT]: key_source 只返回朗读密钥用途。list_system_voices 返回系统音色。synthesize 返回音频路径和时长。
+//! [OUTPUT]: NeuTTS 使用独立缓存版本，在阻塞线程生成 WAV。 key_source 只返回朗读密钥用途。list_system_voices 返回系统音色。synthesize 返回音频路径和时长。
 //! [POS]: 朗读、试听和旁白共用缓存。Windows 通过 SAPI 按文本语言选音色。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 //! Multi-engine text-to-speech synthesis with on-disk caching (`<data>/tts-cache/`).
@@ -354,9 +354,23 @@ async fn edge_with_silent_fallback(
     }
 }
 
+pub async fn neu_wav(data: &Path, voice: &str, text: &str) -> Result<Vec<u8>> {
+    if text.chars().any(|c| matches!(c, 'ぁ'..='ヿ' | '가'..='힣')) {
+        return system_tts("", text, 1.0).await;
+    }
+    let args = (data.to_owned(), voice.to_owned(), text.to_owned());
+    tokio::task::spawn_blocking(move || crate::neutts::synthesize(&args.0, &args.1, &args.2)).await?
+}
+
 pub async fn synthesize(data: &Path, mut req: TtsRequest) -> Result<TtsResult> {
     let text = req.text.trim().to_string();
     if text.is_empty() { return Err(anyhow!("没有可朗读的文字")); }
+    if req.engine == "neutts" || req.protocol == "neutts" {
+        req.protocol = "neutts".into();
+        req.model = Some("mini1-tn1".into());
+        req.rate = Some(1.0);
+        if !crate::neutts::available(data) { return Err(anyhow!("请先安装 NeuTTS Mini 1")); }
+    }
     if req.protocol == "edge" {
         req.voice = resolve_edge_voice_for_text(&req.voice, &text);
     }
@@ -379,6 +393,7 @@ pub async fn synthesize(data: &Path, mut req: TtsRequest) -> Result<TtsResult> {
         }
         #[cfg(target_os = "macos")]
         "m5" => (crate::m5::synthesize(data, &req.voice, &text).await?, "wav"),
+        "neutts" => (neu_wav(data, &req.voice, &text).await?, "wav"),
         "system" => (system_tts(&req.voice, &text, rate).await?, "wav"),
         "local" => (local_tts::synthesize(data, req.model.as_deref().unwrap_or("melo"), &req.voice, &text, rate).await?, "wav"),
         "doubao" => (doubao_tts(&req, &text, rate).await?, "wav"),

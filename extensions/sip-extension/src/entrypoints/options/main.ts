@@ -1,6 +1,6 @@
 /**
  * [INPUT]: companionReading 提供与侧栏同步的排版控件。扩展本地设置、Sip 本机桥接状态、AI 模型目录、本机语音清单与云端 ASR、TTS 配置。
- * [OUTPUT]: 说明 Shift 选文翻译和操作条笔记、加工入口。双击单词翻译独立于拖选。区分悬停译图入口与右键操作。Safari 在设置内修改快捷键并分别说明网站与系统授权。区分视频整体缩放和逐行字号。渲染双栏设置页：支持乔木剪藏式可编辑三连击快捷键（默认 t/b/s/h）、Sip 桌面端式 AI 三分页（模型与 CLI + 拉取模型弹窗 / 6 场景分配 / 角色与排版）、ASR 弹窗与云端朗读服务选择。
+ * [OUTPUT]: 独立切换 NeuTTS 与 Kokoro 音色。 说明 Shift 选文翻译和操作条笔记、加工入口。双击单词翻译独立于拖选。区分悬停译图入口与右键操作。Safari 在设置内修改快捷键并分别说明网站与系统授权。区分视频整体缩放和逐行字号。渲染双栏设置页：支持乔木剪藏式可编辑三连击快捷键（默认 t/b/s/h）、Sip 桌面端式 AI 三分页（模型与 CLI + 拉取模型弹窗 / 6 场景分配 / 角色与排版）、ASR 弹窗与云端朗读服务选择。
  * [POS]: Sip 浏览器扩展独立设置页入口控制器。严禁原生 alert/confirm/prompt/title、左竖线、悬停抖动或 AI 闪烁星星图标。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -1806,10 +1806,10 @@ function renderMedia(): string {
       const ttsDl = curTtsModel
         ? localVoiceCatalog?.downloads.find((d) => d.id === `local-tts:${curTtsModel.id}`)
         : undefined;
-      const curSpeaker = settings.voiceSpeaker || "zf_001";
+      const curSpeaker = curTts === "neutts" ? settings.voiceNeuSpeaker || "wei" : settings.voiceSpeaker || "zf_001";
       const curRate = String(settings.voiceRate ?? 1);
       const anyDl = localVoiceCatalog?.downloads.some((d) => !d.done) ?? false;
-      const ttsLabel = (id: string) => (id === "melo" ? "MeloTTS" : "Kokoro");
+      const ttsLabel = (id: string) => (id === "neutts" ? "NeuTTS Mini 1 · 离线首选" : id === "melo" ? "MeloTTS" : "Kokoro");
       const ttsSizeMb = (bytes: number) => Math.max(1, Math.ceil((bytes || 0) / 1048576));
       return `
     <div class="group">
@@ -1870,17 +1870,17 @@ function renderMedia(): string {
             : ""
         }
         ${
-          status.connected && ttsCatalog?.supported && curTts === "kokoro"
+          status.connected && ttsCatalog?.supported && (curTts === "kokoro" || curTts === "neutts")
             ? `<div class="item">
                 <div class="item-info">
                   <span class="item-label">朗读音色</span>
-                  <span class="item-desc">切换 Kokoro 内置中英文人声。</span>
+                  <span class="item-desc">切换本机中英文人声。</span>
                 </div>
-                <select class="select" id="ttsSpeakerSelect" aria-label="音色" style="min-width:140px;">
-                  ${["zf_001", "zf_002", "zf_003", "zf_004", "zm_009", "zm_010", "zm_011", "zm_012"]
+                <select class="select" id="ttsSpeakerSelect" data-neu="${curTts === 'neutts'}" aria-label="音色" style="min-width:140px;">
+                  ${(curTts === "neutts" ? ["wei", "mei", "hao"] : ["zf_001", "zf_002", "zf_003", "zf_004", "zm_009", "zm_010", "zm_011", "zm_012"])
                     .map(
                       (id) =>
-                        `<option value="${id}" ${curSpeaker === id ? "selected" : ""}>${id.startsWith("zf") ? "女声 " : "男声 "}${id.slice(-3)}</option>`,
+                        `<option value="${id}" ${curSpeaker === id ? "selected" : ""}>${curTts === "neutts" ? "" : id.startsWith("zf") ? "女声 " : "男声 "}${id.slice(-3)}</option>`,
                     )
                     .join("")}
                 </select>
@@ -3266,7 +3266,8 @@ function bind(): void {
     void savePatch({ voiceTts: (e.target as HTMLSelectElement).value });
   });
   app.querySelector<HTMLSelectElement>("#ttsSpeakerSelect")?.addEventListener("change", (e) => {
-    void savePatch({ voiceSpeaker: (e.target as HTMLSelectElement).value });
+    const el = e.target as HTMLSelectElement;
+    void savePatch(el.dataset.neu === "true" ? { voiceNeuSpeaker: el.value } : { voiceSpeaker: el.value });
   });
   app.querySelector<HTMLSelectElement>("#ttsRateSelect")?.addEventListener("change", (e) => {
     void savePatch({ voiceRate: Number((e.target as HTMLSelectElement).value) });

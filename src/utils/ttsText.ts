@@ -1,6 +1,6 @@
 /**
  * [INPUT]: speechPlan 提供原文断点。sipApi 和 unifiedSettings 保存进度。
- * [OUTPUT]: 清理文稿，按引擎分短句。保留原段编号、指纹和续读位置。
+ * [OUTPUT]: NeuTTS 和 M5 按短句分段。 清理文稿，按引擎分短句。保留原段编号、指纹和续读位置。
  * [POS]: 供文章和精读构建朗读列表。短句高亮只使用播放位置。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -259,7 +259,7 @@ export function cleanHtmlForSpeech(html: string): string {
 }
 
 export function chunkingForEngine(engine: string): { maxLength: number; clauses: boolean } {
-  if (engine === "m5") return { maxLength: 62, clauses: true };
+  if (engine === "neutts" || engine === "m5") return { maxLength: 62, clauses: true };
   return engine === "local"
     ? { maxLength: 40, clauses: true }
     : { maxLength: 96, clauses: false };

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 模型偏好、转写采样协议、字幕时间轴和语音桥接。
- * [OUTPUT]: 验证分段边界、采样端序、过期偏好与回环限制。
+ * [OUTPUT]: 核对 NeuTTS 可用时仍保留旧模型。 验证分段边界、采样端序、过期偏好与回环限制。
  * [POS]: 语音纯函数和请求边界回归。不调用识别服务。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -12,6 +12,11 @@ import { localVoice } from "../src/lib/sipBridge.ts";
 import { classifyMicError, isExtensionSidePanel } from "../src/lib/micPermission.ts";
 import { createCompanionVoice, voiceControls, voiceNotice } from "../src/lib/companionVoice.ts";
 
+test("桌面已备好 NeuTTS 时新用户优先使用，保留旧音色引擎", () => {
+  const models = [{ id: "neutts", installed: true }, { id: "kokoro", installed: true }];
+  assert.equal(preferred(models), "neutts");
+  assert.equal(preferred(models, "kokoro"), "kokoro");
+});
 test("保留失效的明确选择，避免静默替换模型", () => {
   const models = [
     { id: "qwen", installed: false },

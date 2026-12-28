@@ -5086,6 +5086,7 @@ dependencies = [
  "hex",
  "image",
  "keyring",
+ "libloading",
  "oar",
  "once_cell",
  "parking_lot",
