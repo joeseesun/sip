@@ -1,6 +1,6 @@
 /**
  * [INPUT]: depends on expect, test from "nsh/test", ttsText, and ttsCatalog
- * [OUTPUT]: 核对 DeepSeek 复用、音色、开通链接和推荐顺序。验证短句原文与语音分离、双语选择与高亮开关。 核对手机端同款 M5 预设顺序与分段。verifies Markdown/HTML speech cleaning, adaptive engine chunking, fingerprint progress resume, recent-8 deduplication, word-timing estimation, and voice label formatting
+ * [OUTPUT]: 校验推荐、已安装、折叠与跨模型试听。核对 NeuTTS 下载后启用、显式选择和首次切换。 核对 DeepSeek 复用、音色、开通链接和推荐顺序。验证短句原文与语音分离、双语选择与高亮开关。 核对手机端同款 M5 预设顺序与分段。verifies Markdown/HTML speech cleaning, adaptive engine chunking, fingerprint progress resume, recent-8 deduplication, word-timing estimation, and voice label formatting
  * [POS]: Automated regression suite guarding Sip's unified read-aloud TTS architecture
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -148,6 +148,81 @@ test("ttsPreviewTextForVoice picks concise Chinese or English sample text by voi
   expect(ttsPreviewTextForVoice("edge", "zh-CN-YunxiNeural")).toBe(TTS_PREVIEW_ZH);
   expect(ttsPreviewTextForVoice("edge", "en-US-AriaNeural")).toBe(TTS_PREVIEW_EN);
   expect(ttsPreviewTextForVoice("elevenlabs", "JBFqnCBsd6RMkjVDRZzb")).toBe(TTS_PREVIEW_EN);
+});
+
+test("旧模型下载和取消不改写当前朗读偏好", async () => {
+  using app = await open("./M5Voices.tsx", { locale: "zh-CN" });
+  await app.waitFor("id:tts-local-more");
+  await app.press("id:tts-local-more");
+  await app.press("id:tts-local-melo");
+  await app.waitFor("text:task:start/melo/1");
+  await app.press("id:tts-local-more");
+  await app.press("id:tts-local-melo");
+  await app.waitFor("text:task:cancel/melo/0");
+  expect(app.shows("text:saved:edge/zh-CN-YunxiNeural")).toBe(true);
+  expect(app.shows("id:tts-local-melo")).toBe(false);
+});
+
+test("只展开轻量模型和已下载项，切换时保存模型与对应音色", async () => {
+  using app = await open("./M5Voices.tsx", { locale: "zh-CN" });
+  await app.waitFor("id:tts-engine-neutts");
+  expect(app.shows("id:tts-local-pokka")).toBe(true);
+  expect(app.shows("id:tts-local-kokoro")).toBe(true);
+  expect(app.shows("id:tts-local-melo")).toBe(false);
+  await app.press("id:tts-local-more");
+  await app.waitFor("id:tts-local-melo");
+  await app.press("id:tts-local-more");
+  await app.press("id:tts-local-pokka");
+  await app.waitFor("text:model:pokka");
+  await app.waitFor("text:saved:local/auto");
+  await app.press("id:tts-voice-chip-en-us-m");
+  await app.waitFor("text:preview:local/en-us-m");
+  await app.waitFor("text:saved:local/en-us-m");
+  await app.press("id:tts-local-kokoro");
+  await app.waitFor("text:model:kokoro");
+  await app.waitFor("text:saved:local/zf_001");
+  expect(app.shows("id:tts-voice-chip-auto")).toBe(false);
+  expect(app.shows("id:tts-voice-chip-zm_009")).toBe(true);
+});
+
+test("NeuTTS 首次下载，校验后自动保存 Wei", async () => {
+  using app = await open("./M5Voices.tsx", { locale: "zh-CN" });
+  await app.waitFor("id:missing");
+  await app.press("id:missing");
+  await app.waitFor("id:neu-download");
+  await app.press("id:neu-download");
+  await app.waitFor("text:saved:neutts/wei");
+  await app.waitFor("id:tts-engine-neutts");
+});
+
+test("NeuTTS 校验失败保留原引擎，重试成功再启用", async () => {
+  using app = await open("./M5Voices.tsx", { locale: "zh-CN" });
+  await app.waitFor("id:missing");
+  await app.press("id:missing");
+  await app.press("id:damaged");
+  await app.press("id:neu-download");
+  await app.waitFor("text:安装失败，请检查网络和存储空间后重试");
+  await app.waitFor("text:saved:edge/zh-CN-YunxiNeural");
+  await app.press("id:damaged");
+  await app.press("id:neu-download");
+  await app.waitFor("text:saved:neutts/wei");
+});
+
+test("NeuTTS 本机可用时排首位。保留显式选择，切换时使用独立音色", async () => {
+  expect(ttsRecommendation("neutts") < ttsRecommendation("deepseek")).toBe(true);
+  expect(TTS_VOICE_CATALOG.neutts.voices.map(v => v.id)).toEqual(["wei", "mei", "hao"]);
+  expect(ttsVoiceId("neutts", "joe")).toBe("wei");
+  expect(getTtsModelOptions("neutts", "").length).toBe(0);
+  expect(chunkingForEngine("neutts").maxLength).toBe(62);
+  using app = await open("./M5Voices.tsx", { locale: "zh-CN" });
+  await app.waitFor("text:saved:edge/zh-CN-YunxiNeural");
+  await app.press("id:tts-engine-neutts");
+  await app.waitFor("text:saved:neutts/wei");
+  for (const id of ["wei", "mei", "hao"]) {
+    await app.press("id:tts-voice-chip-" + id);
+    await app.waitFor("text:preview:neutts/" + id);
+    await app.waitFor("text:saved:neutts/" + id);
+  }
 });
 
 test("M5 使用手机端五个预设，不把版本号暴露成模型选项", () => {

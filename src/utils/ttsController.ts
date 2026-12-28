@@ -1,6 +1,6 @@
 /**
  * [INPUT]: desktopFiles 提供本机路径或文件操作文案。depends on AudioPlayer and signal from "nsh", sipApi from ../api/client, unifiedSettings and sipSettings from ../store/appStore, ttsCatalog, and ttsText
- * [OUTPUT]: 语音使用改写副本，实播短句保留原文。 M5 依据实测生成时长和倍速串行预读。exports singleton sipTts (SipTtsController) and onBeforeTtsStart hook providing single-active-session coordination, chapter-level language detection, pronunciation normalization, sleep timer (minutes / endOfChapter), Now Playing hook, LRU audio caching, concurrent deduplication, adaptive prefetching (1 cloud / 3 local), live rate adjustment, progress polling, paused seeking, and lossless voice audition/preview
+ * [OUTPUT]: Pokka 首句直接播放，后续短句后台预读。语音使用改写副本，实播短句保留原文。 M5 依据实测生成时长和倍速串行预读。exports singleton sipTts (SipTtsController) and onBeforeTtsStart hook providing single-active-session coordination, chapter-level language detection, pronunciation normalization, sleep timer (minutes / endOfChapter), Now Playing hook, LRU audio caching, concurrent deduplication, adaptive prefetching (1 cloud / 3 local), live rate adjustment, progress polling, paused seeking, and lossless voice audition/preview
  * [POS]: Central TTS playback controller shared by BookReaderWorkspace, DeepReader, ArticleReader, and TtsVoicePopover
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -472,7 +472,7 @@ export class SipTtsController {
         if (gen !== this.generation) return;
       }
       // Pre-warm next sentence on local models at faster playback rates
-      if (prof.engine === "local" && this.rate() > 1 && list[idx + 1]) {
+      if (prof.engine === "local" && prof.model !== "pokka" && this.rate() > 1 && list[idx + 1]) {
         await this.synthesizeOne(prof, list[idx + 1].text).catch(() => {});
         if (gen !== this.generation) return;
       }

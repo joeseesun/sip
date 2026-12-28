@@ -4,12 +4,12 @@
 toolbarPin.ts: 读取 Chrome 固定状态。仅首装打开指南。跳过后首次成功使用时排入一次提醒。
 cloudTts.ts: 按服务生成单段请求。校验音频与下载地址。清除错误正文。
 cloudTtsStore.ts: 在扩展源 IndexedDB 保存各服务配置。后台逐段核对版本。
-voiceClient.ts: 为每次朗读固定服务和语速。读取模型偏好，按静音切分采样，维护字幕绝对时间并导出 SRT。
+voiceClient.ts: 过滤未下载的旧模型。NeuTTS 安装后生效，桌面合成，浏览器调速。 为每次朗读固定服务和语速。读取模型偏好，按静音切分采样，维护字幕绝对时间并导出 SRT。
 popupModel.ts: 纯逻辑页面中/外文判定、方案 1 弹窗场景推导与人话文案映射。
 voicePanel.ts: 在来源页控制本机与云端朗读和本机转写。独立扩展页读取用户选取的文件。
 localMic.ts: 录音结束后交给本机识别，支持实时音量电平与原始 DOMException 回调。取消或切页时释放设备与音频节点。
 micPermission.ts: Safari 指向网站和系统权限。统一检测浏览器与系统级麦克风权限状态，分类错误并给出侧栏授权弹窗、Chrome 设置或系统隐私页等就近修复动作。
-types.ts: 声明笔记、加工按钮及默认操作条顺序。Chrome 默认开启双击单词翻译，关闭悬停译图。声明 ShortcutActionId 与 customShortcuts 偏好类型。声明 QuickPromptItem / QuickPromptsResponse 快捷提示词互通类型。声明字幕样式与时间。声明伴读排版和语音偏好。声明默认关闭的网页悬浮球和划词操作条、选区追问交接载荷、正文上下文和桥接响应。外部编号标识网页划线。
+types.ts: 独立保存 Pokka 音色。独立保存 NeuTTS 安装意图和音色。 声明笔记、加工按钮及默认操作条顺序。Chrome 默认开启双击单词翻译，关闭悬停译图。声明 ShortcutActionId 与 customShortcuts 偏好类型。声明 QuickPromptItem / QuickPromptsResponse 快捷提示词互通类型。声明字幕样式与时间。声明伴读排版和语音偏好。声明默认关闭的网页悬浮球和划词操作条、选区追问交接载荷、正文上下文和桥接响应。外部编号标识网页划线。
 shortcuts.ts: 以 KeyboardEvent.code 为主的跨平台快捷键规范化、录制解析、实时修饰键回显、Chrome 命令字符串解析、冲突检测、匹配、格式化与手动选键工具（保护 macOS Option 死键与 IME 组合态）。
 quickPrompts.ts: 与 Sip 桌面端一致的默认快捷提示词、清洗/分类/斜杠模糊检索/展开/离线合并与 local 存储订阅工具。
 storage.ts: 声明右键开关的选中与更新接口。双击单词翻译保留主动关闭值。Chrome 忽略旧版悬停译图值。Safari 保留旧偏好。向已打开的伴读界面广播偏好变更。串行合并浏览器本地设置。忽略旧版自动保存的悬浮球默认值并规范划词操作条模式。统一运行时消息发送。
