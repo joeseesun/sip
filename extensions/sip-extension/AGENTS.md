@@ -56,6 +56,7 @@ tests/floating_cards_e2e.py: 核对悬停译图偏好与右键入口。Chromium 
 tests/safari_companion_e2e.py: WebKit 加载 Safari 产物。核对 B 站入口与原生文字中心线。检查 X 帖子的剪藏内容。模拟标签切换。验证六种宽度、方向键、按键符号、剪藏来源和按页草稿。
 tests/companion.node.ts: 核对记忆快捷操作和手动引用。验证抽屉换边时保留草稿。驱动侧栏和伴读按钮。验证对读与单句上下文隔离。核对抽屉的封闭影子树。验证跨页草稿、迟到应答、重试和笔记回链。
 tests/youtubeTimeline.node.ts: 验证分屏、词级时间、译轨、单集链接和剪藏回执。
+tests/popupModel.node.ts: 核对快捷键缺失判定与只提示一次。
 tests/popup_startup_e2e.py: 在隔离 Chromium 测量弹窗首屏绘制和按钮就绪。验证慢连接时立即翻译。
 tests/player_alignment.py: 两端共用 B 站普通和全屏控制栏。对比三枚按钮的中心坐标。
 tests/youtube_e2e.py: 验证 B 站普通及全屏入口对齐。验证 B 站与 Netflix 控制栏重建、关停后恢复和切集。Chromium 模拟播放器与回环服务，核对切页、拖动、字号、保存和重试。

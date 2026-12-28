@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 页面语言采样文本、HTML lang 属性及当前标签页状态。
- * [OUTPUT]: 识别页面中/外文倾向，推导方案 1 弹窗场景并提供统一的人话文案映射。
+ * [OUTPUT]: 识别页面中/外文倾向，推导方案 1 弹窗场景并提供统一的人话文案映射。判定缺失的核心快捷键，同一批缺失只提示一次。
  * [POS]: 工具栏弹窗与内容脚本共用的纯逻辑层，零 DOM 依赖，便于 Node 单元测试。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -60,3 +60,20 @@ export const PERSONA_LABELS: Record<TranslatePersona, string> = {
   academic: "学术",
   qiaomu: "乔木",
 };
+
+export const CORE_SHORTCUT_COMMANDS = ["toggle-bilingual", "clip-page", "open-companion"] as const;
+
+// 在 Sip 里自定义或主动清空过的项由网页内快捷键接管，浏览器未登记也不算缺失。
+export function missingCoreShortcuts(
+  live: Record<string, string>,
+  custom?: Partial<Record<string, string>>,
+): string[] {
+  return CORE_SHORTCUT_COMMANDS.filter((name) => !(custom && name in custom) && !live[name]);
+}
+
+// 同一批缺失项只提示一次。出现新的缺失项才再提示；全部恢复后清空记录。
+export function shortcutNoticeDecision(missing: string[], seen: unknown): { show: boolean; next: string | null } {
+  if (!missing.length) return { show: false, next: null };
+  const seenSet = new Set(typeof seen === "string" ? seen.split(",") : []);
+  return { show: missing.some((name) => !seenSet.has(name)), next: missing.join(",") };
+}
