@@ -1,9 +1,10 @@
 /**
- * [INPUT]: Markdown note string, optional typography getters, tokens (activeThemePalette, SIP_ACCENT), noteMarkdown (normalizeNoteMarkdown), fonts (resolveFontFamily), appStore (companionPrefs), and nsh TextView.
- * [OUTPUT]: exports MarkdownNoteView reusable multi-line Markdown renderer for highlight and annotation notes.
+ * [INPUT]: readingProse 提供段落对齐。Markdown note string, optional typography getters, tokens (activeThemePalette, SIP_ACCENT), noteMarkdown (normalizeNoteMarkdown), fonts (resolveFontFamily), appStore (companionPrefs), and nsh TextView.
+ * [OUTPUT]: 文章和音视频按需启用段落对齐。exports MarkdownNoteView reusable multi-line Markdown renderer for highlight and annotation notes.
  * [POS]: Shared note renderer used by BookReaderInspector, ArticleReader, HighlightsView, and ShelfQuote.
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { proseAlign } from "./readingProse";
 import { colorScheme, computed, openUrl } from "nsh";
 import { TextView } from "nsh/base";
 import { companionPrefs } from "../store/appStore";
@@ -13,6 +14,7 @@ import { activeThemePalette, SIP_ACCENT } from "../utils/tokens";
 
 export interface MarkdownNoteViewProps {
   markdown: () => string;
+  prose?: boolean;
   fontSize?: () => number;
   lineHeight?: () => number;
   fontFamily?: () => string;
@@ -30,7 +32,7 @@ export function MarkdownNoteView(props: MarkdownNoteViewProps) {
     const fs = props.fontSize ? props.fontSize() : 13;
     const lh = props.lineHeight ? props.lineHeight() : Math.round(fs * 1.68);
     const ff = props.fontFamily ? props.fontFamily() : resolveFontFamily(companionPrefs().chatFont);
-    const ls = props.letterSpacing ? props.letterSpacing() : 0.15;
+    const ls = props.letterSpacing ? props.letterSpacing() : props.prose ? 0 : 0.15;
 
     return {
       root: {
@@ -41,6 +43,7 @@ export function MarkdownNoteView(props: MarkdownNoteViewProps) {
       },
       paragraph: {
         marginBottom: 8,
+        ...(props.prose ? { textAlign: proseAlign(renderedMarkdown()) } : {}),
       },
       heading: {
         fontFamily: ff,

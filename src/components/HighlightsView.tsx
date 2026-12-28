@@ -1,9 +1,10 @@
 /**
- * [INPUT]: HighlightActions 提供复制、出处、海报与删除操作。openEpisodeFromCommand 统一跳转并保留返回点。study 校准节目时间。SIP_ACCENT 提供品牌橙。Popup/popupAnchor 提供统一导出浮层菜单。MarkdownNoteView 渲染多行 Markdown 批注。depends on nsh primitives (Clipboard, List, openUrl), Input from "nsh/base", sipApi, appStore, fonts, Icons
- * [OUTPUT]: 将当前摘录交给操作栏。从知识本回到文章并定位原句。支持从 Cmd+K 精准定位任意历史金句并置顶高亮（`pendingHighlightFocus`）。金句页提供单行整合工具栏、导出菜单、分批展开、多行 Markdown 笔记录入/渲染及返回节目/原书/原文/海报操作。exports HighlightsView unified knowledge notebook for RSS article highlights and SubCast media quotes with one-click Poster Studio launch
+ * [INPUT]: readingProse 提供段落对齐。HighlightActions 提供复制、出处、海报与删除操作。openEpisodeFromCommand 统一跳转并保留返回点。study 校准节目时间。SIP_ACCENT 提供品牌橙。Popup/popupAnchor 提供统一导出浮层菜单。MarkdownNoteView 渲染多行 Markdown 批注。depends on nsh primitives (Clipboard, List, openUrl), Input from "nsh/base", sipApi, appStore, fonts, Icons
+ * [OUTPUT]: 文章和音视频摘录按语种对齐。将当前摘录交给操作栏。从知识本回到文章并定位原句。支持从 Cmd+K 精准定位任意历史金句并置顶高亮（`pendingHighlightFocus`）。金句页提供单行整合工具栏、导出菜单、分批展开、多行 Markdown 笔记录入/渲染及返回节目/原书/原文/海报操作。exports HighlightsView unified knowledge notebook for RSS article highlights and SubCast media quotes with one-click Poster Studio launch
  * [POS]: Dedicated Knowledge Studio view rendered inside KnowledgeHub (or standalone when sole tab) when activeChannel.mode === "highlights"
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { proseAlign } from "./readingProse";
 import { SIP_ACCENT, SIP_LAYOUT } from "../utils/tokens";
 import { t } from "../utils/i18n";
 import { Clipboard, computed, effect, List, openUrl, signal, Text, View } from "nsh";
@@ -633,6 +634,8 @@ export function HighlightsView(props: { embedded?: boolean } = {}) {
         {(h) => {
           const isFocused = () => focusedHighlightId() === h().id;
           const isDocNote = () => isDocNoteHighlight(h());
+          const prose = () => ["article", "obsidian", "media"].includes(h().sourceKind);
+          const alignment = (text: string) => prose() ? { textAlign: proseAlign(text) } : {};
           const pal = () => parseHighlightColor(h().color, h().note || "");
           const cleanNote = () => stripHighlightColorTag(h().note || "");
           const userTags = () =>
@@ -755,7 +758,7 @@ export function HighlightsView(props: { embedded?: boolean } = {}) {
                             <If when={h().quoteOrig !== ""}>
                               <Text
                                 class="text-[15.5px] leading-[27px] text-foreground"
-                                style={{ fontFamily: activeFontFamily() }}
+                                style={{ fontFamily: activeFontFamily(), ...alignment(h().quoteOrig) }}
                               >
                                 {h().quoteOrig}
                               </Text>
@@ -763,7 +766,7 @@ export function HighlightsView(props: { embedded?: boolean } = {}) {
                             <If when={h().quoteZh !== ""}>
                               <Text
                                 class="text-[13.5px] leading-[23px] text-muted-foreground"
-                                style={{ fontFamily: activeFontFamily() }}
+                                style={{ fontFamily: activeFontFamily(), ...alignment(h().quoteZh) }}
                               >
                                 {h().quoteZh}
                               </Text>
@@ -773,7 +776,7 @@ export function HighlightsView(props: { embedded?: boolean } = {}) {
                           <If when={cleanNote() !== ""}>
                             <View class="rounded-lg bg-muted/45 px-3.5 py-2.5 gap-1">
                               <Text class="text-[11px] font-medium text-muted-foreground">笔记</Text>
-                              <MarkdownNoteView
+                              <MarkdownNoteView prose={prose()}
                                 markdown={cleanNote}
                                 selectable
                                 fontSize={() => 13.5}
@@ -793,7 +796,7 @@ export function HighlightsView(props: { embedded?: boolean } = {}) {
                             lineHeight: 25,
                             fontFamily: activeFontFamily(),
                           },
-                          paragraph: { marginBottom: 6 },
+                          paragraph: { marginBottom: 6, ...alignment(cleanNote() || h().note || "") },
                         }}
                         class="text-foreground"
                       />

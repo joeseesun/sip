@@ -1,9 +1,10 @@
 /**
- * [INPUT]: computed 缓存每次可见回复的分段与表格。depends on cleanup/Clipboard/signal/Text/View from "nsh", TextView from "nsh/base", aiArtifacts (AiArtifact, MindMapNode, splitAiArtifactSegments), markdownTable (ParsedMarkdownTable, splitMarkdownTables), ChatMarkdownTable, streamingReveal (createStreamingReveal), appStore (notify, openAiArtifactModal, sipSettings), bookStore (bookAppearance, bookServer), fonts (resolveBookWebFont), tokens (SIP_ACCENT), Icons, SipTooltip, AiChatEmptyIntro (AiStreamCaret)
- * [OUTPUT]: 无宿主回调时按回答收集可翻页图片。统一转发视频编辑、换画幅、单镜重做与重绘，支持可选 fontFamily 透传至 SipUiCard。exports AiArtifactCard (inline interactive preview card for mindmap/svg/html artifacts inside AI chat bubbles) and AiArtifactMessage (drop-in Markdown + responsive table + Artifact renderer for Article, Media, Book, and Assistant AI Q&A)
+ * [INPUT]: readingProse 提供正文排版。computed 缓存每次可见回复的分段与表格。depends on cleanup/Clipboard/signal/Text/View from "nsh", TextView from "nsh/base", aiArtifacts (AiArtifact, MindMapNode, splitAiArtifactSegments), markdownTable (ParsedMarkdownTable, splitMarkdownTables), ChatMarkdownTable, streamingReveal (createStreamingReveal), appStore (notify, openAiArtifactModal, sipSettings), bookStore (bookAppearance, bookServer), fonts (resolveBookWebFont), tokens (SIP_ACCENT), Icons, SipTooltip, AiChatEmptyIntro (AiStreamCaret)
+ * [OUTPUT]: 仅文章、音视频和助理的回答正文按语种对齐。无宿主回调时按回答收集可翻页图片。统一转发视频编辑、换画幅、单镜重做与重绘，支持可选 fontFamily 透传至 SipUiCard。exports AiArtifactCard (inline interactive preview card for mindmap/svg/html artifacts inside AI chat bubbles) and AiArtifactMessage (drop-in Markdown + responsive table + Artifact renderer for Article, Media, Book, and Assistant AI Q&A)
  * [POS]: Shared AI Artifact presentation layer mounted inside all 3 AI chat panels; clicking expand opens global AiArtifactModal
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { proseAlign } from "./readingProse";
 import { cleanup, Clipboard, colorScheme, computed, effect, Image, signal, Text, View, WebView } from "nsh";
 import { TextView, type TextViewContextMenuSelectEvent, type TextViewMenuItem, type TextViewSelectionEvent } from "nsh/base";
 import { showImageContextMenu } from "../utils/mediaContextMenu";
@@ -671,8 +672,11 @@ export function AiArtifactMessage(props: AiArtifactMessageProps) {
     openDocumentImageLightbox(items, event.image.src);
   }
 
-  const mergedStyles = () => ({
+  const mergedStyles = (prose?: string) => ({
     ...(props.styles ?? {}),
+    ...(prose && !props.streaming?.() && props.cardScope && props.cardScope.surface !== "book"
+      ? { paragraph: { ...props.styles?.paragraph, textAlign: proseAlign(prose) } }
+      : {}),
     blockquote: {
       borderLeftWidth: 0,
       borderStartWidth: 0,
@@ -727,7 +731,7 @@ export function AiArtifactMessage(props: AiArtifactMessageProps) {
                                       ? props.streamingCaret
                                       : undefined
                                   }
-                                  styles={mergedStyles()}
+                                  styles={mergedStyles((chunk() as { kind: "text"; content: string }).content)}
                                   class={props.class ?? "text-foreground"}
                                 />
                               }

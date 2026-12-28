@@ -1,6 +1,7 @@
 # locales/
 > L2 | Parent: ../AGENTS.md
 
+release0510.prose 说明文章、精读和字幕排版。
 syncV2 提供目录查找、上传确认与互通检查。
 winUpdate 提供自动更新开关和 Windows 目录提示。
 liveAsr 提供实时转写进度与首段等待提示。

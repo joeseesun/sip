@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 评论原文字色以卡片底色为准。depends on nsh primitives (openUrl, signal, computed, effect, View, Text, Each, If), TextView/TextViewProps from "nsh/base", sipApi from ../api/client, appStore (notify, openPosterForQuote, patchArticleContentHtml, saveHighlight, sipSettings), articleImages (prepareDocumentImages, openDocumentImageLightbox), socialMeta (looksLikeBinaryGarbage), hnSummaryStream (parsePartialHnSummaryStream), BilingualArticleBody, SipButton, SipArt, Icons, and formatRelativeTime
- * [OUTPUT]: exports HnReaderPane dual-core Hacker News reader (`原文正文` with community radar banner + `讨论速读` V2 magazine flow with streaming preview, stance bar, fact-check alert, inline `@author` proof expansion, resources & dynamic follow-up chips + `评论区 (N)` with OP/replyTo badges)
+ * [INPUT]: readingProse 提供正文排版。评论原文字色以卡片底色为准。depends on nsh primitives (openUrl, signal, computed, effect, View, Text, Each, If), TextView/TextViewProps from "nsh/base", sipApi from ../api/client, appStore (notify, openPosterForQuote, patchArticleContentHtml, saveHighlight, sipSettings), articleImages (prepareDocumentImages, openDocumentImageLightbox), socialMeta (looksLikeBinaryGarbage), hnSummaryStream (parsePartialHnSummaryStream), BilingualArticleBody, SipButton, SipArt, Icons, and formatRelativeTime
+ * [OUTPUT]: 速读按正文偏好排版。exports HnReaderPane dual-core Hacker News reader (`原文正文` with community radar banner + `讨论速读` V2 magazine flow with streaming preview, stance bar, fact-check alert, inline `@author` proof expansion, resources & dynamic follow-up chips + `评论区 (N)` with OP/replyTo badges)
  * [POS]: Specialized reading stage mounted inside ArticleReader when active article's socialMeta.platform === "hn"
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { proseDocument, proseHeight } from "./readingProse";
 import { computed, effect, openUrl, signal, Text, View } from "nsh";
 import { TextView, type TextViewProps } from "nsh/base";
 import { sipApi } from "../api/client";
@@ -461,7 +462,7 @@ export function HnReaderPane(props: HnReaderPaneProps) {
   const zhEditorialStyles = computed<TextViewProps["styles"]>(() => {
     const base = props.editorialTextStyles() ?? {};
     const fs = sipSettings().fontSize;
-    const lh = Math.round(fs * Math.max(1.7, sipSettings().lineHeight));
+    const lh = proseHeight(fs, sipSettings().lineHeight, false);
     const ff = props.activeFontFamily();
     return {
       ...base,
@@ -470,7 +471,6 @@ export function HnReaderPane(props: HnReaderPaneProps) {
         fontFamily: ff,
         fontSize: fs,
         lineHeight: lh,
-        letterSpacing: 0.2,
       },
       paragraph: {
         ...(base.paragraph ?? {}),
@@ -500,7 +500,7 @@ export function HnReaderPane(props: HnReaderPaneProps) {
   function renderEditorialMarkdown(md: string) {
     return (
       <TextView
-        document={TextView.parse(md || "")}
+        document={proseDocument(TextView.parse(md || ""))}
         selectable
         links="open"
         contextMenu={props.articleContextMenu()}
@@ -1230,7 +1230,7 @@ export function HnReaderPane(props: HnReaderPaneProps) {
                               </View>
                               <If when={Boolean(verdictText)}>
                                 <TextView
-                                  document={TextView.parse(verdictText)}
+                                  document={proseDocument(TextView.parse(verdictText))}
                                   selectable
                                   links="open"
                                   contextMenu={props.articleContextMenu()}
@@ -1240,6 +1240,7 @@ export function HnReaderPane(props: HnReaderPaneProps) {
                                     ...zhEditorialStyles(),
                                     root: {
                                       fontFamily: props.activeFontFamily(),
+                                      textAlign: "justify",
                                       fontSize: verdictFs,
                                       lineHeight: Math.round(verdictFs * 1.65),
                                       letterSpacing: 0.2,

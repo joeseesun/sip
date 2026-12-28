@@ -168,7 +168,8 @@
   "release0510": {
     "folder": "Find existing Sip folders on Nutstore and choose the one your other devices use.",
     "controls": "Automatic sync and Sync now are together. Review what will be uploaded before the first sync.",
-    "receipt": "Reading positions sync first. See when another device receives them or test the connection with a sample position."
+    "receipt": "Reading positions sync first. See when another device receives them or test the connection with a sample position.",
+    "prose": "Articles and deep reads adapt to Chinese and English text. Subtitles keep the same line spacing when word lookup is on."
   },
   "release059": {
     "assistant": "Ask for books, revisit related highlights, resume reading or download public-domain editions. Open Xiaowai from the sidebar without losing your chat or draft. Analyze a recommended article in full by default, or choose the excerpt. Both assistants’ replies and Xiaowai’s summary now support Markdown.",
