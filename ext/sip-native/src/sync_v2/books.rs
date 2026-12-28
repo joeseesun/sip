@@ -1,5 +1,5 @@
 //! [INPUT]: 上层提供本机数据库与同步传输层。协议来自 sip-sync-core。
-//! [OUTPUT]: 书目、书内批注和按需下载。
+//! [OUTPUT]: 仅接收时跳过上传。书目、书内批注和按需下载。
 //! [POS]: 同一书籍按文件摘要关联。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::*;
@@ -256,6 +256,7 @@ pub(super) async fn sync_v2_books(
     let local_books = state.book_db.lock().list_books()?;
     let mut uploaded_any = false;
     for book in &local_books {
+        if client.receive_only(){break}
         if book.is_starter || book.file_hash.is_empty() || book.sync_status == "cloud_only" {
             continue;
         }
@@ -489,7 +490,7 @@ pub(super) async fn sync_v2_books(
             || !notes.chats.is_empty()
             || !notes.draft_text.value.is_empty()
             || !notes.pdf_annotations.is_empty();
-        if has_content {
+        if !client.receive_only() && has_content {
             let gz = encode_json_gz(&notes)?;
             let hash = sha256_hex(&gz);
             own_manifest

@@ -30,6 +30,14 @@ python3 -B scripts/neutts.py /path/to/authorized-models --out NeuTTS-Mini-1.sipv
 
 固定 SHA-256 为 554a5b363beb5c7937691e5645939b93d84c1a37a0e50a91a8d0cbe3e8db802c。默认构建只带运行库。预装数据需显式指定 SIP_NEUTTS_PACK。请勿提交模型和令牌。对外分发前核对 NOTICE.md。构建期下载的官方运行库按平台核验摘要。
 
+下载时，客户端同时向三个固定地址各请求前 256 KiB。校验样本后，按完成时间选择来源。四个线程分别续传，失败时尝试下一来源。只重新下载校验失败的分段。安装前再次核对完整 SHA-256。暂停后保留进度。已安装时无需测速。
+
+- [R2 分发域名](https://sip-models.qiaomu.ai/NeuTTS-Mini-1-2.0.1.zip?v=554a5b36)
+- [GitHub 模型仓库](https://github.com/joeseesun/sip-models/releases/tag/neutts-2.0.1)
+- [Sip 官网](https://sip.qiaomu.ai/models/neutts/2.0.1/NeuTTS-Mini-1.sipvoice)
+
+三个地址提供相同数据。手动导入请使用 .sipvoice 文件。
+
 验收时断网试听三个音色。检查「今年，AI 团队在 iPad 上测试了 12 款应用，平均耗时减少了 30%。」与「请用 ChatGPT 总结这本 PDF，再把 API 地址发给我。」。检查暂停、倍速、跳段和原文高亮。重启确认显式选择保持不变。
 
 ## 云端试听

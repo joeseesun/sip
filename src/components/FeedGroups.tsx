@@ -1,10 +1,11 @@
 /**
- * [INPUT]: appStore 提供分组顺序、跨模态订阅索引和修改操作。sipApi 把顺序写入书库。
+ * [INPUT]: PodcastCover 优先读取节目封面缓存。appStore 提供分组顺序、跨模态订阅索引和修改操作。sipApi 把顺序写入书库。
  * [OUTPUT]: FeedGroups 编辑两级分组（父级选择器、`父/子` 语法糖、同级排序、删除自动提升子分组）。SubscriptionMark 用首字占位，原生头像加载完成后覆盖。SubscriptionActionDialog 提供全类型统一重命名、新建分组/子分组与新建分组并移入弹窗。导出 openSubscriptionManager 与预设状态供侧栏/命令面板直达订阅整理台。
  * [POS]: 设置页和侧栏弹窗共用。排序不改变分组成员。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { Image, List, signal, Text, View } from "nsh";
+import { PodcastCover } from "./PodcastCover";
+import { List, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Menu, type MenuItem } from "nsh/desktop";
 import { sipApi } from "../api/client";
@@ -67,7 +68,7 @@ export function resolveSiteFaviconUrl(
   return null;
 }
 
-export function SubscriptionMark(p:{id:string; title:string; cover?:string|null; size?:number}) {
+export function SubscriptionMark(p:{id:string; title:string; cover?:string|null; media?:boolean; size?:number}) {
   const loaded=signal("");
   const size=p.size ?? 18;
   const color=()=>swatches[Array.from(p.id).reduce((h,c)=>(h*31+c.charCodeAt(0))>>>0,0)%swatches.length];
@@ -78,7 +79,7 @@ export function SubscriptionMark(p:{id:string; title:string; cover?:string|null;
       <Text style={{fontSize:size*0.58,fontWeight:"600",color:color()[1]}}>{initial()}</Text>
     </If>
     <If when={p.cover}>
-      {src=><Image src={src()} fadeDuration={0} onLoad={()=>loaded.set(src())} onError={()=>loaded.set("")}
+      {src=><PodcastCover src={src()} bypass={!p.media} onLoad={()=>loaded.set(src())} onError={()=>loaded.set("")}
         class="absolute inset-0 object-cover" style={{width:size,height:size}}/>}
     </If>
   </View>;

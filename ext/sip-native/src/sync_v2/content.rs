@@ -1,5 +1,5 @@
 //! [INPUT]: 上层提供本机数据库与同步传输层。协议来自 sip-sync-core。
-//! [OUTPUT]: 双语字幕和剪藏正文。
+//! [OUTPUT]: 仅接收时跳过上传。双语字幕和剪藏正文。
 //! [POS]: 索引只引用对应目录的内容。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::*;
@@ -134,6 +134,7 @@ pub(super) async fn sync_v2_transcripts(
     // Upload changed local transcript blobs
     let mut uploaded_blob = false;
     for (ep_key, tref) in &local_index.entries {
+        if client.receive_only(){break}
         let cache_key = format!("tr_blob:{ep_key}");
         if own_hashes.get(&cache_key).map(String::as_str) == Some(tref.blob_hash.as_str()) {
             continue;
@@ -329,6 +330,7 @@ pub(super) async fn sync_v2_clips(
 
     let mut uploaded_blob = false;
     for (cref, blob) in blobs_to_upload {
+        if client.receive_only(){break}
         let cache_key = format!("clip_blob:{}", cref.content_hash);
         if own_hashes.get(&cache_key).map(String::as_str) == Some(cref.content_hash.as_str()) {
             continue;

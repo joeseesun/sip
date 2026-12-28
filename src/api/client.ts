@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 荐书只提交候选及依据编号。detectAgents 声明是否为后台发现。用 videoArtifacts 的任务和作品类型约束视频接口。depends on SipEngine from "sip-native" and domain interfaces from ../types
- * [OUTPUT]: 按模型编号申请或取消本机朗读下载。提供 NeuTTS 下载、进度、取消和本地导入。检查同一私人目录和阅读往返。模型目录接受未保存的自定义协议。检查 Windows 程序目录能否整体替换。按版本查询单集的实时字幕。提供书单增量写入和一级目录预览。三端同步提交完整的分项授权。提供云盘密钥备份和恢复接口。朗读可返回实际音频秒数。小歪只记录已提交检索。协作按文章编号和标题请求全文，支持查询与取消。提供阅读位置与限时阅读列表。按书名补充别名并按需安装离线书目。核对单集编号和问答摘要后接续。读取 Safari 扩展状态或打开偏好设置。成功收藏、划线和播放后检查图标进度。appIcons 读取图鉴和切换图标。按语义查找历史对话。携带纠错旧值和绘图出处。按原会话编号切换助理对话。查询 Pinterest 作者与画板。调用传书、书库和 PDF 批注接口。传递本轮看图创作意图、原图编号和新图方案。Pinterest 读取本机会话与待选画板。听写按本次录音编号启动、读取音量、结束或取消。学习回顾和主动提醒开关独立。pause_auto 取消自动消息。全文接口返回正文和可选视频、封面。主动消息传递界面语言。助理按需返回独立的下一句预测。追问传递语言、独立的学习材料和重试共用的轮次编号。文章偏好可附原句。按已确认的原句查另一篇未读段落。限时选读和观点对照直接从本地选材。点击历史划线时重查来源。剪藏回执带最近一条划线编号。独立登录窗打开、读取和关闭共用一次登录会话。支持书内查词仅访问本地词典。从已选对话提炼笔记。区分自动与手动登录检查。getWechatCircuitStatus 读取本机冷却秒数。shortcutPointer 用 NSH 坐标返回按键时的鼠标位置。exportPdf 透传本次阅读的字体名。简报 deferTranslation 让首屏只等本机结果。 previewCatalogFont 下载指定开源字体。addCatalogFont 将预览加入导入列表。queryDiscovery 提供目录分页和匹配总数。latestWindowsRelease 返回可下载的正式版本号和大小。listSystemVoices 返回本机可用音色。downloadCaptionPreview 按原文、译文和行序绘制字幕。查询本机字幕和画质上限，随导出请求提交选择。getSavedCounts 读取站内两类收藏数。listEpisodes 可仅查收藏。换篇附带期次日期，原生端拒绝过期选择。文章与节目可按 afterId 续页。listEpisodes 在分页前按标题、播放状态和分组筛选。shutdownAgentPool 在应用退出时释放本机 Agent。batchMarkArticlesRead 按文章 ID 标记列表已读。getArticle 允许预取时关闭已读写入。`generateXhsSlides`/`generateArticleXhsSlides`/`generateBookXhsSlides` 支持 `streamKey` 流式进度/取消与 `aiWarning` 诊断回传；新增 getSettingsWriteEpoch/bumpSettingsWriteEpoch 拦截 saveSettings 写入代次以防止慢返回读取覆盖最新设置；新增 listSystemFonts 与 deleteBookFont 字体接口（importBookFont 支持 applyToBook）。study 按单集连接原生精听操作。按快照标识恢复上一版单集。缓存分类清理与单集识别控制。文章列表（`listArticles`）与节目接口均提供 `offset` 偏移量与 `hasMore` 后续页标识，个人源与动态源刷新直接返回 `personalFeeds`。 独立保存 Cohere 选择。分组移动/拖拽排序与订阅桶排序（`reorderFolders`/`saveSubscriptionOrder`）返回保存后的顺序。新增 translateBilingualParagraphs 批量双语对照翻译、hydrateWeiboArticle 微博长文按需水合、restorePersonalFeeds 与 batchMarkSourcesRead 订阅批量整理接口。exports typed async sipApi methods covering local folders, Bootstrap, walk preview translation, RSS, Discovery, Media/ASR, Knowledge Highlights, WeRead book modes and chapters, poster preview and save, 选文翻译、查词、生词出处与复习、设置
+ * [OUTPUT]: 按本机标识切换或移除位置。cachedPodcastCover 读取本机封面。按模型编号申请或取消本机朗读下载。提供 NeuTTS 下载、进度、取消和本地导入。检查同一私人目录和阅读往返。模型目录接受未保存的自定义协议。检查 Windows 程序目录能否整体替换。按版本查询单集的实时字幕。提供书单增量写入和一级目录预览。三端同步提交完整的分项授权。提供云盘密钥备份和恢复接口。朗读可返回实际音频秒数。小歪只记录已提交检索。协作按文章编号和标题请求全文，支持查询与取消。提供阅读位置与限时阅读列表。按书名补充别名并按需安装离线书目。核对单集编号和问答摘要后接续。读取 Safari 扩展状态或打开偏好设置。成功收藏、划线和播放后检查图标进度。appIcons 读取图鉴和切换图标。按语义查找历史对话。携带纠错旧值和绘图出处。按原会话编号切换助理对话。查询 Pinterest 作者与画板。调用传书、书库和 PDF 批注接口。传递本轮看图创作意图、原图编号和新图方案。Pinterest 读取本机会话与待选画板。听写按本次录音编号启动、读取音量、结束或取消。学习回顾和主动提醒开关独立。pause_auto 取消自动消息。全文接口返回正文和可选视频、封面。主动消息传递界面语言。助理按需返回独立的下一句预测。追问传递语言、独立的学习材料和重试共用的轮次编号。文章偏好可附原句。按已确认的原句查另一篇未读段落。限时选读和观点对照直接从本地选材。点击历史划线时重查来源。剪藏回执带最近一条划线编号。独立登录窗打开、读取和关闭共用一次登录会话。支持书内查词仅访问本地词典。从已选对话提炼笔记。区分自动与手动登录检查。getWechatCircuitStatus 读取本机冷却秒数。shortcutPointer 用 NSH 坐标返回按键时的鼠标位置。exportPdf 透传本次阅读的字体名。简报 deferTranslation 让首屏只等本机结果。 previewCatalogFont 下载指定开源字体。addCatalogFont 将预览加入导入列表。queryDiscovery 提供目录分页和匹配总数。latestWindowsRelease 返回可下载的正式版本号和大小。listSystemVoices 返回本机可用音色。downloadCaptionPreview 按原文、译文和行序绘制字幕。查询本机字幕和画质上限，随导出请求提交选择。getSavedCounts 读取站内两类收藏数。listEpisodes 可仅查收藏。换篇附带期次日期，原生端拒绝过期选择。文章与节目可按 afterId 续页。listEpisodes 在分页前按标题、播放状态和分组筛选。shutdownAgentPool 在应用退出时释放本机 Agent。batchMarkArticlesRead 按文章 ID 标记列表已读。getArticle 允许预取时关闭已读写入。`generateXhsSlides`/`generateArticleXhsSlides`/`generateBookXhsSlides` 支持 `streamKey` 流式进度/取消与 `aiWarning` 诊断回传；新增 getSettingsWriteEpoch/bumpSettingsWriteEpoch 拦截 saveSettings 写入代次以防止慢返回读取覆盖最新设置；新增 listSystemFonts 与 deleteBookFont 字体接口（importBookFont 支持 applyToBook）。study 按单集连接原生精听操作。按快照标识恢复上一版单集。缓存分类清理与单集识别控制。文章列表（`listArticles`）与节目接口均提供 `offset` 偏移量与 `hasMore` 后续页标识，个人源与动态源刷新直接返回 `personalFeeds`。 独立保存 Cohere 选择。分组移动/拖拽排序与订阅桶排序（`reorderFolders`/`saveSubscriptionOrder`）返回保存后的顺序。新增 translateBilingualParagraphs 批量双语对照翻译、hydrateWeiboArticle 微博长文按需水合、restorePersonalFeeds 与 batchMarkSourcesRead 订阅批量整理接口。exports typed async sipApi methods covering local folders, Bootstrap, walk preview translation, RSS, Discovery, Media/ASR, Knowledge Highlights, WeRead book modes and chapters, poster preview and save, 选文翻译、查词、生词出处与复习、设置
  * [POS]: Single IPC gateway between TSX store/components and the Rust ext/sip-native engine
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -611,6 +611,7 @@ export const sipApi = {
   previewMedia: (input: string, cachedOnly = false) =>
     rpc<MediaPreviewResult>("/media/preview", { input, cachedOnly }),
 
+  cachedPodcastCover: (url: string) => rpc<string | null>("/media/cover-cache", { url }),
   listShows: () =>
     rpc<{ shows: MediaShow[]; collections?: { linkCount: number; localCount: number } }>("/media/shows"),
 
@@ -2118,7 +2119,10 @@ export const sipApi = {
       detectFolders ? { detectFolders: true } : {}
     ),
 
+  changeSyncLocation: (id:string, action:"activate"|"remove", password?:string) =>
+    rpc<WebDavStatus>("/books/webdav/location", {id, action, confirmed:true, password}),
   saveWebDavConfig: (payload: {
+    receiveOnly?:boolean;
     enabled?: boolean;
     mode?: "folder" | "webdav";
     localFolder?: string;
@@ -2142,6 +2146,7 @@ export const sipApi = {
   checkWebDav: (payload:{action:"start"|"finish"|"cancel";id?:string;time?:number}) =>
     rpc<{id?:string;time?:number;pending?:boolean;received?:number;cleaned?:boolean}>("/books/webdav/check",payload),
   testWebDav: (payload?: {
+    readOnly?:boolean;
     verifyWrite?: boolean;
     mode?: "folder" | "webdav";
     localFolder?: string;

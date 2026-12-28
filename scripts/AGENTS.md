@@ -41,14 +41,14 @@ test-ci-draft.py: 拒绝接手有附件的候选。验证修改目标提交时�
 macos_cli.py: 核验签名后的宿主和启动器架构。通过软链接测试版本、错误码、独立书库、MCP 工具去重、连续请求与解码。
 macos_safari.py: 隔离构建 Safari 扩展。校验双架构、宿主、版本与网页清单。
 macos_sign.py: Apple Silicon 随包签入 NeuTTS 运行库。 新构建签名后运行原生 CLI 验收。缓存只验签。为 Sip 助理语音输入和跟读写入四语用途说明。先签 Safari 扩展和 CLI，再签主程序。复验音频输入权限仅归主程序。
-release-macos.sh: 核对 NSH CLI 与原生库的精确版本。为本机安装和发布选用同版 Cargo 与 LLVM。用 rustc 独立编译 CLI 启动器。release.sh 在签名后按架构并行公证与制镜。任一步失败即停止该架构并清理失败镜像。等待全部架构通过后移交文件。
+release-macos.sh: 公证分片上传超时时切换普通端点一次。核对 NSH CLI 与原生库的精确版本。为本机安装和发布选用同版 Cargo 与 LLVM。用 rustc 独立编译 CLI 启动器。release.sh 在签名后按架构并行公证与制镜。任一步失败即停止该架构并清理失败镜像。等待全部架构通过后移交文件。
 release_api.py: 统一包名和只读查询。核对 AppImage 线上大小与校验原文。并发核对线上文件大小及清单、签名原文。
 desktop_release.py: 自动候选缺失原回执时禁止另行派发。统一三个平台的版本数据。本机与云端按同次 Linux 验收采集压缩包与独立 AppImage。本机以 GitHub 摘要复核原始 ZIP。按提交、版本和构建号派发并复用 CI 任务。Windows 检查时只临时下载。成功后复核任务次数和产物编号。仅将核验后的安装包与校验文件送入发布目录。
 release_transfer.py: 按主干、版本、草稿和摘要选择 Intel 镜像。预传按草稿编号写入。只按旧摘要移除自有附件。云端复验并复制安装包、校验文件和镜像别名。本机先传镜像和大文件。按本地记录核对草稿和续传。仅本机公开。
 test-agent-shutdown.py: 验证外部 PATH 的程序不可见。收到模拟程序的 ACP 初始化回执才释放真实 App。核对退出顺序、工作目录和进程清理。失败保留模拟轨迹。
 test-release-transfer.py: 拒绝来源、草稿和摘要不符的 Intel 镜像。模拟草稿上传。验证 AppImage 云端复验、上传顺序与旧草稿续传。覆盖远端半成品、目标变化、续传拒绝和清单顺序。
 test-appimage-release.py: 模拟 AppImage 候选、摘要、作业运行次数及线上响应。覆盖缓存损坏、链接替换与临时目录隔离。
-test-desktop-release.py: 拒绝错误的内置 Safari 标识或版本。核对候选版本写入前后的原生缓存键。核对 LLVM 缺失与已有动态库目录。核对 NSH 冷启动、混版锁修复和同版缓存复用。用 Bash 和模拟工具验证归档、公证、制镜与签名失败后停止移交。用微型 ZIP 和 tar.gz 验证候选包。用 NSBundle 逐语言读麦克风说明。拒绝 CLI 误签权限。覆盖临时包隔离、原生缓存损坏、公证失败、源码漂移、失败中断、缓存续跑与版本不符。
+test-desktop-release.py: 区分上传超时、等待超时和公证拒绝。拒绝错误的内置 Safari 标识或版本。核对候选版本写入前后的原生缓存键。核对 LLVM 缺失与已有动态库目录。核对 NSH 冷启动、混版锁修复和同版缓存复用。用 Bash 和模拟工具验证归档、公证、制镜与签名失败后停止移交。用微型 ZIP 和 tar.gz 验证候选包。用 NSBundle 逐语言读麦克风说明。拒绝 CLI 误签权限。覆盖临时包隔离、原生缓存损坏、公证失败、源码漂移、失败中断、缓存续跑与版本不符。
 test-sync-release.py: 验证官网清单、双语下载和 OTA 构建号。检查 Homebrew 两种架构和工作流范围。检查仓库 README 只含一组 AppImage 标记。覆盖完整版、热更新、缺件与中英文 AppImage 校验。测试清单原文、线上大小、完整包、热更新、查询重试、分批上传、超时和新版本抢先发布。
 sync-release.py: 从 release.json 验证版本标签。核对双语直达下载。--with-cask 同步 Sip 的 Homebrew 配方，复验双架构校验值。从完整正式版读取 AppImage。校验文件与安装包匹配时更新官网和 README。校验各平台 GitHub 产物。仅对短暂读取错误重试。SIP_WAIT_FOR_DESKTOP=1 时等齐安装包与校验文件。并发校验官网五个入口，再提交 README。
 notarized_cache.py: 核对应用权限、签名摘要、归档和镜像。复验票据与镜像内应用后恢复双架构产物。

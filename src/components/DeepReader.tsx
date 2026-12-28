@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 精读 Markdown、当前单集和朗读设置。复用共享 sipTts 控制器、ttsText 清洗分句与指纹续播、以及 TtsTransportBar 零抖动控制条。
- * [OUTPUT]: 只高亮当前播放或暂停的短句。 DeepReader 逐句朗读、按句拖动跳句、暂停态安全跳转、变速、可搜索音色与最近使用、跟随开关。readSentences 提取可朗读文本，resumeLine 恢复持久化进度。
+ * [INPUT]: readingProse 提供正文排版。精读 Markdown、当前单集和朗读设置。复用共享 sipTts 控制器、ttsText 清洗分句与指纹续播、以及 TtsTransportBar 零抖动控制条。
+ * [OUTPUT]: 逐句朗读按文字选择行高和对齐。只高亮当前播放或暂停的短句。 DeepReader 逐句朗读、按句拖动跳句、暂停态安全跳转、变速、可搜索音色与最近使用、跟随开关。readSentences 提取可朗读文本，resumeLine 恢复持久化进度。
  * [POS]: 仅在精读面板朗读时挂载。切换节目或回到原声时安全停止当前朗读并持久化进度。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { englishProse, proseAlign, proseHeight } from "./readingProse";
 import { cleanup, effect, List, type ListRef, Text, View } from "nsh";
 import { companionPrefs } from "../store/appStore";
 import { resolveFontFamily } from "../utils/fonts";
@@ -120,9 +121,10 @@ export function DeepReader(p: { id: string; lines: string[]; close: () => void }
                 style={{
                   fontSize: companionPrefs().readFontSize,
                   fontFamily: resolveFontFamily(companionPrefs().readFont),
-                  lineHeight: Math.round(
-                    companionPrefs().readFontSize * companionPrefs().readLineHeight
-                  ),
+                  textAlign: proseAlign(line()),
+                  letterSpacing: companionPrefs().readLetterSpacing,
+                  lineHeight: proseHeight(companionPrefs().readFontSize, companionPrefs().readLineHeight,
+                    englishProse(line()), 1.88),
                 }}
               >
                 {line()}

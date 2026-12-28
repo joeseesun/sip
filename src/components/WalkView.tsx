@@ -1,9 +1,10 @@
 /**
- * [INPUT]: WordCard 提供单词和例句点查。SelectionBar 提供划词翻译、析句、收金句与生词收藏。walkTranslation 提供双语切换，walk 提供抽取与回看，ShelfQuote 提供金句操作，appStore 打开阅读器与节目。
- * [OUTPUT]: 页签保持点击区域和字重。WalkView 渲染一条内容（所有英文标题与摘要均支持单词直点查词与划词工具栏，中文段落支持划词），底栏提供 ← / →、J / K 与空格切换及双向历史态提示。两组选项共用 WalkTab。isFromWalk 判断漫步来源，WalkReturn 作为内嵌返回按钮供文章与节目顶栏复用。
+ * [INPUT]: readingProse 提供正文排版。WordCard 提供单词和例句点查。SelectionBar 提供划词翻译、析句、收金句与生词收藏。walkTranslation 提供双语切换，walk 提供抽取与回看，ShelfQuote 提供金句操作，appStore 打开阅读器与节目。
+ * [OUTPUT]: 漫步摘要开启查词前后共用对齐。页签保持点击区域和字重。WalkView 渲染一条内容（所有英文标题与摘要均支持单词直点查词与划词工具栏，中文段落支持划词），底栏提供 ← / →、J / K 与空格切换及双向历史态提示。两组选项共用 WalkTab。isFromWalk 判断漫步来源，WalkReturn 作为内嵌返回按钮供文章与节目顶栏复用。
  * [POS]: SipShell 挂载的随机漫步页。底部切换区独立于长文滚动区。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { proseAlign } from "./readingProse";
 import { englishTerm, LookupSentence, openWordCard, sentenceFor, wordCardsEnabled, type WordSource } from "./WordCard";
 import { SelectionBar } from "./SelectionTools";
 import type { Passage } from "../store/selection";
@@ -113,6 +114,7 @@ function WalkRichText(p: {
   onSelected: (selected: string, bounds?: Bounds | null) => void;
 }) {
   const hasEnglish = () => /[a-z]/i.test(p.text);
+  const alignment = () => p.fontWeight ? "left" as const : proseAlign(p.text);
   return (
     <If
       when={wordCardsEnabled() && hasEnglish()}
@@ -129,7 +131,7 @@ function WalkRichText(p: {
               fontWeight: p.fontWeight,
               color: p.color,
             },
-            paragraph: { marginBottom: 0 },
+            paragraph: { marginBottom: 0, textAlign: alignment() },
           }}
           onSelectionChange={(e) => {
             if (e.dragging) p.onSelecting?.();
@@ -144,6 +146,7 @@ function WalkRichText(p: {
         source={p.source}
         fontSize={p.fontSize}
         lineHeight={p.lineHeight}
+        textAlign={alignment()}
         family={p.fontFamily}
         fontWeight={p.fontWeight}
         color={p.color}

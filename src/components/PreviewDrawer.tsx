@@ -1,9 +1,10 @@
 /**
- * [INPUT]: SIP_ACCENT 提供品牌橙。SocialAvatar 提供无头像时的平台首字头像占位。depends on nsh primitives, sipApi, appStore, Icons, format utilities, and DiscoverPreviewTarget
+ * [INPUT]: PodcastCover 优先读取节目封面缓存。SIP_ACCENT 提供品牌橙。SocialAvatar 提供无头像时的平台首字头像占位。depends on nsh primitives, sipApi, appStore, Icons, format utilities, and DiscoverPreviewTarget
  * [OUTPUT]: 支持乔木精选、RSS、公众号与动态源在线预览（含一键订阅/退订、进入阅读、嵌入式 Cmd+K 浮层回调与单篇直读）以及小宇宙单集完整列表预览。exports PreviewDrawer inline full-height preview view for SubCast Media shows (with playable episodes before subscribing), Social feeds, Qiaomu curated columns, and RSS/Blog/WeChat feeds
  * [POS]: Detail preview view rendered inside DiscoverView when inspecting a show, podcast, YouTube channel, or RSS feed
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { PodcastCover } from "./PodcastCover";
 import { SIP_ACCENT, SIP_LAYOUT } from "../utils/tokens";
 import { stripWechatOpenTail } from "../utils/wechatLinks";
 import { effect, Image, openUrl, Scroll, signal, Text, View } from "nsh";
@@ -356,6 +357,11 @@ export function PreviewDrawer(props: {
     return t.description || rssSiteUrl() || t.url;
   };
 
+  const podcast = () => {
+    const t = target();
+    return t.kind === "media" && !t.isVideo;
+  };
+
   const displayCover = () => {
     const t = target();
     if (t.kind === "media") return t.cover || previewShow()?.cover || null;
@@ -467,7 +473,7 @@ export function PreviewDrawer(props: {
               }
             >
               {(cover) => (
-                <Image
+                <PodcastCover bypass={!podcast()}
                   src={cover()}
                   class="rounded-xl bg-muted"
                   style={{ width: 96, height: 96 }}
@@ -891,7 +897,7 @@ export function PreviewDrawer(props: {
                     <View class="flex-row items-center gap-3 flex-1 overflow-hidden">
                       <If when={ep().cover}>
                         {(img) => (
-                          <Image
+                          <PodcastCover bypass={!podcast()}
                             src={img()}
                             class="rounded-lg border border-black/5 bg-muted"
                             style={{ width: 64, height: 40 }}

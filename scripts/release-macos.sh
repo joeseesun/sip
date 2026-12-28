@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # [INPUT]: sip-native 的精确版本与本机 NSH CLI。rustup 所选的工具链与 ext/sip-cli/launcher.rs。release.sh 的签名应用、架构、归档路径和 Apple 公证配置。
-# [OUTPUT]: 本次构建使用原生 Cargo 和同版 LLVM。应用和镜像逐步验收。失败时停止该架构，保留首个错误。仅缓存和移交通过公证的产物。
+# [OUTPUT]: 本次构建使用原生 Cargo 和同版 LLVM。公证分片上传超时时切换普通端点一次。应用和镜像逐步验收。失败时停止该架构，保留首个错误。仅缓存和移交通过公证的产物。
 # [POS]: 本机安装和发布共用工具链选择。仅 release.sh 调用公证。每个子任务只写所属架构的文件。
 # [PROTOCOL]: Update this header on change, then check AGENTS.md
 # -- 打包前核对 CLI、宿主与原生库使用同一补丁版本。 --
@@ -40,7 +40,14 @@ notarize() {
   # 等待公证结束，再检查输出。避免 grep 提前退出打断凭据读取。
   local out sub_id rc=0
   out=$(xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1) || rc=$?
-  printf '%s\n' "$out" >&2
+  # 仅在分片上传明确中断时重传。等待审核超时不能重复提交。
+  if (( rc != 0 )) && [[ "$out" == *"Error: abortedUpload("*"HTTPClientError.deadlineExceeded"* ]]; then
+    echo "公证上传超时，关闭 S3 传输加速重试一次（$1）。" >&2
+    rc=0
+    out=$(xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait --no-s3-acceleration 2>&1) || rc=$?
+  fi
+  # 上传异常带有 S3 续传参数。日志仅保留原因和公证编号。
+  printf '%s\n' "$out" | awk '/Error: abortedUpload\(/ {print "公证分片上传中断"; next} {print}' >&2
   if (( rc != 0 )) || ! grep -Eq 'status:[[:space:]]+Accepted[[:space:]]*$' <<<"$out"; then
     echo "❌ Apple 公证未通过（$1），已停止装订。" >&2
     if grep -Eiq 'keychain|user interaction is not allowed' <<<"$out"; then

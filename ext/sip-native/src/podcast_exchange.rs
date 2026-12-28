@@ -1,5 +1,5 @@
 //! [INPUT]: 私人云盘、媒体库实际播放时钟、原译字幕、精读与可选的最近一轮问答。
-//! [OUTPUT]: 与书页共用设备编号。统计上次同步以后的本机节目变更。按音频匹配，补空字幕和精读。问答先预览再接入本机伴读。
+//! [OUTPUT]: 仅接收时跳过上传。与书页共用设备编号。统计上次同步以后的本机节目变更。按音频匹配，补空字幕和精读。问答先预览再接入本机伴读。
 //! [POS]: 与书籍和订阅共用云盘传输。持锁时不请求网络。接收时保留来源时间。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use crate::{listening::*, state::SipState, webdav_client::SyncTransport};
@@ -364,7 +364,7 @@ pub async fn run(state: &SipState, client: &SyncTransport, lessons: bool) -> Res
     let mut prior = None;
     for dir in ["_sip", "_sip/v2", FOLDER] {
         client.listening_guard(dir)?;
-        client.ensure_dir(dir).await?;
+        if !client.receive_only(){client.ensure_dir(dir).await?;}
     }
     let mut paths = Vec::new();
     for entry in client.propfind(FOLDER, "1").await? {
@@ -392,6 +392,7 @@ pub async fn run(state: &SipState, client: &SyncTransport, lessons: bool) -> Res
         let items = decode(&pid, &bytes, now_ms(), &mut r)?;
         merge(&state.subcast.db.lock(), items, lessons, &mut r)?;
     }
+    if client.receive_only(){return Ok(r)}
     let bytes = packet(&state.subcast.db.lock(), &own, lessons, &mut r)?;
     if prior.as_ref() != Some(&bytes) {
         let target = path(&own);

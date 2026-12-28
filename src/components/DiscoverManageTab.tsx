@@ -1,10 +1,11 @@
 /**
- * [INPUT]: appStore 提供三类来源与跳转。SubscriptionRemoveDialog 确认单条退订。
+ * [INPUT]: PodcastCover 优先读取节目封面缓存。appStore 提供三类来源与跳转。SubscriptionRemoveDialog 确认单条退订。
  * [OUTPUT]: DiscoverManageTab 合并筛选文件夹、订阅源和节目。零结果只提示一次。
  * [POS]: 探索发现的订阅清单。复用设置的目录编辑与退订保护。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
-import { computed, Image, signal, Text, View } from "nsh";
+import { PodcastCover } from "./PodcastCover";
+import { computed, signal, Text, View } from "nsh";
 import {
   subscribedShows,
   obsidianSources,
@@ -213,7 +214,7 @@ export function DiscoverManageTab(props: { browse: () => void }) {
                         />
                       }
                     >
-                      <Image
+                      <PodcastCover bypass={show().kind === "youtube" || show().kind === "bilibili"}
                         src={show().cover!}
                         class="rounded-lg bg-muted object-cover border border-border/60"
                         style={{ width: 32, height: 32, flexShrink: 0 }}

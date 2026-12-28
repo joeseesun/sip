@@ -1,9 +1,10 @@
 /**
- * [INPUT]: i18n 提供操作和类型标签。commandSources 生成预览和订阅共用的来源标识。depends on nsh primitives (Image, Text, View), appStore (mediaShows, personalFeeds), discoverSearch (isDiscoverSubscribed, normDiscoverUrl, socialTrustTag, LinkDirectSpec), socialMeta (platformBadgeMeta), SipButton, Icons, types
+ * [INPUT]: PodcastCover 优先读取节目封面缓存。i18n 提供操作和类型标签。commandSources 生成预览和订阅共用的来源标识。depends on nsh primitives (Image, Text, View), appStore (mediaShows, personalFeeds), discoverSearch (isDiscoverSubscribed, normDiscoverUrl, socialTrustTag, LinkDirectSpec), socialMeta (platformBadgeMeta), SipButton, Icons, types
  * [OUTPUT]: 本地命中突出关键词。单条命中占满可用宽度。选中条目自动滚入视口，无需转移输入焦点。exports LinkDirectView, LocalHitsGrid, MediaList, SocialGrid, QiaomuGrid, RssGrid, BooksGrid card renderers (with zero-jitter selectedKey keyboard highlight ring) for CommandSearchCanvas
  * [POS]: Pure presentation card grids extracted from CommandSearchCanvas to keep file sizes modular
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { PodcastCover } from "./PodcastCover";
 import { computed, effect, Image, Text, View, type ViewRef } from "nsh";
 import { t } from "../utils/i18n";
 import { mediaShows, personalFeeds } from "../store/appStore";
@@ -405,7 +406,7 @@ export function MediaList(props: SourceHandlers & { items: () => MediaSearchResu
                   }
                 >
                   {(img) => (
-                    <Image
+                    <PodcastCover bypass={r().isVideo}
                       src={img()}
                       class="rounded-lg border border-black/5 bg-muted"
                       style={{ width: 44, height: 44, flexShrink: 0 }}

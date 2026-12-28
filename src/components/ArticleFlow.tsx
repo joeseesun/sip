@@ -1,6 +1,6 @@
 /**
  * [INPUT]: ArticleReader 提供当前版本、字体与滚动目标。appStore 提供列表相邻项。
- * [OUTPUT]: 纯中日文标题接近单行时微调字号，跨行时均衡行宽。ArticleHeading 呈现出处与标题。ArticleEnd 提供本篇操作和下一篇预览。
+ * [OUTPUT]: 标题用原生 text-pretty 避免孤词。纯中日文标题接近单行时微调字号，跨行时均衡行宽。ArticleHeading 呈现出处与标题。ArticleEnd 提供本篇操作和下一篇预览。
  * [POS]: 阅读区的首尾。编辑、排版和正文渲染留在 ArticleReader。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -96,7 +96,7 @@ export function ArticleHeading(props: {
         </If>
       </View>
       <Text testID="article-title" accessibilityLabel={props.title()}
-        class={props.system() ? "font-semibold text-foreground" : "text-foreground"}
+        class={props.system() ? "text-pretty font-semibold text-foreground" : "text-pretty text-foreground"}
         style={{
           fontFamily: props.family(),
           ...metrics(),
@@ -105,7 +105,7 @@ export function ArticleHeading(props: {
         {props.title()}
       </Text>
       <If when={art().title.trim() && art().title.trim() !== props.title().trim()}>
-        <Text class="text-[14px] leading-[21px] text-muted-foreground">{art().title}</Text>
+        <Text class="text-pretty text-[14px] leading-[21px] text-muted-foreground">{art().title}</Text>
       </If>
     </View>
   );

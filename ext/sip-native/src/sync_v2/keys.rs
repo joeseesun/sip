@@ -1,5 +1,5 @@
 //! [INPUT]: 上层提供本机数据库与同步传输层。协议来自 sip-sync-core。
-//! [OUTPUT]: 独立口令加密的模型密钥迁移。
+//! [OUTPUT]: 使用当前目录凭据。独立口令加密的模型密钥迁移。
 //! [POS]: 用户主动备份或恢复。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::*;
@@ -40,7 +40,9 @@ pub async fn webdav_keys_save(state: &SipState, passphrase: &str) -> Result<Valu
     let sealed = seal_key_bundle(&bundle, passphrase)?;
     let (cfg, password) = {
         let db = state.book_db.lock();
-        (load_config(&db), get_password(state))
+        let cfg=load_config(&db);
+        let pw=get_password(state,&cfg);
+        (cfg,pw)
     };
     let client = build_transport(&cfg, &password)?;
     let _ = client.ensure_root_dir().await;
@@ -60,7 +62,9 @@ pub async fn webdav_keys_save(state: &SipState, passphrase: &str) -> Result<Valu
 pub async fn webdav_keys_list(state: &SipState) -> Result<Value> {
     let (cfg, password) = {
         let db = state.book_db.lock();
-        (load_config(&db), get_password(state))
+        let cfg=load_config(&db);
+        let pw=get_password(state,&cfg);
+        (cfg,pw)
     };
     let client = build_transport(&cfg, &password)?;
     let mut files = Vec::new();
@@ -102,7 +106,9 @@ pub async fn webdav_keys_restore(
     ensure!(is_valid_device_id(bundle_id), "无效的密钥备份编号");
     let (cfg, password) = {
         let db = state.book_db.lock();
-        (load_config(&db), get_password(state))
+        let cfg=load_config(&db);
+        let pw=get_password(state,&cfg);
+        (cfg,pw)
     };
     let client = build_transport(&cfg, &password)?;
     let rel = if legacy {

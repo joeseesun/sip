@@ -1,9 +1,10 @@
 /**
- * [INPUT]: knowledge 按当前来源提供划线。List 回收字幕行。study 共享查找、校准、跟读与循环。restoreTranscript 交换两版字幕。TranscriptionControls 提供换引擎重转和任务操作。recognition 读取模型、语言和可用引擎。SelectionBar 显示整句与选段工具。WordCard 保存字幕原句、译文和起止时间。Popup/SipPopoverCard 提供顶栏「更多」自定义下拉菜单。SIP_ACCENT 提供品牌橙。使用 Overlay、signal、Text、View, appStore, types, utils/format, Icons, SipPixelFriend
- * [OUTPUT]: 实时字幕按播放位置跟随。手动滚动后可回到当前句。复制和导出与音轨、校准分组显示。字幕工具条去底线轻浮，未翻译提示收进圆角小卡，底部「回到当前句」升级为单层浅色玻璃胶囊（含循环分割线）。区分转写与翻译失败。长节目按小时显示时间。右侧字幕文稿跟随全局正文字号（较长文正文收敛 2px），不随视频画面字幕字号联动。exports MediaTranscriptBody reusable synced bilingual transcript view with compact overflow toolbar, progressive-disclosure transcription & quote actions
+ * [INPUT]: readingProse 提供正文排版。knowledge 按当前来源提供划线。List 回收字幕行。study 共享查找、校准、跟读与循环。restoreTranscript 交换两版字幕。TranscriptionControls 提供换引擎重转和任务操作。recognition 读取模型、语言和可用引擎。SelectionBar 显示整句与选段工具。WordCard 保存字幕原句、译文和起止时间。Popup/SipPopoverCard 提供顶栏「更多」自定义下拉菜单。SIP_ACCENT 提供品牌橙。使用 Overlay、signal、Text、View, appStore, types, utils/format, Icons, SipPixelFriend
+ * [OUTPUT]: 字幕点查与普通原句共用行高和对齐。实时字幕按播放位置跟随。手动滚动后可回到当前句。复制和导出与音轨、校准分组显示。字幕工具条去底线轻浮，未翻译提示收进圆角小卡，底部「回到当前句」升级为单层浅色玻璃胶囊（含循环分割线）。区分转写与翻译失败。长节目按小时显示时间。右侧字幕文稿跟随全局正文字号（较长文正文收敛 2px），不随视频画面字幕字号联动。exports MediaTranscriptBody reusable synced bilingual transcript view with compact overflow toolbar, progressive-disclosure transcription & quote actions
  * [POS]: Shared transcript view mounted inside MediaCompanionPanel (side mode) or directly below player (below mode)
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { proseAlign } from "./readingProse";
 import { t as tr } from "../utils/i18n";
 import { highlightsForSource } from "../store/knowledge";
 import { EngineDialog, TranscriptionCraftStage, TranscriptionProgress } from "./TranscriptionControls";
@@ -404,6 +405,9 @@ export function MediaTranscriptBody(props: MediaTranscriptBodyProps) {
         }>
           {(seg, idx) => {
             const zhLine = () => det().zh?.[idx()] ?? null;
+            const originalSize = () => origSizeForLine(seg().text, zhFirst() && Boolean(zhLine()));
+            const originalHeight = () => Math.round(originalSize() * companionPrefs().subtitleLineHeight);
+            const originalAlign = () => proseAlign(seg().text);
             const isPlayingLine = () => props.activeSegmentIndex() === idx();
             const isFocused = () => selectedLineIdx() === idx();
             const term = () => {
@@ -495,6 +499,7 @@ export function MediaTranscriptBody(props: MediaTranscriptBodyProps) {
                             transcriptFontSize() * companionPrefs().subtitleLineHeight
                           ),
                           fontFamily: activeFontFamily(),
+                          textAlign: proseAlign(zhLine()),
                         }}
                       >
                         {zhLine()}
@@ -517,10 +522,9 @@ export function MediaTranscriptBody(props: MediaTranscriptBodyProps) {
                         }
                         style={{
                           fontFamily: origFontForLine(seg().text),
-                          fontSize: origSizeForLine(seg().text, zhFirst() && Boolean(zhLine())),
-                          lineHeight: Math.round(
-                            origSizeForLine(seg().text, zhFirst() && Boolean(zhLine())) * 1.55
-                          ),
+                          fontSize: originalSize(),
+                          lineHeight: originalHeight(),
+                          textAlign: originalAlign(),
                         }}
                       >
                         {seg().text}
@@ -528,7 +532,8 @@ export function MediaTranscriptBody(props: MediaTranscriptBodyProps) {
                       </View>}>
                         <LookupSentence testID={"subtitle-words-"+idx()} text={seg().text} source={source()}
                           color={zhFirst() && Boolean(zhLine()) ? activeThemePalette(colorScheme()).muted : undefined}
-                          family={origFontForLine(seg().text)} fontSize={origSizeForLine(seg().text, zhFirst() && Boolean(zhLine()))}
+                          family={origFontForLine(seg().text)} fontSize={originalSize()}
+                          lineHeight={originalHeight()} textAlign={originalAlign()}
                           onSelecting={()=>follow.set(false)} onSelected={select}/>
                       </If>
                     </If>
@@ -543,6 +548,7 @@ export function MediaTranscriptBody(props: MediaTranscriptBodyProps) {
                             transcriptFontSize() * companionPrefs().subtitleLineHeight
                           ),
                           fontFamily: activeFontFamily(),
+                          textAlign: proseAlign(zhLine()),
                         }}
                       >
                         {zhLine()}

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: BookshelfView、应用存储和本地合成书籍。加载默认界面主题。用 setLocale 固定中文断言。
- * [OUTPUT]: 下载后刷新沿用合成微信书架。模拟书单变更、目录重试和文件读取失败。模拟坚果云多目录、同步范围与检查结果。合成公共目录、版本下载与模型原名。模拟离线书目的按需安装。模拟精选书下载与书架刷新。提供三档窗口的续读和新书样本。模拟书源延迟、空结果与失败。为书架测试挂载窗口，记录首屏实际读取过书名的书籍数。
+ * [OUTPUT]: 模拟两个已保存位置与收发方向。下载后刷新沿用合成微信书架。模拟书单变更、目录重试和文件读取失败。模拟坚果云多目录、同步范围与检查结果。合成公共目录、版本下载与模型原名。模拟离线书目的按需安装。模拟精选书下载与书架刷新。提供三档窗口的续读和新书样本。模拟书源延迟、空结果与失败。为书架测试挂载窗口，记录首屏实际读取过书名的书籍数。
  * [POS]: 只在测试入口替换发现、微信读书、单书策略和存储请求，生产入口不导入它。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -271,6 +271,12 @@ sipApi.disconnectWebDav = async () => {
   };
   return mockWebDav;
 };
+sipApi.changeSyncLocation = async (id,action,password) => {
+  if(password || action!=="activate")throw new Error("切换已保存的位置不需要密码")
+  mockWebDav={...mockWebDav,locations:mockWebDav.locations?.map(item=>({...item,current:item.id===id})),
+    config:{...mockWebDav.config,autoSync:false,remoteDir:id==="a"?"/sip":"/other"}};
+  return mockWebDav;
+}
 sipApi.saveWebDavConfig = async (payload) => {
   const nextMode = payload.mode ?? mockWebDav.config.mode;
   const nextLocal = payload.localFolder ?? mockWebDav.config.localFolder;
@@ -280,6 +286,10 @@ sipApi.saveWebDavConfig = async (payload) => {
     ...mockWebDav,
     configured:
       nextMode === "folder" ? Boolean(nextLocal) : Boolean(nextUrl) && Boolean(nextUser),
+    locations: mockWebDav.locations ?? [
+      {id:"a",current:true,account:"r•••",provider:"dav.jianguoyun.com",folder:false,path:"/sip",lastSyncAt:0},
+      {id:"b",current:false,account:"m•••",provider:"example.org",folder:false,path:"/other",lastSyncAt:0}
+    ],
     hasPassword: mockWebDav.hasPassword || Boolean(payload.password),
     config: {
       ...mockWebDav.config,
@@ -292,6 +302,7 @@ sipApi.saveWebDavConfig = async (payload) => {
       url: nextUrl,
       remoteDir: payload.remoteDir ?? mockWebDav.config.remoteDir,
       username: nextUser,
+      receiveOnly:payload.receiveOnly ?? mockWebDav.config.receiveOnly,
       autoSync: payload.autoSync ?? mockWebDav.config.autoSync,
       onDemandDownload: payload.onDemandDownload ?? mockWebDav.config.onDemandDownload,
     },

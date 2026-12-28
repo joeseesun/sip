@@ -1,9 +1,10 @@
 /**
- * [INPUT]: 输入框用当前会话标识隔离听写。导出沿用阅读或问答字体。MediaWorkspace 提供当前单集、可见标签和播放定位。appStore 提供流式任务与伴读偏好。
- * [OUTPUT]: 把播放位置和播放控制传给转写页。核对其他设备最近问答，确认后接入本集。保存回执关联发起的单集与勾选消息。逐条保存保留失败项。按媒体类型切换字幕开关。MediaCompanionPanel 展示字幕、精读、问答、卡片或导读。移除顶部 Q1/Q2/Q3 导航条，问答采用独立 `<Scroll>` 与方案 A「提问顶置 + 屏外静默生成 + 悬浮回底胶囊」，问答选区浮条复用 `createAiAnswerSelectionState` 防止点击失焦误销毁，支持微信式多选消息（提问/回答独立 checkbox、Shift 连选、右键菜单、`/笔记`、`Cmd+Shift+S`）合并/逐条/AI 提炼存为音视频笔记并自动抓取 `[mm:ss]` 时间锚点。保留草稿、选文、朗读与导出。
+ * [INPUT]: readingProse 提供正文排版。输入框用当前会话标识隔离听写。导出沿用阅读或问答字体。MediaWorkspace 提供当前单集、可见标签和播放定位。appStore 提供流式任务与伴读偏好。
+ * [OUTPUT]: 精读与导读分别排版。保留原句时间链接。把播放位置和播放控制传给转写页。核对其他设备最近问答，确认后接入本集。保存回执关联发起的单集与勾选消息。逐条保存保留失败项。按媒体类型切换字幕开关。MediaCompanionPanel 展示字幕、精读、问答、卡片或导读。移除顶部 Q1/Q2/Q3 导航条，问答采用独立 `<Scroll>` 与方案 A「提问顶置 + 屏外静默生成 + 悬浮回底胶囊」，问答选区浮条复用 `createAiAnswerSelectionState` 防止点击失焦误销毁，支持微信式多选消息（提问/回答独立 checkbox、Shift 连选、右键菜单、`/笔记`、`Cmd+Shift+S`）合并/逐条/AI 提炼存为音视频笔记并自动抓取 `[mm:ss]` 时间锚点。保留草稿、选文、朗读与导出。
  * [POS]: MediaReadingHeader 负责布局入口。MediaReadingScroll 恢复位置并显示精读和导读进度。伴读栏不持有播放器。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { englishProse, proseDocument, proseHeight, proseParts } from "./readingProse";
 import { DeepReader, readSentences, resumeLine } from "./DeepReader";
 import { Popup, popupAnchor } from "./Popup";
 import { colorScheme,Overlay,type Bounds } from "nsh";
@@ -1038,10 +1039,18 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
   }
 
   /** Publication-grade Chinese editorial styles for Deep Read & AI Guide (SubCast ReadPrefs independent settings). */
-  const editorialMarkdownStyles = computed(() => {
+  function editorialBody(text: () => string, streaming: () => boolean) {
+    const markdown = computed(() => citeTimes(text(), props.detail(), showCiteStamps()));
+    // 流式阶段交给原生增量解析器。定稿后再按可见段落排版。
+    const document = computed(() => streaming() ? undefined : proseDocument(TextView.parse(markdown())));
+    const styles = computed(() => editorialMarkdownStyles(text(), streaming()));
+    return { document, styles, draft: () => streaming() ? markdown() : undefined };
+  }
+
+  const editorialMarkdownStyles = (text: string, streaming: boolean) => {
     const prefs = companionPrefs();
     const fs = prefs.readFontSize;
-    const lh = Math.round(fs * prefs.readLineHeight);
+    const lh = proseHeight(fs, prefs.readLineHeight, englishProse(text), 1.88);
     const ff = readFontFamily();
     const pal = activeThemePalette(colorScheme());
     return {
@@ -1050,7 +1059,9 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
         lineHeight: lh,
         fontFamily: ff,
         letterSpacing: prefs.readLetterSpacing,
+        textAlign: streaming ? "auto" as const : "justify" as const,
       },
+      ...proseParts,
       paragraph: {
         marginBottom: Math.round(fs * prefs.readParaSpacing),
       },
@@ -1121,7 +1132,7 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
         cursor: "zoom-in" as const,
       },
     };
-  });
+  };
 
   const chatMarkdownStyles = computed(() => {
     const prefs = companionPrefs();
@@ -1845,6 +1856,7 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
             {(article) => {
               const ep = () => props.detail().episode;
               const isStreamingNow = () => Boolean(liveDeepStreamText());
+              const body = editorialBody(() => cleanLeadingTitle(article()), isStreamingNow);
               const lines=computed(()=>isStreamingNow()?[]:readSentences(cleanLeadingTitle(article())));
               const zhTitle = () => {
                 const z = translatedTitles()[ep().id];
@@ -1920,7 +1932,7 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
                     </View>
 
                     <Text
-                      class="text-[21px] leading-[31px] font-semibold tracking-tight text-foreground"
+                      class="text-pretty text-[21px] leading-[31px] font-semibold text-foreground"
                       style={{ fontFamily: readFontFamily() }}
                     >
                       {zhTitle() || ep().title}
@@ -1960,7 +1972,10 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
 
                   <TextView
                     onSelectionChange={e=>selectText("AI 精读",article(),e)}
-                    markdown={citeTimes(cleanLeadingTitle(article()),props.detail(),showCiteStamps())} onLinkPress={jumpToCue}
+                    markdown={body.draft()}
+                    document={body.document()}
+                    classes={{ heading: "text-pretty" }}
+                    onLinkPress={jumpToCue}
                     contextMenu={mediaLinkContextMenu}
                     onContextMenuSelect={handleMediaLinkContextMenu}
                     onImagePress={({ image }) =>
@@ -1972,7 +1987,7 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
                     streamingCaret={isStreamingNow() ? <AiStreamCaret /> : undefined}
                     selectable
                     links="open"
-                    styles={editorialMarkdownStyles()}
+                    styles={body.styles()}
                     class="text-[#23211E] dark:text-[#EAE6DD]"
                   />
                 </View>
@@ -2065,6 +2080,7 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
           >
             {(guide) => {
               const isStreamingGuide = () => Boolean(liveGuideStreamText());
+              const body = editorialBody(guide, isStreamingGuide);
               return (
                 <View class="w-full gap-5" style={{ maxWidth: 640 }}>
                   <View class="flex-row items-center justify-between gap-2 pb-3.5 border-b border-border">
@@ -2131,14 +2147,17 @@ export function MediaCompanionPanel(props: MediaCompanionPanelProps) {
 
                   <TextView
                     onSelectionChange={e=>selectText("AI 导读",guide(),e)}
-                    markdown={citeTimes(guide(),props.detail(),showCiteStamps())} onLinkPress={jumpToCue}
+                    markdown={body.draft()}
+                    document={body.document()}
+                    classes={{ heading: "text-pretty" }}
+                    onLinkPress={jumpToCue}
                     contextMenu={mediaLinkContextMenu}
                     onContextMenuSelect={handleMediaLinkContextMenu}
                     onImagePress={({ image }) => openMarkdownImageLightbox(guide(), image.src)}
                     streamingCaret={isStreamingGuide() ? <AiStreamCaret /> : undefined}
                     selectable
                     links="open"
-                    styles={editorialMarkdownStyles()}
+                    styles={body.styles()}
                     class="text-[#23211E] dark:text-[#EAE6DD]"
                   />
                 </View>
