@@ -4,7 +4,7 @@
 src/local_tts.rs: 下载并核验模型。只有 MeloTTS 和 Kokoro 需要外部运行程序。
 src/pokka_mini.json: 固定官方精简包版本、文件长度与 SHA-256。
 src/pokka.rs: 合并同语种短句并截去重复尾音。复用 CPU 引擎并在空闲时释放。
-src/neutts_download.rs: 固定官网版本，分段续传。交给 neutts.rs 校验后原子安装。
+src/neutts_download.rs: 并发探测 R2、GitHub 和官网。四段换源续传，逐段验证。neutts.rs 核验整包并原子安装。
 src/neutts.rs: 核验离线包，按语种与专名分段，串行生成 24 kHz WAV。
 Member list
 src/podcast_timeline.rs: 严格匹配单集来源与发言时间，拒绝章节冒充字幕。
