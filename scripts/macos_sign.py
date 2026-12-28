@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 [INPUT]: NSH 生成的 Sip.app、内嵌的 sip-cli、macos_cli、macos_safari 和可选的 Developer ID。
-[OUTPUT]: 内置 Safari 扩展并从内到外签名。新签名包运行 CLI 验收。写入四语麦克风用途说明。只为主程序签入音频输入权限。
+[OUTPUT]: Apple Silicon 随包签入 NeuTTS 运行库。 内置 Safari 扩展并从内到外签名。新签名包运行 CLI 验收。写入四语麦克风用途说明。只为主程序签入音频输入权限。
 [POS]: 本机安装和双架构发版共用签名顺序。公证缓存复用同一校验。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
@@ -11,6 +11,7 @@ import plistlib
 import subprocess
 import tempfile
 
+import neutts
 import macos_cli
 import macos_safari
 from release_api import require
@@ -66,6 +67,9 @@ def sign_app(app, identity):
     command = ["codesign", "--force", "--sign", identity or "-"]
     if identity:
         command.extend(["--options", "runtime", "--timestamp"])
+    if "arm64" in macos_cli.architectures(app):
+        library = neutts.stage("macos", app/"Contents/Frameworks", app/"Contents/Resources")
+        subprocess.run([*command, library], check=True)
     subprocess.run([*command, "--entitlements", macos_safari.ENTITLEMENTS, plugin], check=True)
     subprocess.run([*command, app / "Contents/MacOS/sip-cli"], check=True)
     with tempfile.TemporaryDirectory() as tmp:

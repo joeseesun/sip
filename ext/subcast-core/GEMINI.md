@@ -1,20 +1,22 @@
 # ext/subcast-core/
 > L2 | Parent: ../../AGENTS.md
 
+src/neutts_download.rs: 并发探测 R2、GitHub 和官网。四段换源续传，逐段验证。neutts.rs 核验整包并原子安装。
+src/neutts.rs: 核验离线包，按语种与专名分段，串行生成 24 kHz WAV。
 Member list
 src/podcast_timeline.rs: 严格匹配单集来源与发言时间，拒绝章节冒充字幕。
 src/timed_pages.rs: 订阅无字幕附件时查音频时间稿，再直读公开单集。
 src/qiaomu.rs: 时间稿接口独立限时，出错时允许官网回退。
 examples/: 离线复用精读页解析规则，按音频摘要输出静态 JSON。
 src/m5.rs: Mac 专用子进程串行生成 WAV。空闲两分钟后回收。
-Cargo.toml: Independent core crate (`subcast-core` 0.3.3) vendored from SubCast commit `0622138` so Sip compiles standalone without external sibling repositories. 本机助手依赖内嵌 OAR 的 `local` 与 `text`。
+Cargo.toml: 通过 libloading 绑定 NeuTTS，reqwest 支持后台阻塞下载。 Independent core crate (`subcast-core` 0.3.3) vendored from SubCast commit `0622138` so Sip compiles standalone without external sibling repositories. 本机助手依赖内嵌 OAR 的 `local` 与 `text`。
 vendor/oar/: 向 Codex、Claude 与声明支持图片的 ACP 发送附件。内嵌本机客户端。Windows 把隐藏窗口与作业挂起标志一起传给 process-wrap。
 assets/logo.png: Bundled PNG watermark used by `src/render.rs` when rendering media cards.
 src/feeds.rs: 解析公开频道和节目。仅在解析失败后移除完整订阅尾部的网页。为文章源提供同一规则。
 src/picks.rs: 为探索发现、推荐与命令行提供内置音视频目录。按主题或标题定位订阅。
 src/picks.json: 保存节目的固定编号、来源、封面、语种和专题标签。中文节目使用中文播客标签。BestBlogs 补录项使用经预览的订阅地址。
-src/speech.rs: 按密钥用途与官方地址选择 DeepSeek 凭据。系统朗读取本机音色。Windows 只显示启用的 SAPI 音色。旧音色缺失时按文本语言选择。
-src/lib.rs: 向宿主暴露录音、模型和转写能力。
+src/speech.rs: NeuTTS 使用独立缓存版本，在阻塞线程生成 WAV。 按密钥用途与官方地址选择 DeepSeek 凭据。系统朗读取本机音色。Windows 只显示启用的 SAPI 音色。旧音色缺失时按文本语言选择。
+src/lib.rs: 向桌面宿主公开 NeuTTS 下载和合成。 向宿主暴露录音、模型和转写能力。
 src/microphone.rs: CPAL 独占默认输入设备。跟读保留最近 30 秒。语音输入保留前 120 秒，失焦或心跳停顿后关麦。
 src/shadow.rs: 跟读和语音输入共用引擎。分段拼接保留中日文间距。语音输入禁止自行切换云服务。临时音频随任务销毁。
 src/asr.rs: macOS 启动扫描避开受保护目录与指向应用容器的软链接。首次播放优先复用近 180 天发布的系统 `yt-dlp`，版本探测共用 5 秒预算。后台预热受管副本。提供下载器环境、音频下载与本地语音识别。
@@ -26,7 +28,7 @@ tests/windows_agent.rs: 验证 Claude 后台发现无调用、主动版本和登
 tests/agent_transport.rs、tests/fixtures/agent.py: 在启动时检查 Claude 提示词与权限。核对逐轮清理。用合成 CLI 验证三类协议的图片内容、全部代理入口、权限、预热、排队、换路径、异常退出、生图隔离和宿主退出时在途任务的清理。
 src/ai.rs: 伴读合并栏目简介、单集简介与字幕。时间点按需引用。生成播客导读、问答和译文。按模型限制字幕批次并保留原编号。
 src/db.rs: 以临时视图读取收藏记录并按单集去重。退订保留收藏单集和频道快照。收藏记录不可读时跳过单集清理。
-src/settings.rs: 保存自定义协议和朗读密钥偏好。为桌面端和命令行解析模型、语音和插图风格的默认设置。
+src/settings.rs: NeuTTS 就绪时为未选引擎的用户设置 Wei。锁定本机协议。 保存自定义协议和朗读密钥偏好。为桌面端和命令行解析模型、语音和插图风格的默认设置。
 src/vocab.rs: 合并跨来源原句与时间点。复用生词本的复习与导出。
 src/ops.rs: 取稿后复核单集身份。已有真实字幕优先。问答沿用取图阶段的取消标记。transcribe_private 禁用共享字幕读写与云端识别。桌面端和命令行共用媒体操作。在同一写事务内核验单集、更新收藏与同步记录。
 src/translate.rs: 调度免费翻译。向调用方返回成功的引擎。按直连或中转的长度限制拆分长句。

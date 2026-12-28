@@ -168,7 +168,9 @@
   "release0510": {
     "folder": "Find existing Sip folders on Nutstore and choose the one your other devices use.",
     "controls": "Automatic sync and Sync now are together. Review what will be uploaded before the first sync.",
-    "receipt": "Reading positions sync first. See when another device receives them or test the connection with a sample position."
+    "receipt": "Reading positions sync first. See when another device receives them or test the connection with a sample position.",
+    "voice": "Download NeuTTS Mini 1 in one click on compatible devices. Wei is the default offline voice. Pause and resume downloads. Paired browser extensions share the desktop model.",
+    "mixed": "Mixed Chinese and English passages switch pronunciation by language, including abbreviations, numbers and percentages."
   },
   "release059": {
     "assistant": "Ask for books, revisit related highlights, resume reading or download public-domain editions. Open Xiaowai from the sidebar without losing your chat or draft. Analyze a recommended article in full by default, or choose the excerpt. Both assistants’ replies and Xiaowai’s summary now support Markdown.",
@@ -395,6 +397,16 @@
     "story_porcelain": "Five colors, one little cat fresh from the kiln.",
     "story_straw": "Three flavors, one perfect blend. Take a sip?",
     "story_blocks": "Seven pieces light up the S at night."
+  },
+  "neu": {
+    "label": "NeuTTS Mini 1 · Recommended offline",
+    "import": "Import a .sipvoice file",
+    "failed": "Check the .sipvoice file",
+    "download": "Download and enable NeuTTS Mini 1 · 95 MB",
+    "pause": "Pause download",
+    "resume": "Resume and enable",
+    "verify": "Verifying and installing…",
+    "error": "Installation failed. Check your connection and free space, then retry."
   },
   "m5": {
     "label": "M5 offline",

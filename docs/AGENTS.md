@@ -1,7 +1,7 @@
 # docs/
 > L2 | Parent: ../AGENTS.md
 
-VOICE-AND-MODELS.md: 指引三端试听、密钥获取、协议选择和失败排查。
+VOICE-AND-MODELS.md: 说明 NeuTTS 官网下载与授权包、设备约束与断网验收。 指引三端试听、密钥获取、协议选择和失败排查。
 ASSISTANT-CONTEXT.md: 说明荐书与在线查找的边界。小歪的入口、推荐依据、全文与摘录范围、分段调用次数、检索范围和保留时间。对照 Cindy 的摘要、历史检索、记忆回执与灯箱。说明数据边界和复验入口。
 READEST.md: 对照 Readest 文档和代码。区分各端已实现功能与后续验收。
 LINUX.md: Linux 运行时 GStreamer 解码依赖、老旧核显 Intel VA-API 零拷贝硬解基准、Wayland/WebKitGTK 崩溃规避（Malloc=1 / GDK_DISABLE=vulkan）与首播排查步骤。

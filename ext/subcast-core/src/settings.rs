@@ -1,5 +1,5 @@
 //! [INPUT]: 内置配置和已保存的偏好。
-//! [OUTPUT]: 自定义模型支持两种协议。朗读保留 DeepSeek 密钥选择。解析语音、模型与插图默认风格，向桌面端和命令行提供一致的设置。
+//! [OUTPUT]: NeuTTS 就绪时为未选引擎的用户设置 Wei。锁定本机协议。 自定义模型支持两种协议。朗读保留 DeepSeek 密钥选择。解析语音、模型与插图默认风格，向桌面端和命令行提供一致的设置。
 //! [POS]: 读取与写回配置。图像生成由调用方发起。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use crate::{agents, cloud, ctx::CoreCtx, llm, ops, speech};
@@ -242,6 +242,26 @@ pub fn load_effective(ctx: &CoreCtx) -> Result<Value> {
     let stored = ops::get_settings(ctx)?;
     if !stored.is_null() {
         merge_json(&mut base, &stored);
+    }
+    // 只在没有明确选择时优先本机模型。同步数据不能重写本机协议。
+    let engine = stored["ttsEngine"].as_str().unwrap_or("").trim();
+    if !base["ttsServices"].is_object() { base["ttsServices"] = json!({}); }
+    let voice = match stored["ttsServices"]["neutts"]["voice"].as_str() {
+        Some(v @ ("mei" | "hao")) => v,
+        _ => "wei",
+    };
+    base["ttsServices"]["neutts"] = json!({
+        "protocol":"neutts","model":"mini1-tn1","voice":voice,"needsKey":false
+    });
+    if engine.is_empty() || engine == "neutts" {
+        if crate::neutts::available(&ctx.data) {
+            base["ttsEngine"] = json!("neutts");
+            base["ttsVoice"] = json!(voice);
+        } else if engine == "neutts" || crate::neutts::supported() {
+            // 运行库已安装但尚未导入数据时，保留本机朗读路径。
+            base["ttsEngine"] = json!("system");
+            base["ttsVoice"] = json!("");
+        }
     }
     Ok(base)
 }

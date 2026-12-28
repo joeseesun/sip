@@ -38,7 +38,7 @@ scripts/sip-ext-app.entitlements: Safari 宿主签名权限。
 scripts/sip-ext-appex.entitlements: Safari 扩展签名权限。
 safari-app/: [原生宿主](safari-app/AGENTS.md)。 Safari 宿主和扩展的 Xcode 工程。扩展按相对路径读取 WXT 产物。
 tests/study_e2e.py: 使用隔离的桌面进程与回环模型夹具，实测原句讲解、对读、临时选文、后台唤醒和原句定位。
-tests/voice.node.ts: 核对采样端序、分段、回环地址与下载权限。
+tests/voice.node.ts: 核对 NeuTTS 可用时仍保留旧模型。 核对采样端序、分段、回环地址与下载权限。
 tests/cloudTts.node.ts: 验证各服务的鉴权、请求、音频与错误边界。
 tests/cloud_tts_e2e.py: 用回环接口验证试听、后台唤醒、正文、双语、选文和密钥隔离。
 tests/local_voice_e2e.py: 通过模拟任务验证无字幕启动、失败重试、取消和时间轴回填。

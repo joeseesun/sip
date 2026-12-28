@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 后台云端朗读状态、扩展本机偏好、桌面模型清单和浏览器音频。
- * [OUTPUT]: 只提交单声道采样。按句分段朗读，整次播放固定同一服务。解析实际任务回执。
+ * [OUTPUT]: NeuTTS 安装后生效，桌面合成，浏览器调速。 只提交单声道采样。按句分段朗读，整次播放固定同一服务。解析实际任务回执。
  * [POS]: 伴读、文件转写、字幕和朗读共用的语音协议。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -38,13 +38,19 @@ export function preferred(items: { id: string; installed: boolean }[], saved?: s
   return saved || items.find((m) => m.installed)?.id || items[0]?.id || "";
 }
 
+export function installedPreference(items: {id:string; installed:boolean}[], saved?: string, pending?: boolean) {
+  if (pending && items.some(m => m.id === "neutts" && m.installed)) return "neutts";
+  return preferred(items, saved);
+}
+
 export async function voiceOptions(kind: "asr" | "tts") {
   const [settings, models] = await Promise.all([loadSettings(), voice<Catalog>("models")]);
   const list = kind === "asr" ? models.asr : models.tts.models;
-  const model = preferred(list, kind === "asr" ? settings.voiceAsr : settings.voiceTts);
+  const model = kind === "asr" ? preferred(list, settings.voiceAsr)
+    : installedPreference(list, settings.voiceTts, settings.voiceNeuPending);
   if (kind === "tts" && !models.tts.supported) throw new Error("当前系统不支持本机朗读");
   if (!list.some((m) => m.id === model && m.installed)) throw new Error("请在插件「视频字幕与语音」中选择或安装模型");
-  return { model, rate: settings.voiceRate ?? 1, voice: settings.voiceSpeaker || "zf_001" };
+  return { model, rate: settings.voiceRate ?? 1, voice: model === "neutts" ? settings.voiceNeuSpeaker || "wei" : settings.voiceSpeaker || "zf_001" };
 }
 
 export interface TtsStatus {
@@ -78,8 +84,8 @@ export async function readingVoice() {
   }
   const options = await voiceOptions("tts");
   return {
-    mode: "local" as const, label: options.model === "melo" ? "MeloTTS" : "Kokoro",
-    rate: options.rate, playbackRate: 1,
+    mode: "local" as const, label: options.model === "neutts" ? "NeuTTS Mini 1" : options.model === "melo" ? "MeloTTS" : "Kokoro",
+    rate: options.rate, playbackRate: options.model === "neutts" ? options.rate : 1,
     async speak(text: string) {
       const { wav } = await voice<{ wav: string }>("speak", { ...options, text });
       return { data: wav, mime: "audio/wav" };

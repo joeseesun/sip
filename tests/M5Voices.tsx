@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 以 DeepSeek 转写密钥模拟云端就绪。合成的 Mac 设置数据和五音色测试包目录。
- * [OUTPUT]: 显示已保存的高亮偏好。记录点击后传给试听与保存接口的实际音色。
+ * [OUTPUT]: 模拟 NeuTTS 下载前后的预设变化。 显示已保存的高亮偏好。记录点击后传给试听与保存接口的实际音色。
  * [POS]: TtsUnified 直接挂载真实设置面板。不读用户偏好，不产生声音。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -18,9 +18,9 @@ applySipUiLanguage("zh-CN");
 const data: UnifiedSettings = {
   sip: sipSettings(), providers: [], asrPresets: [], localModels: [],
   subcast: { ttsEngine: "edge", ttsVoice: "zh-CN-YunxiNeural" },
-  ttsPresets: ["m5", "edge"].map(id => ({
-    id, name: id, protocol: id, voice: id === "m5" ? "joe" : "zh-CN-YunxiNeural",
-    group: id === "m5" ? "local" : "cloud", baseUrl: "", model: "", needsKey: false, hasKey: false,
+  ttsPresets: ["neutts", "m5", "edge"].map(id => ({
+    id, name: id, protocol: id, voice: id === "neutts" ? "wei" : id === "m5" ? "joe" : "zh-CN-YunxiNeural",
+    group: id !== "edge" ? "local" : "cloud", baseUrl: "", model: "", needsKey: false, hasKey: false,
   })),
 };
 data.ttsPresets.push({
@@ -29,6 +29,12 @@ data.ttsPresets.push({
   needsKey: true, hasKey: true, keySource: "asr", hasSharedKey: true, hasDedicatedKey: true,
 });
 unifiedSettings.set(data);
+sipApi.getSettings = async () => data;
+let damaged = false;
+sipApi.neuTransfer = async (action) => ({
+  phase: damaged ? "failed" : action === "download" ? "downloading" : "done",
+  received: action === "download" ? 3 : 10, total: 10,
+});
 const preview = signal("");
 sipApi.saveSettings = async patch => {
   const services = patch.subcast?.ttsServices as { deepseek?: { useSharedKey?: boolean } } | undefined;
@@ -47,6 +53,10 @@ mount(() => (
       <Text>{`saved:${unifiedSettings()?.subcast.ttsEngine}/${unifiedSettings()?.subcast.ttsVoice}`}</Text>
       <Text>{`highlight:${unifiedSettings()?.subcast.sipSpeechHighlight !== false}`}</Text>
       <Text>{`preview:${preview()}`}</Text>
+      <View testID="damaged" role="button" onPress={() => { damaged = !damaged; }}><Text>模拟损坏</Text></View>
+      <View testID="missing" role="button" onPress={() => unifiedSettings.set({
+        ...data, neuttsSupported:true, ttsPresets:data.ttsPresets.filter(p => p.id !== "neutts")
+      })}><Text>未安装</Text></View>
       <SettingsTtsSection />
     </View>
   </Window>
