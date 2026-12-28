@@ -1,6 +1,6 @@
 /**
  * [INPUT]: depends on webdav_client::WebDavClient, book_db::{BookDb, BookItem, BookBookmark, BookChatSession, sha256_bytes, supported_book_format}, rss_db::{RssDb, HighlightItem}, state::SipState, chrono, serde_json
- * [OUTPUT]: 发现已有私人目录。切换目标时重置设备摘要与新增授权。书页按设备交换。换目录撤销授权。播客听读随云盘同步，换目录清除授权。exports WebDavConfig, WebDavStatus, WebDavSyncReport, webdav_get_status, webdav_get_status_with_detect, webdav_save_config, webdav_test_connection, webdav_sync_now, ensure_book_downloaded, and core merge/sync engine
+ * [OUTPUT]: 按已保存位置切换。仅接收模式禁止远端写入。发现已有私人目录。切换目标时重置设备摘要与新增授权。书页按设备交换。换目录撤销授权。播客听读随云盘同步，换目录清除授权。exports WebDavConfig, WebDavStatus, WebDavSyncReport, webdav_get_status, webdav_get_status_with_detect, webdav_save_config, webdav_test_connection, webdav_sync_now, ensure_book_downloaded, and core merge/sync engine
  * [POS]: 换目录时撤销快捷提示词授权。启用时单独检查移动端副本。Bidirectional WebDAV book library synchronization engine syncing books, covers, progress, bookmarks, highlights, AI chats, and drafts with zero-conflict semantic merging and on-demand cloud downloads
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -23,6 +23,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[path = "webdav_check.rs"]
 pub mod check;
+#[path="webdav_locations.rs"]
+pub mod locations;
 
 const WEBDAV_CONFIG_KEY: &str = "webdav_config";
 const WEBDAV_PASSWORD_KEY: &str = "webdav_password";
@@ -54,6 +56,10 @@ fn default_mode() -> String {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebDavConfig {
+    #[serde(default)]
+    pub receive_only: bool,
+    #[serde(default)]
+    pub scoped_password: bool,
     #[serde(default)]
     pub enabled: bool,
     #[serde(default = "default_mode")]
@@ -94,6 +100,8 @@ impl Default for WebDavConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            receive_only:false,
+            scoped_password:false,
             mode: default_mode(),
             local_folder: String::new(),
             local_folder_label: String::new(),
@@ -263,13 +271,12 @@ pub fn save_config(db: &BookDb, cfg: &WebDavConfig) -> Result<()> {
     db.set_kv(WEBDAV_CONFIG_KEY, &serde_json::to_string(cfg)?)
 }
 
-pub(crate) fn get_password(state: &SipState) -> String {
-    state
-        .local_keys
-        .lock()
-        .get(WEBDAV_PASSWORD_KEY)
-        .cloned()
-        .unwrap_or_default()
+pub(crate) use locations::password as get_password;
+
+fn lock_settings()->Result<SyncLockGuard>{
+    WEBDAV_SYNCING.compare_exchange(false,true,Ordering::SeqCst,Ordering::SeqCst)
+        .map_err(|_|anyhow!("请在同步结束后更改云盘设置"))?;
+    Ok(SyncLockGuard)
 }
 
 pub fn webdav_get_status(state: &SipState) -> Result<Value> {
@@ -292,7 +299,8 @@ pub fn webdav_get_status_with_detect(state: &SipState, detect_folders: bool) -> 
         .iter()
         .filter(|b| b.sync_status == "synced" || b.sync_status == "cloud_only")
         .count();
-    let has_password = !get_password(state).is_empty();
+    let has_password = !get_password(state,&cfg).is_empty();
+    let items=locations::list(state,&cfg)?;
     let configured = if cfg.mode == "folder" {
         !cfg.local_folder.trim().is_empty()
     } else {
@@ -312,14 +320,16 @@ pub fn webdav_get_status_with_detect(state: &SipState, detect_folders: bool) -> 
         },
         config: cfg,
     };
-    Ok(serde_json::to_value(status)?)
+    let mut data=serde_json::to_value(status)?;
+    data["locations"]=items;
+    Ok(data)
 }
 
 pub(crate) fn build_transport(cfg: &WebDavConfig, password: &str) -> Result<SyncTransport> {
     if cfg.mode == "folder" {
         return Ok(SyncTransport::LocalFolder(LocalSyncClient::new(
             &cfg.local_folder,
-        )?));
+        )?).with_direction(cfg.receive_only));
     }
     if cfg.url.trim().is_empty() || cfg.username.trim().is_empty() || password.is_empty() {
         return Err(anyhow!("请先配置同步方式或填写 WebDAV 账号和密码"));
@@ -329,15 +339,17 @@ pub(crate) fn build_transport(cfg: &WebDavConfig, password: &str) -> Result<Sync
         &cfg.remote_dir,
         &cfg.username,
         password,
-    )?))
+    )?).with_direction(cfg.receive_only))
 }
 
 pub fn webdav_save_config(state: &SipState, payload: &Value) -> Result<Value> {
-    if WEBDAV_SYNCING.load(Ordering::SeqCst){return Err(anyhow!("请在同步结束后更改云盘设置"));}
+    let guard=lock_settings()?;
     let mut cfg = {
         let db = state.book_db.lock();
         load_config(&db)
     };
+    let prev=cfg.clone();
+    if let Some(v)=payload["receiveOnly"].as_bool(){cfg.receive_only=v;}
     let previous_scopes = cfg.scopes.clone();
     let prev_mode = cfg.mode.clone();
     let prev_user=cfg.username.clone();
@@ -396,24 +408,13 @@ pub fn webdav_save_config(state: &SipState, payload: &Value) -> Result<Value> {
             cfg.scopes = parsed;
         }
     }
-    if (cfg.url != prev_url || cfg.username != prev_user)
+    if cfg.mode=="webdav" && (cfg.url != prev_url || cfg.username != prev_user)
         && payload["password"].as_str().unwrap_or_default().is_empty()
-        && !get_password(state).is_empty() {
+        && !get_password(state,&prev).is_empty() {
         return Err(anyhow!("更换地址或账号需重新填写应用密码"));
     }
-    if let Some(pw) = payload.get("password").and_then(Value::as_str) {
-        if !pw.is_empty() {
-            state.set_local_api_key(WEBDAV_PASSWORD_KEY, pw)?;
-        }
-    }
-    if payload
-        .get("clearPassword")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        state.set_local_api_key(WEBDAV_PASSWORD_KEY, "")?;
-    }
-
+    if payload["clearPassword"]==true {return Err(anyhow!("请从同步位置中选择移除连接"))}
+    let pw=payload["password"].as_str().unwrap_or_default();
     if cfg.mode != prev_mode
         || cfg.username != prev_user
         || cfg.url != prev_url
@@ -421,6 +422,7 @@ pub fn webdav_save_config(state: &SipState, payload: &Value) -> Result<Value> {
         || cfg.local_folder != prev_local
     {
         if previous_target {
+            cfg.auto_sync=false;
             cfg.scopes.transcripts = false;
             cfg.scopes.clips = false;
             cfg.scopes.ai_config = false;
@@ -434,31 +436,24 @@ pub fn webdav_save_config(state: &SipState, payload: &Value) -> Result<Value> {
         cfg.last_index_etag.clear();
         cfg.last_remote_scan_at = 0;
         cfg.last_sync_error.clear();
-        let _ = state.book_db.lock().set_kv(WEBDAV_SYNC_MARKS_KEY, "{}");
-        app_sync::clear_app_sync_marks(state);
-        crate::sync_v2::reset_marks(state)?;
-    } else if cfg.scopes != previous_scopes {
+        locations::reset(state)?;
+    } else if cfg.scopes != previous_scopes || cfg.receive_only!=prev.receive_only {
+        if cfg.receive_only!=prev.receive_only {locations::reset(state)?;cfg.last_remote_scan_at=0;}else{crate::sync_v2::reset_marks(state)?;}
         // 变更范围后重新检查设备副本，避免沿用未授权时的 ETag。
         cfg.last_index_etag.clear();
-        crate::sync_v2::reset_marks(state)?;
     }
 
-    {
-        let db = state.book_db.lock();
-        save_config(&db, &cfg)?;
-    }
+    locations::save(state,&prev,&mut cfg,pw)?;
+    drop(guard);
     webdav_get_status(state)
 }
 
 pub fn webdav_disconnect(state: &SipState) -> Result<Value> {
-    state.set_local_api_key(WEBDAV_PASSWORD_KEY, "")?;
-    {
-        let db = state.book_db.lock();
-        save_config(&db, &WebDavConfig::default())?;
-        let _ = db.set_kv(WEBDAV_SYNC_MARKS_KEY, "{}");
-    }
-    crate::sync_v2::reset_marks(state)?;
-    webdav_get_status_with_detect(state, true)
+    let guard=lock_settings()?;
+    let current=locations::id(&load_config(&state.book_db.lock()));
+    if !current.is_empty(){locations::remove(state,&current)?}
+    drop(guard);
+    webdav_get_status_with_detect(state,true)
 }
 
 pub async fn webdav_test_connection(state: &SipState, payload: &Value) -> Result<Value> {
@@ -501,8 +496,8 @@ pub async fn webdav_test_connection(state: &SipState, payload: &Value) -> Result
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or(&saved.username);
-        let saved_pw = if normalize_base_url(url)? == saved.url && username == saved.username {
-            get_password(state)
+        let saved_pw = if normalize_base_url(url)? == saved.url && username == saved.username && normalize_remote_dir(remote_dir)==saved.remote_dir {
+            get_password(state,&saved)
         } else { String::new() };
         let password = payload
             .get("password")
@@ -530,6 +525,13 @@ pub async fn webdav_test_connection(state: &SipState, payload: &Value) -> Result
         (SyncTransport::WebDav(client), normalize_remote_dir(remote_dir))
     };
 
+    let testing_active=if let SyncTransport::WebDav(dav)=&transport {
+        saved.mode=="webdav" && WebDavClient::new(&saved.url,&saved.remote_dir,"","").is_ok_and(|c|c.root_url()==dav.root_url())
+    }else{mode==saved.mode && display_dir==saved.local_folder};
+    if payload["readOnly"]==true || (saved.receive_only && testing_active) {
+        transport.propfind("","0").await?;
+        return Ok(json!({"ok":true,"rootCreated":false,"remoteBookCount":0,"latencyMs":0,"message":"目录可读取"}))
+    }
     let res = transport.test_connection().await?;
     if payload["verifyWrite"] == true {
         if let SyncTransport::WebDav(client) = &transport {
@@ -579,7 +581,9 @@ pub async fn webdav_sync_now(state: &SipState, force_scan: bool) -> Result<Value
 
     let (cfg, password) = {
         let db = state.book_db.lock();
-        (load_config(&db), get_password(state))
+        let cfg=load_config(&db);
+        let pw=get_password(state,&cfg);
+        (cfg,pw)
     };
     let client = build_transport(&cfg, &password)?;
     match run_sync_with_client(state, &client, cfg.clone(), force_scan).await {
@@ -616,7 +620,9 @@ pub async fn ensure_book_downloaded(state: &SipState, book_id: &str) -> Result<B
 
     let (cfg, password) = {
         let db = state.book_db.lock();
-        (load_config(&db), get_password(state))
+        let cfg=load_config(&db);
+        let pw=get_password(state,&cfg);
+        (cfg,pw)
     };
     let client = build_transport(&cfg, &password)?;
     download_book_binary(state, &client, &book).await
@@ -700,7 +706,9 @@ async fn discover_remote_entries(
 pub async fn webdav_browse_dir(state: &SipState, raw_rel_path: &str) -> Result<Value> {
     let (cfg, password) = {
         let db = state.book_db.lock();
-        (load_config(&db), get_password(state))
+        let cfg=load_config(&db);
+        let pw=get_password(state,&cfg);
+        (cfg,pw)
     };
     let transport = build_transport(&cfg, &password)?;
     let clean_path = clean_rel_dir(raw_rel_path);
@@ -803,7 +811,9 @@ pub async fn webdav_import_remote_items(
 ) -> Result<Value> {
     let (cfg, password) = {
         let db = state.book_db.lock();
-        (load_config(&db), get_password(state))
+        let cfg=load_config(&db);
+        let pw=get_password(state,&cfg);
+        (cfg,pw)
     };
     let transport = build_transport(&cfg, &password)?;
     let now = chrono::Utc::now().timestamp_millis();
@@ -962,6 +972,13 @@ pub async fn run_sync_with_client(
         ..Default::default()
     };
 
+    let guarded;
+    let client=if cfg.receive_only {
+        guarded=client.clone().with_direction(true);
+        if let SyncTransport::LocalFolder(folder)=&guarded{anyhow::ensure!(folder.root().is_dir(),"无法读取同步文件夹")}
+        guarded.propfind("","0").await?;
+        &guarded
+    }else{client};
     let books_local_dirty = cfg.scopes.books && state.book_db.lock().sync_dirty_at() > cfg.last_sync_at;
     let should_scan_remote_root = cfg.scopes.books
         && (force_scan
@@ -1098,7 +1115,7 @@ async fn run_books_sync_phase(
 
     // Ensure directory layout on first run or when index is absent (propagate auth/network errors!)
     let mut index_opt = client.get_bytes(INDEX_PATH).await?;
-    if index_opt.is_none() {
+    if !cfg.receive_only && index_opt.is_none() {
         let _ = client.ensure_root_dir().await?;
         client.ensure_dir(META_DIR).await?;
         client.ensure_dir(STATE_DIR).await?;
@@ -1150,6 +1167,7 @@ async fn run_books_sync_phase(
         .collect();
     for h in hashes_to_remove_remote {
         if let Some(entry) = remote_index.books.remove(&h) {
+            if cfg.receive_only {continue}
             let _ = client.delete(&state_path(&h)).await;
             if !entry.cover_ext.is_empty() {
                 let _ = client.delete(&cover_remote_path(&h, &entry.cover_ext)).await;
@@ -1205,6 +1223,7 @@ async fn run_books_sync_phase(
 
     // 3. Push local-only books (upload full binary for ALL sizes + cover + state)
     for (hash, mut local) in local_by_hash.clone() {
+        if cfg.receive_only {break}
         if remote_index.books.contains_key(&hash) {
             continue;
         }
@@ -1339,7 +1358,7 @@ async fn run_books_sync_phase(
                 {
                     local_cover_path = Some(downloaded_cp);
                 }
-            } else if local_cover_hash.is_some()
+            } else if !cfg.receive_only && local_cover_hash.is_some()
                 && local_cover_hash.as_deref() != Some(entry.cover_hash.as_str())
             {
                 let (cext, chash) = upload_cover_if_present(client, &local).await?;
@@ -1351,7 +1370,7 @@ async fn run_books_sync_phase(
             }
 
             // Ensure remote binary exists for non-starter local books
-            if !local.is_starter
+            if !cfg.receive_only && !local.is_starter
                 && entry.remote_path.is_empty()
                 && !local.file_path.is_empty()
                 && Path::new(&local.file_path).is_file()
@@ -1396,7 +1415,7 @@ async fn run_books_sync_phase(
                 .as_ref()
                 .map(|rs| state_signature(rs) != merged_sig)
                 .unwrap_or(true);
-            if remote_needs_write {
+            if !cfg.receive_only && remote_needs_write {
                 client
                     .put_bytes(
                         &state_path(&hash),
@@ -1598,6 +1617,7 @@ async fn run_books_sync_phase(
                                 serial_meta: None,
                             };
                             state.book_db.lock().upsert_book(&book)?;
+                            if cfg.receive_only {report.downloaded_books+=1;continue}
                             let st = collect_local_book_state(state, &book)?;
                             client
                                 .put_bytes(
@@ -1681,7 +1701,7 @@ async fn run_books_sync_phase(
     }
 
     // 6. Persist updated index.json if anything changed
-    if index_dirty {
+    if !cfg.receive_only && index_dirty {
         remote_index.updated_at = now;
         let bytes = serde_json::to_vec(&remote_index)?;
         let new_etag = client

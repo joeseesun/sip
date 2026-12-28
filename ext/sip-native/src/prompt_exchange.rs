@@ -1,5 +1,5 @@
 //! [INPUT]: 用户单独开启的同步目录、SubCast 设置和上次快捷提示词版本。
-//! [OUTPUT]: 读各设备副本，仅写本机文件。回读核验后按原值更新设置。
+//! [OUTPUT]: 仅接收时跳过上传。读各设备副本，仅写本机文件。回读核验后按原值更新设置。
 //! [POS]: app_sync 调用。网络请求期间不持有数据库锁。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::{SipState, SyncTransport, prompt_sync::*};
@@ -37,9 +37,9 @@ pub async fn run(state: &SipState, client: &SyncTransport) -> Result<(bool, bool
         let data = Snapshot::local(prior.clone().filter(|v| !v.is_null()), base, &device, now)?;
         (device, prior, data)
     };
-    client.ensure_root_dir().await?;
+    if !client.receive_only(){client.ensure_root_dir().await?;}
     for dir in ["_sip", "_sip/v2", FOLDER] {
-        client.ensure_dir(dir).await?;
+        if !client.receive_only(){client.ensure_dir(dir).await?;}
     }
     let mut own = None;
     let peers = client.propfind(FOLDER, "1").await?;
@@ -63,7 +63,7 @@ pub async fn run(state: &SipState, client: &SyncTransport) -> Result<(bool, bool
     }
     let values = data.values()?;
     let bytes = data.encode()?;
-    let pushed = own.as_ref() != Some(&bytes);
+    let pushed = !client.receive_only() && own.as_ref() != Some(&bytes);
     if pushed {
         let path = format!("{FOLDER}/{device}.json");
         client

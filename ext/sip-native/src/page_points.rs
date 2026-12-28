@@ -1,5 +1,5 @@
 //! [INPUT]: 阅读器交付书籍内容摘要、公开文章链接、原句与阅读比例。
-//! [OUTPUT]: 只为已合并的进度文件发送摘要回执。每台设备只发送自己的原句与位置。本地书页断点。仅显式授权的目录接收和发送本机书页。
+//! [OUTPUT]: 仅接收时跳过上传。只为已合并的进度文件发送摘要回执。每台设备只发送自己的原句与位置。本地书页断点。仅显式授权的目录接收和发送本机书页。
 //! [POS]: 两端共用冲突规则。保留原生 CFI、页码、标注和媒体时钟。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use crate::listening::{hash, token};
@@ -223,7 +223,7 @@ pub async fn exchange(
     let own = crate::podcast_exchange::device(&state.subcast.db.lock())?;
     for dir in ["_sip", "_sip/v2", FOLDER] {
         client.listening_guard(dir)?;
-        client.ensure_dir(dir).await?;
+        if !client.receive_only(){client.ensure_dir(dir).await?;}
     }
     let mut count = 0;
     let mut prior = None;
@@ -262,6 +262,7 @@ pub async fn exchange(
         count += merge(state.book_db.lock().conn(), id, &bytes)?;
         receipts.insert(id.to_string(), hash(&bytes));
     }
+    if client.receive_only(){return Ok((count,None))}
     let packet = encode(state.book_db.lock().conn(), &own)?;
     if prior.as_ref() != Some(&packet) {
         let file = path(&own);

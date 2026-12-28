@@ -1,6 +1,6 @@
 /**
  * [INPUT]: SIP_ACCENT、nsh 原语（Clipboard、openUrl）、Input、ArtToggle、SipButton、Icons 与 bookStore 的书籍云同步状态与接口。
- * [OUTPUT]: WebDavSettings 查找私人目录，验证进度往返。提供自动同步、分项授权和独立密钥备份。useWebDavSync 按启动与定时事件触发同步。
+ * [OUTPUT]: 已保存位置选择与收发方向。WebDavSettings 查找私人目录，验证进度往返。提供自动同步、分项授权和独立密钥备份。useWebDavSync 按启动与定时事件触发同步。
  * [POS]: 书籍云同步配置卡片与后台调度钩子，支持「云盘文件夹（iCloud / 坚果云本地盘，免密码一键开启）」与「WebDAV（坚果云直达授权页 + 剪贴板填密 / NAS / Alist）」，已配置后默认收起表单。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -17,7 +17,7 @@ import {
   webDavStatus,
   webDavSyncing,
 } from "../store/bookStore";
-import type { AppSyncScopes, BookSyncMode, DetectedCloudFolder, WebDavPresetId } from "../types";
+import type { SyncLocation, AppSyncScopes, BookSyncMode, DetectedCloudFolder, WebDavPresetId } from "../types";
 import { SIP_ACCENT } from "../utils/tokens";
 import { ArtToggle } from "./ArtControls";
 import { Check, Cloud, ExternalLink, FolderOpen, Ico, RefreshCw } from "./Icons";
@@ -152,8 +152,8 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
   const remoteDir = signal("/Sip");
   const rooms = signal<{name:string;marked:boolean}[] | null>(null);
   const selected = signal(false);
-  const confirmSync = signal<"auto"|"once"|null>(null);
-  const firstNut = () => !configured() && mode()==="webdav" && preset()==="nutstore" && !showNutstoreUrl();
+  const confirmSync = signal<"auto"|"once"|"full"|"send"|null>(null);
+  const firstNut = () => (!configured() || editing()) && mode()==="webdav" && preset()==="nutstore" && !showNutstoreUrl();
   const needRoom = () => firstNut() && !selected();
   function clearRoom() {
     rooms.set(null);
@@ -193,10 +193,8 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
 
   const hydrated = signal(false);
   const editing = signal(false);
-  const confirmDisconnect = signal(false);
   const testing = signal(false);
   const saving = signal(false);
-  const disconnecting = signal(false);
   const feedback = signal<{ ok: boolean; text: string } | null>(null);
 
   function hydrateFromStatus(st = webDavStatus()) {
@@ -267,8 +265,51 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
   const activePreset = () => PRESETS.find((p) => p.id === preset()) ?? PRESETS[0];
   const configured = () => Boolean(webDavStatus()?.configured);
   const detectedFolders = () => webDavStatus()?.detectedFolders ?? [];
-  const showForm = () => !configured() || editing();
-  const busy = () => testing() || saving() || disconnecting() || webDavSyncing();
+  const locations=()=>webDavStatus()?.locations ?? [];
+  const only=()=>Boolean(webDavStatus()?.config.receiveOnly);
+  const choosing=signal(false);
+  const managing=signal(false);
+  const pending=signal<SyncLocation|null>(null);
+  const problem=signal("");
+  const renew=signal(false);
+  const showForm = () => (!configured() && locations().length===0) || editing();
+  const showList = () => !editing() && (choosing() || (!configured() && locations().length>0));
+  function locationLabel(item:SyncLocation) {
+    const provider=item.provider==="dav.jianguoyun.com"?presetLabel("nutstore"):item.provider;
+    return [provider,item.account,shortenPath(item.path)].filter(Boolean).join(" · ");
+  }
+  function closeList() {
+    pending.set(null); managing.set(false); choosing.set(false);
+    password.set(""); renew.set(false); problem.set(""); confirmSync.set(null);
+  }
+  function addLocation(){
+    closeList(); editing.set(true); customizing.set(false);
+    mode.set("webdav"); username.set(""); url.set(NUTSTORE_DAV_URL);
+    selectPreset("nutstore"); remoteDir.set("/Sip");
+    localFolder.set(""); localFolderLabel.set("");
+  }
+  async function applyLocation(){
+    const item=pending();
+    if(!item || busy())return;
+    saving.set(true);
+    try {
+      const st=await sipApi.changeSyncLocation(item.id,managing() && !renew()?"remove":"activate",renew()?password():undefined);
+      webDavStatus.set(st); hydrateFromStatus(st);
+      customizing.set(false); feedback.set(null); closeList();
+    } catch(e) {
+      renew.set(renew() || (!item.folder && /401|密码无效|账号或密码不对/.test(String(e))));
+      problem.set(/401|密码无效|账号或密码不对/.test(String(e))?t("syncV2.update"):String(e));
+    } finally {saving.set(false);password.set("")}
+  }
+  async function changeMode(receiveOnly:boolean) {
+    if(busy() || currentCheck())return;
+    saving.set(true); confirmSync.set(null);
+    try {
+      const st=await sipApi.saveWebDavConfig({receiveOnly,autoSync:receiveOnly && autoSync()});
+      webDavStatus.set(st);hydrateFromStatus(st);
+    } catch(e){notify(String(e),"error")} finally {saving.set(false)}
+  }
+  const busy = () => testing() || saving() || webDavSyncing();
 
   function selectPreset(id: WebDavPresetId) {
     if (busy()) return;
@@ -377,7 +418,6 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
     if (busy()) return;
     saving.set(true);
     feedback.set(null);
-    confirmDisconnect.set(false);
     try {
       const payload =
         mode() === "folder"
@@ -386,7 +426,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
               mode: "folder" as const,
               localFolder: localFolder().trim(),
               localFolderLabel: localFolderLabel().trim() || "本地云盘文件夹",
-              autoSync: configured() && autoSync(),
+              autoSync: false,
               onDemandDownload: onDemandDownload(),
               scanSubfolders: scanSubfolders(),
               scopes: scopes(),
@@ -400,24 +440,20 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
               scopes: scopes(),
               username: username().trim(),
               password: password() || undefined,
-              autoSync: configured() && autoSync(),
+              autoSync: false,
               onDemandDownload: onDemandDownload(),
               scanSubfolders: scanSubfolders(),
             };
       if (needRoom()) return;
       if (payload.mode === "webdav") {
-        const changed = !configured() || payload.url.replace(/\/+$/, "") !== webDavStatus()?.config.url.replace(/\/+$/, "")
-          || payload.username !== webDavStatus()?.config.username || payload.remoteDir !== webDavStatus()?.config.remoteDir
-          || webDavStatus()?.config.mode !== "webdav";
-        if (changed) payload.autoSync = false;
-        await sipApi.testWebDav({...payload, verifyWrite:true});
-      } else if (payload.localFolder !== webDavStatus()?.config.localFolder || webDavStatus()?.config.mode !== "folder") {
-        payload.autoSync = false;
+        await sipApi.testWebDav({...payload, verifyWrite:false});
       }
       if (payload.mode==="webdav" && (payload.username!==username().trim() || payload.url!==url().trim()
           || payload.password!==(password()||undefined) || payload.remoteDir!==(remoteDir().trim()||"/SipBooks"))) {
         throw new Error("连接信息已修改，请重新测试");
       }
+      if (payload.mode==="folder") await sipApi.testWebDav(payload);
+      if (editing()) payload.scopes={...scopes(),memory:false,settings:false,aiConfig:false,quickPrompts:false,podcastLessons:false,transcripts:false,clips:false,pagePoints:false,podcastContinuity:false};
       const st = await sipApi.saveWebDavConfig(payload);
       webDavStatus.set(st);
       hydrateFromStatus(st);
@@ -439,25 +475,11 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
     if (report) {
       feedback.set({ ok: true, text: `✓ 同步完成：${report.summary}` });
     } else if (webDavStatus()?.config.lastSyncError) {
+      const current=locations().find(x=>x.current && !x.folder);
+      if(current && /401|账号或密码不对/.test(webDavStatus()!.config.lastSyncError)){
+        choosing.set(true);pending.set(current);renew.set(true);
+      }
       feedback.set({ ok: false, text: webDavStatus()!.config.lastSyncError });
-    }
-  }
-
-  async function handleDisconnect() {
-    if (busy()) return;
-    disconnecting.set(true);
-    feedback.set(null);
-    try {
-      const st = await sipApi.disconnectWebDav();
-      webDavStatus.set(st);
-      hydrateFromStatus(st);
-      editing.set(false);
-      confirmDisconnect.set(false);
-      notify("已断开云同步，本地书籍与笔记已完整保留");
-    } catch (e) {
-      feedback.set({ ok: false, text: `断开失败：${String(e)}` });
-    } finally {
-      disconnecting.set(false);
     }
   }
 
@@ -520,16 +542,16 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
     highlights: true, vocab: true, pagePoints: true, podcastContinuity: true,
     transcripts: true, clips: true,
   } as const;
-  const unified = () => enabled() && autoSync() &&
+  const unified = () => enabled() &&
     (Object.keys(readingScopes) as (keyof typeof readingScopes)[]).every(key => scopes()[key]);
   const customizing = signal(false);
-  async function enableReadingSync(custom = false) {
+  async function enableReadingSync(full:boolean) {
     if (busy() || !configured() || editing()) return;
     saving.set(true);
     try {
-      if (mode()==="webdav") await sipApi.testWebDav({mode:"webdav",verifyWrite:true});
+      if (!full && !only() && mode()==="webdav") await sipApi.testWebDav({mode:"webdav",verifyWrite:true});
       const st = await sipApi.saveWebDavConfig({
-        enabled: true, autoSync: true, scopes: custom ? scopes() : { ...scopes(), ...readingScopes },
+        enabled: true, autoSync: full ? autoSync() : true, scopes: full ? { ...scopes(), ...readingScopes } : scopes(),
       });
       webDavStatus.set(st);
       hydrateFromStatus(st);
@@ -540,7 +562,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
     } finally {
       saving.set(false);
     }
-    await handleSync();
+    if(!full) await handleSync();
   }
 
   async function toggleScope(key: keyof AppSyncScopes, next: boolean) {
@@ -565,18 +587,20 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
   }
 
   const canSave = () => {
-    if (testing() || disconnecting() || webDavSyncing()) return false;
+    if (testing() || webDavSyncing()) return false;
     if (mode() === "folder") return Boolean(localFolder().trim());
     return (
       Boolean(url().trim()) &&
       Boolean(username().trim()) &&
-      (Boolean(webDavStatus()?.hasPassword) || Boolean(password()))
+      Boolean(password())
     );
   };
 
   const statusHeadline = () => {
     const st = webDavStatus();
     if (!st) return "";
+    const item=locations().find(v=>v.current);
+    if(item)return locationLabel(item);
     const synced = `书架记录 ${st.syncedCount} 本${
       st.cloudOnlyCount > 0 ? `（${st.cloudOnlyCount} 本按需下载）` : ""
     }`;
@@ -603,13 +627,13 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
             </Text>
           </View>
           <Text class="text-[12px] leading-[18px] text-[#756F69] dark:text-[#BCB6AC]">
-            跨设备同步书库、订阅与笔记，云盘文件夹与 WebDAV 互通。
+            在电脑、手机和平板上选择同一个私人文件夹。
           </Text>
         </View>
-        <If when={configured() && !editing()}>
+        <If when={configured() && !editing() && !choosing()}>
           <SipButton
             testID="webdav-sync-now"
-            label="立即同步"
+            label={only()?t("syncV2.receiveNow"):"立即同步"}
             loadingLabel="同步中…"
             safetyTimeoutMs={0}
             icon={RefreshCw}
@@ -617,7 +641,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
             variant="primary"
             loading={webDavSyncing}
             disabled={() => !enabled() || testing() || saving()}
-            onPress={() => { if (!autoSync() && !webDavStatus()?.config.lastSyncAt) confirmSync.set("once"); else void handleSync() }}
+            onPress={() => { if (!only() && !autoSync() && !webDavStatus()?.config.lastSyncAt) confirmSync.set("once"); else void handleSync() }}
           />
         </If>
       </View>
@@ -635,7 +659,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
             <Text class="text-[11.5px] text-[#756F69] dark:text-[#A9A39A]">
               {webDavSyncing() ? t("syncV2.running") : enabled() && !webDavStatus()?.config.lastSyncAt ? t("syncV2.ready") : enabled()
                 ? `上次完成 ${formatSyncTime(webDavStatus()?.config.lastSyncAt ?? 0)}${
-                    webDavStatus()?.config.lastSyncSummary
+                    customizing() && webDavStatus()?.config.lastSyncSummary
                       ? ` · ${webDavStatus()?.config.lastSyncSummary}`
                       : ""
                   }`
@@ -658,17 +682,15 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
             </If>
             <SipButton
               testID="webdav-edit-toggle"
-              label={editing() ? t("syncV2.close") : "修改配置"}
+              label={editing() || choosing() ? t("syncV2.close") : t("syncV2.locations")}
               size="xs"
               variant="ghost"
               disabled={() => busy() || !!currentCheck()}
               onPress={() => {
                 confirmSync.set(null);
-                if (editing()) {
-                  hydrateFromStatus();
-                  confirmDisconnect.set(false);
-                }
-                editing.update((v) => !v);
+                if(editing()){hydrateFromStatus();editing.set(false);closeList()}
+                else if(choosing())closeList();
+                else choosing.set(true);
                 feedback.set(null);
               }}
             />
@@ -676,6 +698,41 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
         </View>
       </If>
 
+      <If when={showList()}>
+        <View class="gap-2">
+          <If when={!pending()}>
+            <Each of={locations()}>
+              {(item)=><View class="flex-row items-center gap-2 py-1">
+                <Text class="flex-1 text-[12px] text-foreground">{(item().current?"✓  ":"")+locationLabel(item())}</Text>
+                <If when={item().current && managing() && !item().folder}>
+                  <SipButton size="sm" label={t("syncV2.update")} disabled={busy}
+                    onPress={()=>{renew.set(true);pending.set(item())}}/>
+                </If>
+                <If when={!item().current || managing()}>
+                  <SipButton testID={`location-${item().id}`} size="sm" label={managing()?t("syncV2.remove"):t("syncV2.switch")}
+                    disabled={busy} onPress={()=>pending.set(item())}/>
+                </If>
+              </View>}
+            </Each>
+            <View class="flex-row gap-2">
+              <SipButton testID="webdav-add" size="sm" label={t("syncV2.add")} disabled={busy} onPress={addLocation}/>
+              <SipButton size="sm" variant="ghost" label={managing()?t("syncV2.close"):t("syncV2.manage")} disabled={busy} onPress={()=>managing.set(!managing())}/>
+            </View>
+          </If>
+          <If when={!!pending()}>
+            <Text class="text-[13px] font-medium text-foreground">{pending()?locationLabel(pending()!):""}</Text>
+            <Text class="text-[12px] text-muted-foreground">{renew()?t("syncV2.update"):managing()?t("syncV2.removeHint"):t("syncV2.switchHint")}</Text>
+            <If when={!!problem()}><Text class="text-[12px] text-foreground">{problem()}</Text></If>
+            <If when={renew()}><Input testID="location-password" value={password()} masked class={fieldCls}
+              placeholder={t("syncV2.update")} onChange={e=>password.set(e.value)}/></If>
+            <View class="flex-row gap-2">
+              <SipButton testID="location-confirm" size="sm" variant="primary" loading={saving} disabled={()=>busy() || (renew() && !password())}
+                label={renew()?t("syncV2.update"):managing()?t("syncV2.confirmRemove"):problem()?t("syncV2.retry"):t("syncV2.confirmSwitch")} onPress={()=>void applyLocation()}/>
+              <SipButton size="sm" variant="ghost" label="取消" disabled={busy} onPress={closeList}/>
+            </View>
+          </If>
+        </View>
+      </If>
       {/* Setup / Edit Form */}
       <If when={showForm()}>
         <View class="gap-3.5">
@@ -899,15 +956,11 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
                       value={password()}
                       masked
                       onChange={(e) => { clearRoom(); password.set(e.value) }}
-                      placeholder={
-                        webDavStatus()?.hasPassword
-                          ? "已保存（留空保持不变）"
-                          : activePreset().passPlaceholder
-                      }
+                      placeholder={activePreset().passPlaceholder}
                       class={fieldCls}
                     />
                   </View>
-                  <If when={preset() === "nutstore" && !showNutstoreUrl() && configured()}>
+                  <If when={preset() === "nutstore" && !showNutstoreUrl() && !firstNut()}>
                     <View style={{ width: 132 }} class="gap-1">
                       <Text class="text-[11.5px] font-medium text-muted-foreground">
                         同步文件夹
@@ -954,7 +1007,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
                   size="sm"
                   variant={needRoom()?"primary":"secondary"}
                   loading={testing}
-                  disabled={() => saving() || disconnecting() || webDavSyncing() || !canSave()}
+                  disabled={() => saving() || webDavSyncing() || !canSave()}
                   onPress={() => void handleTest()}
                 />
               </If>
@@ -962,7 +1015,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
               <SipButton
                 testID="webdav-save-btn"
                 safetyTimeoutMs={0}
-                label={configured() ? "保存修改" : t("syncV2.connect")}
+                label={t("syncV2.connect")}
                 loadingLabel="保存中…"
                 size="sm"
                 variant="primary"
@@ -973,40 +1026,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
               </If>
             </View>
 
-            <If when={configured()}>
-              <If
-                when={confirmDisconnect()}
-                else={
-                  <SipButton
-                    testID="webdav-disconnect-btn"
-                    label="断开同步"
-                    size="xs"
-                    variant="ghost"
-                    disabled={busy}
-                    onPress={() => confirmDisconnect.set(true)}
-                  />
-                }
-              >
-                <View class="flex-row items-center gap-1.5">
-                  <SipButton
-                    label="取消"
-                    size="xs"
-                    variant="ghost"
-                    disabled={disconnecting}
-                    onPress={() => confirmDisconnect.set(false)}
-                  />
-                  <SipButton
-                    testID="webdav-disconnect-confirm"
-                    label="确认断开（保留本地书）"
-                    loadingLabel="断开中…"
-                    size="xs"
-                    variant="accent"
-                    loading={disconnecting}
-                    onPress={() => void handleDisconnect()}
-                  />
-                </View>
-              </If>
-            </If>
+            <If when={editing()}><SipButton size="sm" label="取消" disabled={busy} onPress={()=>{editing.set(false);hydrateFromStatus();closeList()}}/></If>
           </View>
 
           {/* Proximity Inline Feedback Right Next to Action Buttons */}
@@ -1039,8 +1059,15 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
         </Text>
       </If>
 
-      <If when={configured() && !editing()}>
+      <If when={configured() && !editing() && !choosing()}>
         <View class="gap-2 border-t border-border pt-2">
+          <View class="flex-row items-center gap-2">
+            <Text class="flex-1 text-[12px] text-foreground">{t("syncV2.direction")}</Text>
+            <SipButton testID="webdav-both" size="sm" label={t("syncV2.both")} variant={only()?"ghost":"primary"}
+              disabled={()=>busy() || !!currentCheck()} onPress={()=>{if(only())confirmSync.set("send")}} />
+            <SipButton testID="webdav-receive" size="sm" label={t("syncV2.receive")} variant={only()?"primary":"ghost"}
+              disabled={()=>busy() || !!currentCheck()} onPress={()=>{if(!only())void changeMode(true)}} />
+          </View>
           <View class="flex-row items-center justify-between gap-2">
             <If when={enabled()}>
               <ArtToggle id="webdav-auto-sync" label="自动同步" value={() => autoSync()}
@@ -1056,16 +1083,15 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
               size="sm" onPress={() => customizing.set(!customizing())} />
           </View>
           <If when={!!confirmSync()}>
-            <Text class="text-[12px] leading-[18px] text-muted-foreground">{confirmSync()==="once"?t("syncV2.onceHint"):t("syncV2.allHint")}</Text>
+            <Text class="text-[12px] leading-[18px] text-muted-foreground">{confirmSync()==="send"?t("syncV2.allowHint"):confirmSync()==="once"?t("syncV2.onceHint"):confirmSync()==="full"?t("syncV2.allHint"):only()?t("syncV2.receiveHint"):t("syncV2.autoHint")}</Text>
             <View class="flex-row gap-2">
-              <SipButton testID="webdav-approve" label={confirmSync()==="once"?"立即同步":t("syncV2.enableAll")} size="sm"
+              <SipButton testID="webdav-approve" label={confirmSync()==="send"?t("syncV2.allowSend"):confirmSync()==="once"?"立即同步":confirmSync()==="full"?t("syncV2.fullScope"):t("syncV2.enableAll")} size="sm"
                 variant="primary" disabled={busy} onPress={() => {
                   const request=confirmSync(); confirmSync.set(null);
-                  if (request==="auto") void enableReadingSync(); else if (request==="once") void handleSync();
+                  if(request==="send")void changeMode(false);
+                  else if(request==="once")void handleSync();
+                  else if(request)void enableReadingSync(request==="full");
                 }} />
-              <If when={confirmSync()==="auto" && customizing()}>
-                <SipButton label={t("syncV2.customOnly")} size="sm" disabled={busy} onPress={() => { confirmSync.set(null); void enableReadingSync(true); }} />
-              </If>
               <SipButton label="取消" variant="ghost" size="sm" onPress={() => confirmSync.set(null)} />
             </View>
           </If>
@@ -1078,10 +1104,10 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
               change={(v) => void toggleEnabled(v)}
             />
               <If when={!unified()}>
-                <SipButton testID="webdav-unified" label={t("syncV2.enableAll")} size="sm"
-                  disabled={busy} onPress={() => confirmSync.set("auto")} />
+                <SipButton testID="webdav-unified" label={t("syncV2.fullScope")} size="sm"
+                  disabled={busy} onPress={() => confirmSync.set("full")} />
               </If>
-              <If when={mode()==="webdav"}>
+              <If when={mode()==="webdav" && !only()}>
                 <SipButton testID="webdav-check" label={currentCheck()?t("syncV2.result"):t("syncV2.verify")}
                   size="sm" disabled={busy} onPress={() => void checkDevices()} />
                 <If when={!!currentCheck()}>
@@ -1092,7 +1118,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
           </If>
         </View>
       </If>
-      <If when={configured() && !editing() && customizing()}>
+      <If when={configured() && !editing() && !choosing() && customizing()}>
       {/* Sync Scopes Selection */}
       <View class="gap-2 pt-1 border-t border-border">
         <View class="flex-row items-center justify-between">
@@ -1137,7 +1163,7 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
       </View>
 
       {/* 密钥迁移只使用已保存的目标。 */}
-      <If when={configured() && !editing()}>
+      <If when={configured() && !editing() && !choosing() && customizing() && !only()}>
         <View class="gap-2 pt-1 border-t border-border">
           <View class="flex-row items-center justify-between">
             <View class="gap-0.5">
@@ -1269,6 +1295,8 @@ export function WebDavSettings(props: { inDialog?: boolean }) {
         </View>
       </If>
 
+      </If>
+      <If when={configured() && !editing() && !choosing() && customizing()}>
       <View class="gap-2 pt-1 border-t border-border">
         <View class="gap-0.5">
           <ArtToggle

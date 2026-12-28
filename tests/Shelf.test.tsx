@@ -1,6 +1,6 @@
 /**
  * [INPUT]: BookReaderWorkspace 提供页脚排版。ReaderScale 模拟书架与侧栏的多文件拖入。ReaderScale 的书架窗口和空画布。Shelf.tsx 的本地样本、原生书架和 NSH 无界面测试引擎。
- * [OUTPUT]: 覆盖目录重试、整理撤销、文件校验及查书。验证私人目录手选、上传确认和单项调整。验证首屏书单与切回精选书单、古腾堡精选入口和书目按需下载。核对同步窗口可见高度。核对新书标记和续读卡片数量。验证书源开关与在线书籍预检。分书源验证大书架滚动挂载范围。换视图与换列时保留同一本书。验证固定页码去重、窄栏章名收起和已存阅读位置。隐藏文字时保留翻页和返回。验证查找、切换书源、首行与读书返回。验证无评分书检索、找书换词、空清单和失败重试。验证详情中的个人与全书划线数。覆盖单书暂停、隐藏和恢复。检查浮层拦截与关闭、书目复用、发现返回、导入方向、虚拟滚动和书摘交互，避免访问真实账户。
+ * [OUTPUT]: 核对位置切回和仅接收不显示上传操作。覆盖目录重试、整理撤销、文件校验及查书。验证私人目录手选、上传确认和单项调整。验证首屏书单与切回精选书单、古腾堡精选入口和书目按需下载。核对同步窗口可见高度。核对新书标记和续读卡片数量。验证书源开关与在线书籍预检。分书源验证大书架滚动挂载范围。换视图与换列时保留同一本书。验证固定页码去重、窄栏章名收起和已存阅读位置。隐藏文字时保留翻页和返回。验证查找、切换书源、首行与读书返回。验证无评分书检索、找书换词、空清单和失败重试。验证详情中的个人与全书划线数。覆盖单书暂停、隐藏和恢复。检查浮层拦截与关闭、书目复用、发现返回、导入方向、虚拟滚动和书摘交互，避免访问真实账户。
  * [POS]: nsh test 自动执行的书架回归用例。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -318,6 +318,10 @@ test("WebDAV 未配置时不打扰顶栏，配置同步后顶栏仍保持精简�
   await app.waitFor("id:webdav-approve");
   expect(app.shows("id:webdav-unified-on")).toBe(false);
   await app.press("id:webdav-approve");
+  await app.press("id:webdav-customize");
+  await app.waitFor("id:webdav-unified");
+  await app.press("id:webdav-unified");
+  await app.press("id:webdav-approve");
   await app.waitFor("id:webdav-unified-on");
   await app.press("id:webdav-customize");
   await app.waitFor("id:webdav-scope-transcripts");
@@ -328,6 +332,17 @@ test("WebDAV 未配置时不打扰顶栏，配置同步后顶栏仍保持精简�
   await app.press("id:webdav-scope-clips");
   await app.waitFor("id:webdav-unified");
   expect(app.shows("id:webdav-user-input")).toBe(false);
+  await app.press("id:webdav-receive");
+  await app.waitFor("text:立即接收");
+  expect(app.shows("id:webdav-check")).toBe(false);
+  for (const id of ["b","a"]) {
+    await app.press("id:webdav-edit-toggle");
+    await app.waitFor("id:location-"+id);
+    await app.press("id:location-"+id);
+    await app.press("id:location-confirm");
+    await app.waitUntil(()=>!app.shows("id:location-confirm"));
+    expect(app.shows("id:webdav-user-input") || app.shows("id:webdav-pass-input")).toBe(false);
+  }
   await app.press("id:webdav-modal-close");
   expect(app.shows("id:bookshelf-webdav-sync-btn")).toBe(false);
 
