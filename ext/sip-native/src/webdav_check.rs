@@ -1,5 +1,5 @@
 //! [INPUT]: 已保存的 WebDAV 连接和客户端本次检查编号。
-//! [OUTPUT]: 核对读写删除能力与手机回传的阅读进度。
+//! [OUTPUT]: 仅接收时拒绝写入测试。核对读写删除能力与手机回传的阅读进度。
 //! [POS]: 仅操作临时文件。正式设备清单和书房不参与。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 use super::*;
@@ -27,7 +27,8 @@ pub(super) async fn write_access(client: &WebDavClient) -> Result<()> {
 
 pub async fn run(state: &SipState, payload: &Value) -> Result<Value> {
     let cfg = load_config(&state.book_db.lock());
-    let SyncTransport::WebDav(client) = build_transport(&cfg, &get_password(state))? else {
+    anyhow::ensure!(!cfg.receive_only,"仅接收时不能写入测试文件");
+    let SyncTransport::WebDav(client) = build_transport(&cfg, &get_password(state,&cfg))? else {
         return Err(anyhow!("请先连接 WebDAV"));
     };
     let action = payload["action"].as_str().unwrap_or_default();

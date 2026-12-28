@@ -1,6 +1,6 @@
 /**
  * [INPUT]: test_state 提供隔离数据库。同步测试共用 TEST_SYNC_LOCK，避免争用进程内同步标记。
- * [OUTPUT]: 测试已接收回执和隔离检查清理。接收移动书单和想读，排除微信关联。验证移动设备分组、原件下载、字幕和独立密钥备份。验证换目录时撤销书页和快捷提示词授权。核对听读授权、WebDAV 传输和旧文件重放。End-to-end offline integration tests covering RFC 4918 WebDAV, Nutstore 429 retry, two-device semantic merge (books/covers/progress/bookmarks/highlights/chats/drafts), on-demand download, manual remote book discovery, deletion tombstones, and 1-request ETag fast path
+ * [OUTPUT]: 核对位置切换和仅接收零写入。测试已接收回执和隔离检查清理。接收移动书单和想读，排除微信关联。验证移动设备分组、原件下载、字幕和独立密钥备份。验证换目录时撤销书页和快捷提示词授权。核对听读授权、WebDAV 传输和旧文件重放。End-to-end offline integration tests covering RFC 4918 WebDAV, Nutstore 429 retry, two-device semantic merge (books/covers/progress/bookmarks/highlights/chats/drafts), on-demand download, manual remote book discovery, deletion tombstones, and 1-request ETag fast path
  * [POS]: Test module included under #[cfg(test)] in book_webdav.rs
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -21,6 +21,7 @@ struct MockDavStore {
     etag_seq: usize,
     fail_429_once: bool,
     request_count: usize,
+    writes: usize,
 }
 
 impl MockDavStore {
@@ -117,6 +118,7 @@ async fn spawn_mock_webdav(
                     let (status_line, extra_hdrs, resp_body) = {
                         let mut st = store.lock();
                         st.request_count += 1;
+                        if !matches!(method.as_str(),"HEAD"|"GET"|"PROPFIND"){st.writes+=1}
                         if req_auth != auth {
                             ("401 Unauthorized", vec![], Vec::new())
                         } else if st.fail_429_once {
@@ -1993,5 +1995,57 @@ fn webdav_check_isolated_reading_return_and_cleanup() -> anyhow::Result<()> {
     assert_eq!(checked["received"],75);
     assert_eq!(checked["cleaned"],true);
     assert!(store.lock().files.is_empty());
+    Ok(())
+}
+
+#[test]
+fn webdav_locations_round_trip_read_only_and_migration()->Result<()> {
+    let _serial=TEST_SYNC_LOCK.lock();
+    let dir=tempfile::tempdir()?;
+    let state=make_test_state(dir.path());
+    let (url,server)=state.rt.block_on(spawn_mock_webdav("alice","old-pass"));
+    let cloud=dir.path().join("private");
+    std::fs::create_dir(&cloud)?;
+    let cfg=WebDavConfig{enabled:true,mode:"folder".into(),local_folder:cloud.to_string_lossy().into(),
+        url,username:"alice".into(),..Default::default()};
+    state.set_local_api_key(WEBDAV_PASSWORD_KEY,"old-pass")?;
+    save_config(&state.book_db.lock(),&cfg)?;
+    let list=webdav_get_status(&state)?;
+    assert_eq!(list["locations"].as_array().unwrap().len(),2);
+    assert!(!list["locations"].to_string().contains("alice"));
+    assert!(!list.to_string().contains("old-pass"));
+    let k=&list["locations"].as_array().unwrap().iter().find(|i|i["folder"]==false).unwrap()["id"];
+    let activate=json!({"id":k,"action":"activate","confirmed":true});
+    assert!(state.rt.block_on(locations::change(&state,&activate)).is_err());
+    assert_eq!(webdav_get_status(&state)?["config"]["mode"],"folder");
+    server.lock().dirs.insert("/dav/SipBooks".to_string());
+    let result=state.rt.block_on(locations::change(&state,&activate))?;
+    assert_eq!(result["configured"],true);
+    assert_eq!(result["config"]["autoSync"],false);
+    assert_eq!(server.lock().writes,0);
+    add_sample_book(&state,"local.epub",b"example");
+    webdav_save_config(&state,&json!({"receiveOnly":true,"scopes":{"books":true,"quickPrompts":true,"pagePoints":true,"podcastContinuity":true,"clips":true,"transcripts":true}}))?;
+    let read=state.rt.block_on(webdav_sync_now(&state,true))?;
+    assert_eq!(read["report"]["uploadedBooks"],0);
+    assert_eq!(server.lock().writes,0);
+    webdav_save_config(&state,&json!({"receiveOnly":false,"autoSync":false}))?;
+    state.rt.block_on(webdav_sync_now(&state,true))?;
+    assert!(server.lock().writes>0);
+    let peer_dir=tempfile::tempdir()?;
+    let peer=make_test_state(peer_dir.path());
+    webdav_save_config(&peer,&json!({"url":cfg.url,"username":"alice","password":"old-pass","remoteDir":"/SipBooks","receiveOnly":true,"enabled":true}))?;
+    let before=server.lock().writes;
+    peer.rt.block_on(webdav_sync_now(&peer,true))?;
+    assert!(peer.book_db.lock().list_books()?.iter().any(|b|b.file_name=="local.epub"));
+    assert_eq!(server.lock().writes,before);
+    let folder=locations::id(&cfg);
+    state.rt.block_on(locations::change(&state,&json!({"id":folder,"action":"activate","confirmed":true})))?;
+    let restored=state.rt.block_on(locations::change(&state,&activate))?;
+    assert_eq!(restored["configured"],true);
+    assert_eq!(restored["config"]["autoSync"],false);
+    assert!(crate::sync_v2::webdav_keys_preview(&state)?["accounts"].as_array().unwrap().is_empty());
+    let removed=state.rt.block_on(locations::change(&state,&json!({"id":k,"action":"remove","confirmed":true})))?;
+    assert_eq!(removed["locations"].as_array().unwrap().len(),1);
+    assert!(state.rt.block_on(locations::change(&state,&activate)).is_err());
     Ok(())
 }

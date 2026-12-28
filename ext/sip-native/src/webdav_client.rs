@@ -1,6 +1,6 @@
 /**
  * [INPUT]: depends on reqwest, roxmltree, base64, urlencoding, tokio, anyhow, dirs, serde
- * [OUTPUT]: 限制检查回执为 4 KB。书籍流式传输与设备目录拒绝链接。听读域检查链接和下载上限。exports WebDavClient, LocalSyncClient, SyncTransport, DetectedCloudFolder, detect_cloud_folders, WebDavEntry, WebDavHead, WebDavTestResult
+ * [OUTPUT]: 传输层拦截只读位置的写入。限制检查回执为 4 KB。书籍流式传输与设备目录拒绝链接。听读域检查链接和下载上限。exports WebDavClient, LocalSyncClient, SyncTransport, DetectedCloudFolder, detect_cloud_folders, WebDavEntry, WebDavHead, WebDavTestResult
  * [POS]: Unified transport layer for ext/sip-native book cloud synchronization supporting both RFC 4918 WebDAV and zero-config local cloud drive folders (iCloud / Nutstore Desktop / OneDrive / Dropbox)
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -50,6 +50,7 @@ pub struct DetectedCloudFolder {
 
 #[derive(Clone)]
 pub struct LocalSyncClient {
+    receive_only:bool,
     root: PathBuf,
 }
 
@@ -66,7 +67,7 @@ impl LocalSyncClient {
         } else {
             PathBuf::from(trimmed)
         };
-        Ok(Self { root: expanded })
+        Ok(Self { root: expanded, receive_only:false })
     }
 
     pub fn root(&self) -> &Path {
@@ -253,6 +254,17 @@ pub enum SyncTransport {
 }
 
 impl SyncTransport {
+    pub(crate) fn with_direction(mut self,only:bool)->Self{
+        match &mut self{Self::WebDav(c)=>c.receive_only=only,Self::LocalFolder(c)=>c.receive_only=only}
+        self
+    }
+    pub(crate) fn receive_only(&self)->bool{
+        match self{Self::WebDav(c)=>c.receive_only,Self::LocalFolder(c)=>c.receive_only}
+    }
+    fn require_write(&self)->Result<()>{
+        anyhow::ensure!(!self.receive_only(),"仅接收时禁止写入云盘");
+        Ok(())
+    }
     pub(crate) fn listening_guard(&self,rel:&str)->Result<()>{
         if let Self::LocalFolder(c)=self {
             let mut p=c.root().to_owned();
@@ -294,6 +306,7 @@ impl SyncTransport {
     }
 
     pub async fn ensure_root_dir(&self) -> Result<bool> {
+        self.require_write()?;
         match self {
             Self::WebDav(c) => c.ensure_root_dir().await,
             Self::LocalFolder(c) => c.ensure_root_dir(),
@@ -301,6 +314,7 @@ impl SyncTransport {
     }
 
     pub async fn ensure_dir(&self, rel_dir: &str) -> Result<()> {
+        self.require_write()?;
         if rel_dir.starts_with("_sip/v2/") || rel_dir.starts_with("_sip/mobile-v1/keys/") { self.listening_guard(rel_dir)?; }
         match self {
             Self::WebDav(c) => c.ensure_dir(rel_dir).await,
@@ -309,6 +323,7 @@ impl SyncTransport {
     }
 
     pub async fn test_connection(&self) -> Result<WebDavTestResult> {
+        self.require_write()?;
         match self {
             Self::WebDav(c) => c.test_connection().await,
             Self::LocalFolder(c) => c.test_connection(),
@@ -345,6 +360,7 @@ impl SyncTransport {
         bytes: Vec<u8>,
         content_type: &str,
     ) -> Result<Option<String>> {
+        self.require_write()?;
         if rel_path.starts_with("_sip/v2/") || rel_path.starts_with("_sip/mobile-v1/keys/") { self.listening_guard(rel_path)?; }
         match self {
             Self::WebDav(c) => c.put_bytes(rel_path, bytes, content_type).await,
@@ -353,6 +369,7 @@ impl SyncTransport {
     }
 
     pub async fn delete(&self, rel_path: &str) -> Result<()> {
+        self.require_write()?;
         if rel_path.starts_with("_sip/v2/") || rel_path.starts_with("_sip/mobile-v1/keys/") { self.listening_guard(rel_path)?; }
         match self {
             Self::WebDav(c) => c.delete(rel_path).await,
@@ -366,6 +383,7 @@ impl SyncTransport {
         local_path: &Path,
         content_type: &str,
     ) -> Result<Option<String>> {
+        self.require_write()?;
         self.listening_guard(rel_path)?;
         match self {
             Self::WebDav(c) => c.put_file_streaming(rel_path, local_path, content_type).await,
@@ -535,6 +553,7 @@ pub fn detect_cloud_folders() -> Vec<DetectedCloudFolder> {
 
 #[derive(Clone)]
 pub struct WebDavClient {
+    receive_only:bool,
     http: Client,
     base_url: String,
     root_dir: String,
@@ -647,6 +666,7 @@ impl WebDavClient {
         };
 
         Ok(Self {
+            receive_only:false,
             http,
             base_url,
             root_dir,
@@ -903,6 +923,7 @@ impl WebDavClient {
             .await?;
 
         let status = resp.status();
+        if self.receive_only && !rel_path.is_empty() && matches!(status,StatusCode::NOT_FOUND|StatusCode::CONFLICT) {return Ok(Vec::new())}
         if status == StatusCode::NOT_FOUND || status == StatusCode::CONFLICT {
             return Err(anyhow!(
                 "找不到这个同步文件夹（{}），请检查网盘地址和文件夹名",

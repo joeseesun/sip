@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 书籍授权覆盖 book_lists。微信记录和关联仅存本机。depends on sip_sync_core, webdav_client::SyncTransport, book_webdav::{WebDavConfig, load_config, get_password, build_transport, mime_for_format, choose_local_book_path}, app_sync::{AppSyncReport, AppSyncScopes, SYNCED_SETTINGS_ALLOWLIST}, state::SipState, subcast_core::{db, vocab, model, ops}
- * [OUTPUT]: 按用户授权交换设备副本。提供 reset_marks、SyncV2Report、run_sync_v2、download_book_streaming_nfc、 webdav_keys_preview, webdav_keys_save, webdav_keys_list, webdav_keys_restore
+ * [OUTPUT]: 仅接收时跳过上传。按用户授权交换设备副本。提供 reset_marks、SyncV2Report、run_sync_v2、download_book_streaming_nfc、 webdav_keys_preview, webdav_keys_save, webdav_keys_list, webdav_keys_restore
  * [POS]: Desktop adapter for the unified sip-sync-v2 multi-device protocol (per-device conflict-free directories + content-addressed blobs + lossless 2-level folders + dual-track transcripts + encrypted API key migration)
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -206,6 +206,7 @@ async fn put_gz_if_changed<T: Serialize>(
     own_hashes: &mut BTreeMap<String, String>,
     manifest_hashes: &mut BTreeMap<String, String>,
 ) -> Result<bool> {
+    if client.receive_only(){return Ok(false)}
     // 设备时钟前进不算正文变化。避免两端反复上传同一份索引。
     let mut content = serde_json::to_value(payload)?;
     if let Some(fields) = content.as_object_mut() { fields.remove("updatedHlc"); }
@@ -302,12 +303,13 @@ pub async fn run_sync_v2(
     let mut report = SyncV2Report::default();
 
     // Ensure v2 root layout exists before listing/writing.
-    if !own_hashes.contains_key("__manifest_written__") {
+    if !client.receive_only() && !own_hashes.contains_key("__manifest_written__") {
         ensure_v2_dirs(client, &device_id).await?;
     }
 
     // Discover remote devices under `_sip/v2/devices/`.
-    let device_entries = client.propfind(V2_DEVICES_DIR, "1").await.unwrap_or_default();
+    let device_entries = client.propfind(V2_DEVICES_DIR, "1").await;
+    let device_entries=if client.receive_only(){device_entries?}else{device_entries.unwrap_or_default()};
     let mut peer_manifests: Vec<(String, DeviceManifest, Option<String>)> = Vec::new();
     for entry in device_entries {
         if !entry.is_dir {
@@ -561,7 +563,7 @@ pub async fn run_sync_v2(
 
     // Always write our manifest if any domain pushed OR manifest wasn't pushed yet.
     let need_manifest = any_pushed || !own_hashes.contains_key("__manifest_written__");
-    if need_manifest {
+    if !client.receive_only() && need_manifest {
         own_manifest.updated_hlc = clock.tick(ts);
         let bytes = serde_json::to_vec(&own_manifest)?;
         client

@@ -74,6 +74,26 @@
     "addedBatch": "Import batch"
   },
   "syncV2": {
+    "locations": "Sync location",
+    "add": "Add location",
+    "switch": "Switch",
+    "remove": "Remove",
+    "manage": "Manage saved locations",
+    "confirmRemove": "Remove location",
+    "confirmSwitch": "Use this location",
+    "switchHint": "Switching turns off automatic sync. Your next sync merges this location with your local library.",
+    "removeHint": "Remove this connection on this device. Local and remote files stay in place.",
+    "direction": "Sync direction",
+    "both": "Two-way",
+    "receive": "Receive only",
+    "receiveNow": "Receive now",
+    "update": "Update app password",
+    "retry": "Retry",
+    "autoHint": "Automatically sync selected content. Use a private folder because files are stored as plain text.",
+    "receiveHint": "Automatically receive selected content without writing to the cloud.",
+    "fullScope": "Sync full library",
+    "allowSend": "Allow two-way sync",
+    "allowHint": "Your next sync uploads selected content, including items received from other locations. Automatic sync will turn off.",
     "customOnly": "Enable selected content only",
     "enableAll": "Enable and sync now",
     "allOn": "Reading and listening sync is on",
@@ -166,12 +186,11 @@
     "folder": "Extract Sip to its own writable folder. Keep personal files outside the app folder."
   },
   "release0510": {
-    "covers": "Cached podcast covers appear without waiting for the network when you switch shows or reopen Sip.",
-    "folder": "Find existing Sip folders on Nutstore and choose the one your other devices use. Automatic sync and Sync now are together. Review what will be uploaded before the first sync.",
-    "receipt": "Reading positions sync first. See when another device receives them or test the connection with a sample position.",
-    "voice": "Download NeuTTS Mini 1 in one click on compatible devices. Wei is the default offline voice. Pause and resume downloads. Paired browser extensions share the desktop model. Mixed Chinese and English passages switch pronunciation by language, including abbreviations, numbers and percentages.",
-    "pokka": "Download Pokka Mini on desktop (about 143 MB). Switch automatically between Chinese and English or choose a Mandarin, US or UK voice. Other installed models stay visible.",
-    "prose": "Articles and deep reads adapt to Chinese and English text. Subtitles keep the same line spacing when word lookup is on."
+      "covers": "Cached podcast covers appear without waiting for the network when you switch shows or reopen Sip.",
+      "folder": "Find existing Sip folders on Nutstore, switch between saved locations without retyping passwords, and use Receive only to keep cloud files unchanged. Reading positions sync first with receipt checks.",
+      "prose": "Articles and deep reads adapt to Chinese and English text. Subtitles keep the same line spacing when word lookup is on.",
+      "voice": "Download NeuTTS Mini 1 in one click on compatible devices. Wei is the default offline voice. Pause and resume downloads. Paired browser extensions share the desktop model. Mixed Chinese and English passages switch pronunciation by language, including abbreviations, numbers and percentages.",
+      "pokka": "Download Pokka Mini on desktop (about 143 MB). Switch automatically between Chinese and English or choose a Mandarin, US or UK voice. Other installed models stay visible."
   },
   "release059": {
     "assistant": "Ask for books, revisit related highlights, resume reading or download public-domain editions. Open Xiaowai from the sidebar without losing your chat or draft. Analyze a recommended article in full by default, or choose the excerpt. Both assistants’ replies and Xiaowai’s summary now support Markdown.",

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 从 media_save 读取下载详情。为 Sip 的单集数据库注册上一版快照。depends on subcast_core::ctx::{CoreCtx, ProgressEvent}, rss_db::{RssArticle, RssDb}, tokio::runtime::Runtime
- * [OUTPUT]: 按单集缓存实时字幕。按时间排序去重。预览全文只补齐同一篇订阅的空缺视频和图片。每个 SipState 独立保存媒体标题快照。exports SipState singleton (with bounded preview article cache, unified resolver, and `#[cfg(test)]` temp-dir data isolation), TaskStatus progress tracker, live stream text/status hub, and CLI concurrency/abort registries
+ * [OUTPUT]: 同步密码不导出为模型环境变量。按单集缓存实时字幕。按时间排序去重。预览全文只补齐同一篇订阅的空缺视频和图片。每个 SipState 独立保存媒体标题快照。exports SipState singleton (with bounded preview article cache, unified resolver, and `#[cfg(test)]` temp-dir data isolation), TaskStatus progress tracker, live stream text/status hub, and CLI concurrency/abort registries
  * [POS]: Process-wide native runtime container shared by all SipEngine RPC routes in ext/sip-native
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -298,7 +298,7 @@ impl SipState {
                 subcast_core::llm::set_no_keychain(!use_keychain);
                 let local_keys = load_local_keys_file(&data_dir);
                 for (provider, secret) in &local_keys {
-                    if !secret.trim().is_empty() {
+                    if provider!="webdav_password" && !provider.starts_with("sync.") && !secret.trim().is_empty() {
                         let var = env_var_name_for_provider(provider);
                         // SAFETY: Executed once during process singleton initialization before worker tasks read keys.
                         unsafe {
@@ -519,6 +519,10 @@ impl SipState {
         }
         for (provider, key) in updates {
             let trimmed = key.trim();
+            if *provider=="webdav_password" || provider.starts_with("sync.") {
+                if trimmed.is_empty(){guard.remove(*provider);}else{guard.insert((*provider).into(),trimmed.into());}
+                continue
+            }
             let var = env_var_name_for_provider(provider);
             if trimmed.is_empty() {
                 guard.remove(*provider);

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: rss_unsubscribe 按本机源 ID 应用远端删除时间。depends on state::SipState, rss_db::{RssDb, PersonalFeed, HighlightItem, SyncedQiaomuOverride, SyncedArticleMeta}, webdav_client::SyncTransport, book_db::sha256_bytes, subcast_core::{db, model::Show, vocab}, rusqlite, serde_json, chrono
- * [OUTPUT]: 字幕、剪藏和模型配置单独授权。独立授权快捷提示词同步。书页同步默认关闭。播客接续和问答默认关闭。同步音频随听字幕开关。exports AppSyncScopes, AppSyncReport, sync_all_domains, clear_app_sync_marks, synced_settings_changed
+ * [OUTPUT]: 仅接收时跳过上传。字幕、剪藏和模型配置单独授权。独立授权快捷提示词同步。书页同步默认关闭。播客接续和问答默认关闭。同步音频随听字幕开关。exports AppSyncScopes, AppSyncReport, sync_all_domains, clear_app_sync_marks, synced_settings_changed
  * [POS]: Full-app multi-device synchronization engine in ext/sip-native syncing subscriptions, media shows, reading state/bookmarks, cross-modal highlights, FSRS vocabulary + known words, and AI reading memory (MEMORY.md) over zero-server SyncTransport (local cloud folder or WebDAV) with per-domain ETag fast-paths and conflict-free semantic merging
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -379,6 +379,7 @@ pub async fn sync_all_domains(
 }
 
 async fn ensure_sync_dir(client: &SyncTransport) -> Result<()> {
+    if client.receive_only(){return Ok(())}
     let _ = client.ensure_root_dir().await?;
     client.ensure_dir("_sip").await?;
     client.ensure_dir(SYNC_DIR).await?;
@@ -794,7 +795,7 @@ async fn sync_subscriptions(
     let merged_sig = json_sig(&merged);
     let mut final_etag = remote_etag;
     let mut pushed = false;
-    if merged_sig != remote_sig || final_etag.is_empty() {
+    if !client.receive_only() && (merged_sig != remote_sig || final_etag.is_empty()) {
         let bytes = serde_json::to_vec(&merged)?;
         if let Some(et) = client
             .put_bytes(PATH_SUBSCRIPTIONS, bytes, "application/json")
@@ -1088,7 +1089,7 @@ async fn sync_media_shows(
     let merged_sig = json_sig(&merged);
     let mut final_etag = remote_etag;
     let mut pushed = false;
-    if merged_sig != remote_sig || final_etag.is_empty() {
+    if !client.receive_only() && (merged_sig != remote_sig || final_etag.is_empty()) {
         let bytes = serde_json::to_vec(&merged)?;
         if let Some(et) = client
             .put_bytes(PATH_MEDIA_SHOWS, bytes, "application/json")
@@ -1340,7 +1341,7 @@ async fn sync_reading_state(
     let merged_sig = json_sig(&merged);
     let mut final_etag = remote_etag;
     let mut pushed = false;
-    if merged_sig != remote_sig || final_etag.is_empty() {
+    if !client.receive_only() && (merged_sig != remote_sig || final_etag.is_empty()) {
         let bytes = serde_json::to_vec(&merged)?;
         if let Some(et) = client
             .put_bytes(PATH_READING_STATE, bytes, "application/json")
@@ -1529,7 +1530,7 @@ async fn sync_highlights(
     let merged_sig = json_sig(&merged);
     let mut final_etag = remote_etag;
     let mut pushed = false;
-    if merged_sig != remote_sig || final_etag.is_empty() {
+    if !client.receive_only() && (merged_sig != remote_sig || final_etag.is_empty()) {
         let bytes = serde_json::to_vec(&merged)?;
         if let Some(et) = client
             .put_bytes(PATH_HIGHLIGHTS, bytes, "application/json")
@@ -1856,7 +1857,7 @@ async fn sync_vocab(
     let merged_sig = json_sig(&merged);
     let mut final_etag = remote_etag;
     let mut pushed = false;
-    if merged_sig != remote_sig || final_etag.is_empty() {
+    if !client.receive_only() && (merged_sig != remote_sig || final_etag.is_empty()) {
         let bytes = serde_json::to_vec(&merged)?;
         if let Some(et) = client
             .put_bytes(PATH_VOCAB, bytes, "application/json")
@@ -1999,7 +2000,7 @@ async fn sync_memory(
     let merged_sig = json_sig(&merged);
     let mut final_etag = remote_etag;
     let mut pushed = false;
-    if merged_sig != remote_sig || final_etag.is_empty() {
+    if !client.receive_only() && (merged_sig != remote_sig || final_etag.is_empty()) {
         let bytes = serde_json::to_vec(&merged)?;
         if let Some(et) = client
             .put_bytes(PATH_MEMORY, bytes, "application/json")
@@ -2232,7 +2233,7 @@ async fn sync_settings(
     let merged_sig = json_sig(&merged);
     let mut final_etag = remote_etag;
     let mut pushed = false;
-    if merged_sig != remote_sig || final_etag.is_empty() {
+    if !client.receive_only() && (merged_sig != remote_sig || final_etag.is_empty()) {
         let bytes = serde_json::to_vec(&merged)?;
         if let Some(et) = client
             .put_bytes(PATH_SETTINGS, bytes, "application/json")
