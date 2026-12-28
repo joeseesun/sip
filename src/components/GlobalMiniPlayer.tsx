@@ -1,15 +1,15 @@
 /**
- * [INPUT]: depends on nsh primitives (Canvas, cleanup, colorScheme, computed, Image, PanResponder, reduceMotion, signal, Storage, Text, View, type ViewRef, windowSize), globalAudio store, briefingAudio store, briefingVideo store, appStore, sipTts, floatingPlayerPos helpers, formatClock, i18n, SIP_ACCENT/SIP_BACKDROP/SIP_LAYOUT/activeThemePalette/currentThemeId, Icons (ArrowUpRight/Minus/Subtitles/etc.), SipArt (SipSpinner), and SipTooltip
+ * [INPUT]: PodcastCover 优先读取节目封面缓存。depends on nsh primitives (Canvas, cleanup, colorScheme, computed, PanResponder, reduceMotion, signal, Storage, Text, View, type ViewRef, windowSize), globalAudio store, briefingAudio store, briefingVideo store, appStore, sipTts, floatingPlayerPos helpers, formatClock, i18n, SIP_ACCENT/SIP_BACKDROP/SIP_LAYOUT/activeThemePalette/currentThemeId, Icons (ArrowUpRight/Minus/Subtitles/etc.), SipArt (SipSpinner), and SipTooltip
  * [OUTPUT]: exports GlobalMiniPlayer — Two-Tier Studio Precision Card (方案 D) draggable floating mini player supporting both Podcast Episode mode (square cover, subtitle, ArrowUpRight return-to-detail, full-width scrubber with flanking clocks, fixed-width speed pill, -15s/+30s skip, solid accent play/pause) and Daily Briefing mode, collapsing seamlessly into a circular Cover + 60fps Canvas progress ring orb
  * [POS]: Mounted globally in SipShell so podcast and briefing audio persist seamlessly across Learning Assistant and all other Sip views
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { PodcastCover } from "./PodcastCover";
 import {
   Canvas,
   cleanup,
   colorScheme,
   computed,
-  Image,
   PanResponder,
   reduceMotion,
   signal,
@@ -565,7 +565,7 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
                 class="rounded-full overflow-hidden items-center justify-center relative bg-primary"
               >
                 <If when={hasCover()}>
-                  <Image
+                  <PodcastCover bypass={!isEpisode()}
                     src={activeImage()}
                     onError={() => brokenImgUrl.set(activeImage())}
                     style={{
@@ -660,7 +660,7 @@ export function GlobalMiniPlayer(props: { walking: () => boolean }) {
                     />
                   }
                 >
-                  <Image
+                  <PodcastCover bypass={!isEpisode()}
                     src={activeImage()}
                     onError={() => brokenImgUrl.set(activeImage())}
                     style={{ width: 42, height: 42, objectFit: "cover" }}

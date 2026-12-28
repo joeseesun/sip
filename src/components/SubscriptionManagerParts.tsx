@@ -1,5 +1,5 @@
 /**
- * [INPUT]: subscriptionManagerModel 提供 UnifiedSubRow/UndoSnapshot 与辅助函数。appStore/FeedGroups/SocialAvatar/PlatformIcon/SipButton 提供操作原语。
+ * [INPUT]: SubscriptionMark 按节目类型读取封面。subscriptionManagerModel 提供 UnifiedSubRow/UndoSnapshot 与辅助函数。appStore/FeedGroups/SocialAvatar/PlatformIcon/SipButton 提供操作原语。
  * [OUTPUT]: BatchAction 指定唯一忙碌按钮。撤销入口只显示可恢复项。exports FilterChip, RowGroupPicker, SubscriptionRow, SubscriptionBatchDock 与 DockMode。
  * [POS]: SubscriptionManager 的视图子组件集合，分离单行渲染与底部批量操作坞以保持单文件精简。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -180,6 +180,7 @@ export function SubscriptionRow(p: SubscriptionRowProps) {
                     id={p.row().id}
                     title={p.row().title}
                     cover={p.row().cover}
+                    media={p.row().kind === "show"}
                     size={30}
                   />
                 }

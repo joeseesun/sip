@@ -2,6 +2,8 @@
 > L2 | Parent: ../AGENTS.md
 
 ReadingProse.test.ts: 验证英文、混排、引用、列表、选区与版心偏好。
+PodcastCover.tsx: 挂载两张同址封面并控制换台时序。
+PodcastCover.test.tsx: 核对同址合并、迟到回执与返回复用。
 ShelfPlan.test.ts: 验证跨筛选去重、撤销、重读及解除关联。
 BookNarration.test.mjs: 用合成章节核对连续朗读、末章和跳转失败。
 BookAdvice.test.ts: 检查题材、可读范围、语言、同名异作与追问。
