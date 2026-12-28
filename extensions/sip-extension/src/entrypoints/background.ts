@@ -1,7 +1,7 @@
 /**
  * [INPUT]: Chrome 安装事件、浏览器命令、右键菜单和扩展页消息。
  * [OUTPUT]: 悬浮球直达网页工具设置。右键开关同步划词操作条与悬浮球。页面动作发往原标签。选文笔记和加工菜单仅打开来源页卡片。翻译或剪藏成功后标记一次性固定提醒。校验朗读消息来源。仅按已选配置合成。校验 YouTube 视频来源后导入单集，不启动听写。仅扩展弹窗可请求下载模型。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。按来源窗口复用 Safari 独立伴读窗。管理侧栏麦克风授权弹窗与设置跳转。Chrome 按内容脚本请求把伴读抽屉分包注入到来源标签和框架。
- * [POS]: 分派内容脚本和扩展弹窗请求，复用本机桥接。多标签同时读取生词索引时共用一次请求。
+ * [POS]: 分派内容脚本和扩展弹窗请求，复用本机桥接。多标签同时读取生词索引时共用一次请求。外文提示的已看标记只做轻量广播。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { activeSource, createCompanionWindows, safariExtension } from "../lib/companionWindow.ts";
@@ -850,8 +850,11 @@ async function handleMessage(
 const selectionEngineOnly =
         Object.keys(patch).length === 1 &&
         ("selectionTranslateEngine" in patch || "selectionEngines" in patch);
+      const hintSeenOnly = Object.keys(patch).length === 1 && "selectionHintSeen" in patch;
       void broadcastToTabs(
-        selectionEngineOnly
+        hintSeenOnly
+          ? { type: "SIP_SETTINGS_UPDATED", selectionHintSeen: next.selectionHintSeen }
+          : selectionEngineOnly
           ? {
               type: "SIP_SETTINGS_UPDATED",
               ...("selectionTranslateEngine" in patch

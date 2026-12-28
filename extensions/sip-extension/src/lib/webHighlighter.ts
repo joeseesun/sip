@@ -1,6 +1,6 @@
 /**
  * [INPUT]: cardControls 提供共享控件样式。Sip 划线、原文节点和选区锚点。selectionSavedEdits 独立写回改译。
- * [OUTPUT]: 双语排版变化后重新定位划线。仅在本页有划线时观察页面变动。跳转提示、批注和译文编辑器跟随可见原文。
+ * [OUTPUT]: 双语排版变化后重新定位划线。仅在本页有划线时观察页面变动。开关未变时不重绘。跳转提示、批注和译文编辑器跟随可见原文。
  * [POS]: 页面内的阅读标注层，复用划词定位。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -126,6 +126,8 @@ export class WebHighlighter {
   }
 
   setEnabled(enabled: boolean): void {
+    // 每次偏好广播都会调用。状态未变时交给观察器按需重绘，不重扫整页。
+    if (enabled === this.enabled) return;
     this.enabled = enabled;
     if (!enabled) {
       this.clear();

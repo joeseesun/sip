@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 页面文字节点、Sip 生词索引和真实选区。
- * [OUTPUT]: 标注生词，按命中位置返回语境和短语候选。生词本为空时不扫描也不观察页面，之后只扫描新增节点。
+ * [OUTPUT]: 标注生词，按命中位置返回语境和短语候选。生词本为空时不扫描也不观察页面，之后只扫描新增节点。开关未变时不重扫。
  * [POS]: 词卡、高亮和视频学习共用的定位入口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -285,6 +285,8 @@ export class VocabHighlighter {
   }
 
   setEnabled(enabled: boolean): void {
+    // 每次偏好广播都会调用。状态未变时不重扫整页。
+    if (enabled === this.enabled && this.lastFullScan > 0) return;
     this.enabled = enabled;
     if (enabled) {
       this.apply();

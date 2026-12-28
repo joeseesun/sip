@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Node 测试框架和扩展业务模块。
- * [OUTPUT]: 校验双击查词、悬停译图升级、三空格翻译新装与升级默认、悬浮球默认值、配对、翻译、字幕、划词与页面保护。
+ * [OUTPUT]: 校验双击查词、悬停译图升级、三空格翻译与外文提示的新装与升级默认、外文选区判定、悬浮球默认值、配对、翻译、字幕、划词与页面保护。
  * [POS]: 独立执行浏览器扩展单测。文件名避开桌面 NSH 的用例发现规则。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -39,6 +39,7 @@ import { computeReadabilityStats, detectPdfOrArxivUrl } from "../src/lib/readabi
 import { parseGoogleGtxResponse } from "../src/lib/standaloneTranslate.ts";
 import { loadSettings, saveSettings } from "../src/lib/storage.ts";
 import { DEFAULT_EXT_SETTINGS, type VocabIndexItem } from "../src/lib/types.ts";
+import { isForeignSelection } from "../src/lib/selectionHint.ts";
 
 test("parsePairingCode validates loopback sip://connect URLs strictly", () => {
   const ok = parsePairingCode(
@@ -231,6 +232,41 @@ test("三空格翻译新装默认关闭，旧版偏好沿用开启", async (t) =
   assert.equal((await loadSettings()).inputTranslateEnabled, false);
   stored = { sip_ext_settings_v1: { inputTranslateEnabled: "true" } };
   assert.equal((await loadSettings()).inputTranslateEnabled, false);
+});
+
+test("首次选中外文的提示只给新装用户，看过后保持", async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "chrome");
+  let stored: Record<string, unknown> = {};
+  const local = {
+    get: async () => stored,
+    set: async (data: Record<string, unknown>) => { stored = data; },
+  };
+  Object.defineProperty(globalThis, "chrome", { configurable: true, value: { storage: { local } } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "chrome", original);
+    else Reflect.deleteProperty(globalThis, "chrome");
+  });
+
+  assert.equal(DEFAULT_EXT_SETTINGS.selectionHintSeen, false);
+  assert.equal((await loadSettings()).selectionHintSeen, false);
+  await saveSettings({ targetLang: "en" });
+  assert.equal((await loadSettings()).selectionHintSeen, false, "新装用户改别的偏好不算看过");
+  await saveSettings({ selectionHintSeen: true });
+  assert.equal((await loadSettings()).selectionHintSeen, true);
+
+  stored = { sip_ext_settings_v1: { targetLang: "zh-CN" } };
+  assert.equal((await loadSettings()).selectionHintSeen, true, "旧版偏好视为已熟悉用法");
+});
+
+test("外文选区判定随目标语言切换", () => {
+  assert.equal(isForeignSelection("The quick brown fox", "zh-CN"), true);
+  assert.equal(isForeignSelection("serendipity", "zh-CN"), true);
+  assert.equal(isForeignSelection("一段中文里夹着 AI 两个字母", "zh-CN"), false);
+  assert.equal(isForeignSelection("Hi", "zh-CN"), false);
+  assert.equal(isForeignSelection("   ", "zh-CN"), false);
+  assert.equal(isForeignSelection("x".repeat(4001), "zh-CN"), false);
+  assert.equal(isForeignSelection("这是一段中文", "en"), true);
+  assert.equal(isForeignSelection("The quick brown fox", "en"), false);
 });
 
 test("划词操作条默认关闭，并规范未知取值", async (t) => {

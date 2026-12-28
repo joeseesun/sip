@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 浏览器扩展运行时、local 存储和默认设置。
- * [OUTPUT]: 描述右键开关的选中状态与更新接口。watchSettings 监听本地偏好更新。Chrome 默认开启双击单词翻译。忽略旧版自动写入的悬停译图选项，Safari 旧偏好沿用开启。旧版偏好缺少三空格翻译时沿用开启，新装默认关闭。串行合并设置补丁，规范默认关闭的悬浮球与划词操作条。
+ * [OUTPUT]: 描述右键开关的选中状态与更新接口。watchSettings 监听本地偏好更新。Chrome 默认开启双击单词翻译。忽略旧版自动写入的悬停译图选项，Safari 旧偏好沿用开启。旧版偏好缺少三空格翻译时沿用开启，新装默认关闭。旧版偏好视为已看过外文选区提示。串行合并设置补丁，规范默认关闭的悬浮球与划词操作条。
  * [POS]: 统一处理 Chrome 与 Safari 的存储和消息接口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -84,6 +84,8 @@ export async function loadSettings(): Promise<ExtSettings> {
       inputTranslateEnabled: prefs.inputTranslateEnabled === undefined
         ? true
         : prefs.inputTranslateEnabled === true,
+      // 首次选中外文的提示只给新装用户。旧版偏好缺少此项，视为已熟悉用法。
+      selectionHintSeen: prefs.selectionHintSeen !== false,
       showImageTranslateOnHover: prefs.showImageTranslateOnHover === undefined
         ? legacyHover
         : prefs.showImageTranslateOnHover === true,

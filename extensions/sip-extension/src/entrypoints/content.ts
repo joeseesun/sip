@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 网页正文、浏览器选区、键鼠事件和本地偏好。
  * [OUTPUT]: 悬浮球可打开网页工具设置。右键临时打开操作条或按选文检索，不改变拖选偏好。固定时轻按 Shift 只更新卡片。选区与 Shift 段落共用笔记卡。轻按 Shift 翻译选文，无选区时按住 300 毫秒才翻译段落，横向滚轮和组合键取消。右键加工不预取译文。Chrome 双击单词独立查词。悬停设置只控制图片按钮。右键译图仍遵守网站开关。换页和网站停用时清除固定卡片。YouTube 视频按单集剪藏。剪藏优先使用站点已核对的摘要、正文范围与首发信息。核对来源后定位指定划线。划词操作条默认关闭，支持开启操作条或即刻译，并响应 Alt+T / Alt+Q / Alt+Enter 选区快捷键与伴读引用。按用户设置和本页临时选择挂载悬浮球。
- * [POS]: 页面入口。停用的网站不向伴读窗交付正文。换页优先监听 Navigation API，轮询只作兜底且后台标签暂停。伴读抽屉经懒加载门面在首次打开时加载，Chrome 由后台注入分包。
+ * [POS]: 页面入口。划词操作条关闭时，新装用户首次拖选外文显示一次用法提示。停用的网站不向伴读窗交付正文。换页优先监听 Navigation API，轮询只作兜底且后台标签暂停。伴读抽屉经懒加载门面在首次打开时加载，Chrome 由后台注入分包。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { buildCleanBilingualHtml, exportToSipEpub, extractReadingContext, openCleanPrintPdf } from "../lib/bilingualExporter";
@@ -27,6 +27,7 @@ import { matchesShortcut, resolveEffectiveShortcuts } from "../lib/shortcuts";
 import { attachTripleKeyListener, normalizeTripleKeyMap } from "../lib/tripleKey";
 import { SelectionEngineChoice } from "../lib/selectionEngineChoice";
 import { SelectionPopover, type PopoverOpenOptions } from "../lib/selectionPopover";
+import { hideSelectionHint, isForeignSelection, showSelectionHint } from "../lib/selectionHint";
 import { getBrowserRuntime, loadSettings, sendBgMessage } from "../lib/storage";
 import {
   normalizeSelectionEngines,
@@ -412,6 +413,7 @@ export default defineContentScript({
       requestClip.reset();
       ytSubs.refreshPage();
       popover.hide();
+      hideSelectionHint();
       imageOverlay.reset();
       bilingual.resetForNavigation(isAutoOnHost());
       webHighlights.clear();
@@ -553,6 +555,41 @@ export default defineContentScript({
       return true;
     }
 
+    let selectionHintTimer: number | null = null;
+
+    function markSelectionHintSeen(): void {
+      if (selectionHintTimer !== null) window.clearTimeout(selectionHintTimer);
+      selectionHintTimer = null;
+      if (settings.selectionHintSeen) return;
+      settings = { ...settings, selectionHintSeen: true };
+      void sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { selectionHintSeen: true } }).catch(() => {});
+    }
+
+    // 划词操作条默认关闭，新用户拖选外文后看不到任何入口。只提示一次 Shift 与双击的用法。
+    function scheduleSelectionHint(): void {
+      if (selectionHintTimer !== null) window.clearTimeout(selectionHintTimer);
+      selectionHintTimer = window.setTimeout(() => {
+        selectionHintTimer = null;
+        if (settings.selectionHintSeen || settings.selectionActionMode !== "off" || isDisabledOnHost() || popover.isOpen()) return;
+        if (!settings.shiftHoverParagraph && !settings.doubleClickWordTranslate) return;
+        const sel = window.getSelection();
+        if (!sel?.rangeCount || sel.isCollapsed || !isForeignSelection(sel.toString(), settings.targetLang)) return;
+        const rect = sel.getRangeAt(0).getBoundingClientRect();
+        if (!rect.width && !rect.height) return;
+        markSelectionHintSeen();
+        showSelectionHint({
+          rect,
+          shift: settings.shiftHoverParagraph,
+          doubleClick: settings.doubleClickWordTranslate,
+          onEnableToolbar: () => {
+            settings = { ...settings, selectionActionMode: "toolbar" };
+            void sendBgMessage({ type: "SIP_SAVE_SETTINGS", patch: { selectionActionMode: "toolbar" } }).catch(() => {});
+            openSelectionToolbar();
+          },
+        });
+      }, 700);
+    }
+
     function triggerSelectionByMode(): void {
       if (settings.selectionActionMode === "toolbar") {
         openSelectionToolbar();
@@ -671,9 +708,13 @@ export default defineContentScript({
       if (ev.button !== 0) return;
       cancelSelectionTimer();
       // 第二次松键交给 dblclick，避免重复查词或绕过关闭设置。
-      if (ev.detail === 2 || isDisabledOnHost() || settings.selectionActionMode === "off") return;
+      if (ev.detail === 2 || isDisabledOnHost()) return;
       const target = ev.target as HTMLElement | null;
       if (target?.closest?.(selectionExcluded)) return;
+      if (settings.selectionActionMode === "off") {
+        if (!settings.selectionHintSeen) scheduleSelectionHint();
+        return;
+      }
       const isInteractive = Boolean(target?.closest?.("a, button, [role='link'], [role='button']"));
       selTimer = window.setTimeout(() => {
         selTimer = null;
@@ -808,6 +849,8 @@ export default defineContentScript({
         const active = document.activeElement;
         if (active?.closest(".sip-ext-root,input,textarea,select,[contenteditable],[role=textbox]") &&
             !(popover.pinnedForReading && active.id === "sip-ext-popover-host")) return;
+        hideSelectionHint();
+        markSelectionHintSeen();
         shiftSelection = { range: sel.getRangeAt(0).cloneRange(), at: performance.now(), url: location.href };
         return;
       }
@@ -1167,6 +1210,8 @@ export default defineContentScript({
         case "SIP_SETTINGS_UPDATED":
           if (msg.settings) {
             applySettings(msg.settings as ExtSettings);
+          } else if ("selectionHintSeen" in msg) {
+            settings = { ...settings, selectionHintSeen: msg.selectionHintSeen === true };
           } else if ("selectionTranslateEngine" in msg || "selectionEngines" in msg) {
             settings = {
               ...settings,
