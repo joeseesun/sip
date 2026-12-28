@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 页面、后台和 Sip 桌面桥接的消息约定。
- * [OUTPUT]: 声明选文笔记和加工操作。Chrome 默认开启双击单词翻译，关闭悬停译图。约定字幕时间标记与播放器样式。声明伴读字体、字号、行高和段距。声明本机语音偏好、默认隐藏的悬浮球、默认关闭的划词操作条、独立划词引擎和桥接响应。网页划线带回外部编号，区分可改译的原文。
+ * [OUTPUT]: voicePokkaSpeaker 与 voiceNeuSpeaker 独立保存音色。独立保存 NeuTTS 安装意图和音色。 声明选文笔记和加工操作。Chrome 默认开启双击单词翻译，关闭悬停译图。约定字幕时间标记与播放器样式。声明伴读字体、字号、行高和段距。声明本机语音偏好、默认隐藏的悬浮球、默认关闭的划词操作条、独立划词引擎和桥接响应。网页划线带回外部编号，区分可改译的原文。
  * [POS]: 为扩展入口和业务模块提供共享类型。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -115,7 +115,10 @@ export interface ScannedWordItem {
 export interface ExtSettings {
   voiceAsr?: string;
   voiceTts?: string;
+  voiceNeuPending?: boolean;
   voiceSpeaker?: string;
+  voiceNeuSpeaker?: string;
+  voicePokkaSpeaker?: string;
   voiceRate?: number;
   voiceInput?: "local" | "browser";
   enabled: boolean;
@@ -181,6 +184,12 @@ export interface ExtSettings {
   tripleKeyMap?: Partial<Record<"bilingual" | "companion" | "clip" | "vocab", string>>;
   tripleKeyDisabledDomains?: string[];
   customShortcuts?: Partial<Record<ShortcutActionId, string>>;
+  /** X 发帖和回复框的常用 @。默认开启。 */
+  xMentionsEnabled: boolean;
+  /** X 帖子操作栏补显浏览量。默认开启。 */
+  xViewCountsEnabled: boolean;
+  /** X 帖子时间旁的传播表现。默认关闭。 */
+  xMomentumEnabled: boolean;
 }
 
 export const DEFAULT_EXT_SETTINGS: ExtSettings = {
@@ -227,6 +236,9 @@ export const DEFAULT_EXT_SETTINGS: ExtSettings = {
   tripleKeyMap: { bilingual: "t", companion: "b", clip: "s", vocab: "h" },
   tripleKeyDisabledDomains: [],
   customShortcuts: {},
+  xMentionsEnabled: true,
+  xViewCountsEnabled: true,
+  xMomentumEnabled: false,
 };
 
 export interface VocabStats {

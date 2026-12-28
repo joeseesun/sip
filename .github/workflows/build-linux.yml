@@ -1,5 +1,5 @@
 # [INPUT]: 从 sip-native 锁文件统一 NSH 与图标库的 nsh-core。固定 Linux NSH 发行包摘要。自动候选以 source 核对实际提交。正式标签、指定提交或 release.sh 的版本与构建号。使用 NSH 0.11.1 的 runner 配置。
-# [OUTPUT]: 运行原文分句、定位、音轨与下载器回归。检查本机解码元件。已启动验证的 Linux x64 压缩包与校验文件。无发布候选独立上传已验证的 AppImage。
+# [OUTPUT]: 计算摘要前加入 NeuTTS 共享库和许可。 运行原文分句、定位、音轨与下载器回归。检查本机解码元件。已启动验证的 Linux x64 压缩包与校验文件。无发布候选独立上传已验证的 AppImage。
 # [POS]: 补齐 Linux GStreamer 编解码插件依赖（libav/bad/ugly）。用隔离书库复验拖放导入和回读。用隔离目录复验回收与还原。用模拟工具验收本机 AI 调用。候选包只传到 Actions。已带桌面包的发布不重复编译。
 # [PROTOCOL]: Update this header on change, then check AGENTS.md
 name: Build Linux Release
@@ -187,6 +187,7 @@ jobs:
           fi
           nsh package "${package_args[@]}"
           mkdir dist
+          python3 -B scripts/neutts.py --inject .nsh/out/Sip-*-linux-*.tar.gz
           cp .nsh/out/Sip-*-linux-*.tar.gz "dist/Sip-${TAG#v}-linux-x86_64.tar.gz"
           cd dist && sha256sum "Sip-${TAG#v}-linux-x86_64.tar.gz" > "Sip-${TAG#v}-linux-x86_64.tar.gz.sha256"
       - name: Measure Rust libraries after build

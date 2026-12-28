@@ -141,6 +141,11 @@ async function loadManifestJson() {
         run_at: "document_start",
         js: ["content-scripts/yt-bootstrap.js"],
       },
+      {
+        matches: ["*://x.com/*", "*://twitter.com/*", "*://mobile.x.com/*", "*://mobile.twitter.com/*"],
+        run_at: "document_start",
+        js: ["content-scripts/x-tools.js"],
+      },
     ],
   };
   return JSON.stringify(manifest);
@@ -250,6 +255,23 @@ cs?.main?.();
         resolveDir: EXT_ROOT,
         loader: "ts",
         sourcefile: "virtual-yt-bootstrap.ts",
+      },
+    },
+    {
+      ...common,
+      format: "iife",
+      outfile: join(outDir, "content-scripts/x-tools.js"),
+      banner: {
+        js: "var defineContentScript = function (def) { return def; };",
+      },
+      stdin: {
+        contents: `
+import cs from "./src/entrypoints/x-tools.content.ts";
+cs?.main?.();
+`,
+        resolveDir: EXT_ROOT,
+        loader: "ts",
+        sourcefile: "virtual-x-tools.ts",
       },
     },
     ...UI_PAGES.map((page) => ({

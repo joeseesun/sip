@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 浏览器扩展运行时、local 存储和默认设置。
- * [OUTPUT]: 描述右键开关的选中状态与更新接口。watchSettings 监听本地偏好更新。Chrome 默认开启双击单词翻译。忽略旧版自动写入的悬停译图选项。串行合并设置补丁，规范默认关闭的悬浮球与划词操作条。
+ * [OUTPUT]: 描述右键开关的选中状态与更新接口。watchSettings 监听本地偏好更新。Chrome 默认开启双击单词翻译。忽略旧版自动写入的悬停译图选项。串行合并设置补丁，规范默认关闭的悬浮球与划词操作条。X 常用 @ 与浏览量默认开启，传播表现默认关闭。
  * [POS]: 统一处理 Chrome 与 Safari 的存储和消息接口。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -117,6 +117,9 @@ export async function loadSettings(): Promise<ExtSettings> {
         ? saved.tripleKeyDisabledDomains.filter((entry) => typeof entry === "string")
         : [],
       customShortcuts: normalizeCustomShortcuts(saved.customShortcuts),
+      xMentionsEnabled: saved.xMentionsEnabled !== false,
+      xViewCountsEnabled: saved.xViewCountsEnabled !== false,
+      xMomentumEnabled: saved.xMomentumEnabled === true,
     };
   } catch {
     return { ...DEFAULT_EXT_SETTINGS };
