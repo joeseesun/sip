@@ -1,6 +1,7 @@
 # extensions/sip-extension/src/lib/
 > L2 | Parent: ../../AGENTS.md
 
+xTools/: X（Twitter）增强。contacts.ts 纯逻辑通讯录与昵称 / 账号 / 备注 / 拼音检索；contactStore.ts 仅后台运行，串行落盘并用 pinyin-pro 生成检索串；dom.ts 读取登录账号、帖子与计数；viewCounts.ts 补显浏览量；momentum.ts 本机计算传播表现；mentionPicker.ts 发帖框 @ 选择器与经 X 粘贴处理插入；interactions.ts 在按钮翻转或回复框清空后才收录联系人。
 toolbarPin.ts: 读取 Chrome 固定状态。仅首装打开指南。跳过后首次成功使用时排入一次提醒。
 cloudTts.ts: 按服务生成单段请求。校验音频与下载地址。清除错误正文。
 cloudTtsStore.ts: 在扩展源 IndexedDB 保存各服务配置。后台逐段核对版本。

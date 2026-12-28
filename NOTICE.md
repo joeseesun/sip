@@ -20,6 +20,11 @@ Copyright © 2026 向阳乔木。Sip 自有代码按 [AGPL-3.0-only](LICENSE) �
 - [Joka 197c1fc](https://github.com/joeseesun/joka/tree/197c1fc65b9122d73fca1409db4b3b77f7887150) 的画布与主题用于金句海报。保留 [Joka](licenses/joka-MIT.txt) 和 [uqr](licenses/uqr-MIT.txt) 的 MIT 许可。Sip 调整了文字、标志和模板组合。
 - 本地转写动态库来自 transcribe.cpp 0.6.0（macOS arm64 与 Windows x64 cpu-vulkan 运行时均按需下载）。见 [transcribe.cpp、ggml、Silero VAD 和 miniz 声明](ext/sip-native/assets/transcribe-macos-arm64/NOTICES.txt)。模型权重另行下载，适用各自的模型条款。
 
+## 浏览器扩展
+
+- [pinyin-pro 3.29.5](https://github.com/zh-lx/pinyin-pro)（MIT）在扩展后台为 X 常用联系人的昵称和备注生成拼音检索串。
+- X 浏览量补显的接口响应解析与操作栏挂载改写自 [x-views 44483a3](https://github.com/luojiedev/x-views/tree/44483a3)（MIT）。常用 @ 插入与传播表现计算移植自[乔木 X 助手](https://github.com/joeseesun/qiaomu-x-helper)（MIT）。三份许可见 [extensions/sip-extension/public/x-tools-licenses.txt](extensions/sip-extension/public/x-tools-licenses.txt)。
+
 ## Pokka Mini
 
 [Pokka 1.0.8](https://github.com/bgub/pokka/tree/8d1840109ff64c155fb13db591c2fbba710257be) 的 Rust 推理引擎和按需下载的 [Mini 精简权重](https://huggingface.co/bgub/pokka/tree/b446ce463298e0b45565b8885c6ab5d74b5e141e/pokka-mini-web) 采用 Apache-2.0。见[许可与读音数据声明](licenses/pokka.txt)。上游使用 [Kyutai Mimi](https://huggingface.co/kyutai/mimi)（CC BY 4.0）。数据包保留 assets/LICENSES.md 与 voices/ATTRIBUTION.md。普通话来自 AISHELL-3 SSB0288，美式女声来自 Kyutai 3973，美式男声来自 LibriSpeech 5105，英式女声来自 VCTK p229。

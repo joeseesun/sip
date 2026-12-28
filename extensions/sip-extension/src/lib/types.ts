@@ -184,6 +184,12 @@ export interface ExtSettings {
   tripleKeyMap?: Partial<Record<"bilingual" | "companion" | "clip" | "vocab", string>>;
   tripleKeyDisabledDomains?: string[];
   customShortcuts?: Partial<Record<ShortcutActionId, string>>;
+  /** X 发帖和回复框的常用 @。默认开启。 */
+  xMentionsEnabled: boolean;
+  /** X 帖子操作栏补显浏览量。默认开启。 */
+  xViewCountsEnabled: boolean;
+  /** X 帖子时间旁的传播表现。默认关闭。 */
+  xMomentumEnabled: boolean;
 }
 
 export const DEFAULT_EXT_SETTINGS: ExtSettings = {
@@ -230,6 +236,9 @@ export const DEFAULT_EXT_SETTINGS: ExtSettings = {
   tripleKeyMap: { bilingual: "t", companion: "b", clip: "s", vocab: "h" },
   tripleKeyDisabledDomains: [],
   customShortcuts: {},
+  xMentionsEnabled: true,
+  xViewCountsEnabled: true,
+  xMomentumEnabled: false,
 };
 
 export interface VocabStats {

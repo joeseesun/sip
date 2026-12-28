@@ -1,6 +1,6 @@
 """
 [INPUT]: Chrome 生产包。可选 --changed / --only / --evidence / --workers / --all。
-[OUTPUT]: 多进程并行运行隔离 Chromium E2E 回归，默认仅失败截屏，输出耗时汇总表。
+[OUTPUT]: 多进程并行运行隔离 Chromium E2E 回归（含 X 增强夹具），默认仅失败截屏，输出耗时汇总表。
 [POS]: 全量 Chrome E2E 回归调度器，把串行冷启压缩到 1 轮并行时间。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 """
@@ -30,6 +30,7 @@ ALL_SUITES = [
     "selection_recovery",
     "selection_engine",
     "youtube",
+    "x_tools",
 ]
 
 SUITE_ARGS = {
@@ -45,6 +46,7 @@ SUITE_ARGS = {
     "selection_recovery": ("tests/selection_recovery_e2e.py", "cli_ext_ev"),
     "selection_engine": ("tests/selection_engine_e2e.py", "cli_ext_ev"),
     "youtube": ("tests/youtube_e2e.py", "cli_ext_ev"),
+    "x_tools": ("tests/x_tools_e2e.py", "cli_ext_ev"),
 }
 
 SHARED_CORE_FILES = {
@@ -107,6 +109,9 @@ def detect_changed_suites() -> tuple[list[str], str]:
             reasons.append(f)
         elif "bilingual" in f or "clip" in f or "highlight" in f or "webHighlighter" in f:
             selected.add("reading")
+            reasons.append(f)
+        elif "xTools" in f or "x-tools" in f or "x-hook" in f or "x_tools" in f:
+            selected.add("x_tools")
             reasons.append(f)
         elif any(k in f for k in ("youtube", "bilibili", "videoSubtitle", "videoTranscript", "caption")):
             selected.add("youtube")

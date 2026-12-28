@@ -1,12 +1,13 @@
 /**
  * [INPUT]: companionReading 提供与侧栏同步的排版控件。扩展本地设置、Sip 本机桥接状态、AI 模型目录、本机语音清单与云端 ASR、TTS 配置。
- * [OUTPUT]: 一键安装 NeuTTS，下载期间保留原有声音。 说明 Shift 选文翻译和操作条笔记、加工入口。双击单词翻译独立于拖选。区分悬停译图入口与右键操作。Safari 在设置内修改快捷键并分别说明网站与系统授权。区分视频整体缩放和逐行字号。渲染双栏设置页：支持乔木剪藏式可编辑三连击快捷键（默认 t/b/s/h）、Sip 桌面端式 AI 三分页（模型与 CLI + 拉取模型弹窗 / 6 场景分配 / 角色与排版）、ASR 弹窗与云端朗读服务选择。
+ * [OUTPUT]: 英语与网页工具分区挂载 X 分组（常用 @、浏览量、传播表现与常用联系人），#x-tools 直达该分组。一键安装 NeuTTS，下载期间保留原有声音。 说明 Shift 选文翻译和操作条笔记、加工入口。双击单词翻译独立于拖选。区分悬停译图入口与右键操作。Safari 在设置内修改快捷键并分别说明网站与系统授权。区分视频整体缩放和逐行字号。渲染双栏设置页：支持乔木剪藏式可编辑三连击快捷键（默认 t/b/s/h）、Sip 桌面端式 AI 三分页（模型与 CLI + 拉取模型弹窗 / 6 场景分配 / 角色与排版）、ASR 弹窗与云端朗读服务选择。
  * [POS]: 未安装的旧朗读模型按需展开。Sip 浏览器扩展独立设置页入口控制器。严禁原生 alert/confirm/prompt/title、左竖线、悬停抖动或 AI 闪烁星星图标。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { visibleOffline } from "../../lib/voiceClient.ts";
 import { safariExtension } from "../../lib/companionWindow.ts";
 import { bindCloudTts, cloudEnabled, loadTtsSettings, serviceRow } from "./cloudTtsSettings.ts";
+import { bindXTools, renderXTools } from "./xToolsSettings.ts";
 import {
   cbIcon,
   escapeHtml,
@@ -488,7 +489,9 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 function readInitialSection(): SectionId {
-  const h = location.hash.replace(/^#/, "") as SectionId;
+  const raw = location.hash.replace(/^#/, "");
+  // X 常用 @ 的「管理」入口直达英语与网页工具分区的 X 分组。
+  const h = (raw === "x-tools" ? "learning" : raw) as SectionId;
   const valid = new Set<SectionId>(["general", "sites", "companion", "prompts", "translation", "learning", "media", "about"]);
   return valid.has(h) ? h : "general";
 }
@@ -1602,6 +1605,7 @@ function renderLearning(): string {
         </div>
       </div>
     </div>
+    ${renderXTools(settings)}
   `;
 }
 
@@ -3287,6 +3291,7 @@ function bind(): void {
     void savePatch(patch);
   });
   bindCloudTts(app, settings.voiceRate ?? 1, render, showSaved);
+  bindXTools(app);
   app.querySelector("#toggleTtsModels")?.addEventListener("click", () => {
     showMoreTts = !showMoreTts;
     render();

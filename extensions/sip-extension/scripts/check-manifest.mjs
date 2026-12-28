@@ -60,6 +60,11 @@ if (browser === "chrome") {
   files.push("sidepanel.html", manifest.browser_action.default_popup, ...manifest.background.scripts, ...manifest.web_accessible_resources);
 }
 assert.ok(files.includes("yt-hook.js"));
+assert.ok(files.includes("x-hook.js"), "缺少 X 浏览量钩子");
+assert.ok(
+  manifest.content_scripts.some((entry) => entry.js?.some((file) => file.includes("x-tools")) && entry.matches.includes("*://x.com/*")),
+  "缺少 X 增强内容脚本",
+);
 for (const file of new Set(files)) {
   assert.ok(statSync(join(root, file)).isFile(), file);
 }

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Chrome 安装事件、浏览器命令、右键菜单和扩展页消息。
- * [OUTPUT]: 悬浮球直达网页工具设置。右键开关同步划词操作条与悬浮球。页面动作发往原标签。选文笔记和加工菜单仅打开来源页卡片。翻译或剪藏成功后标记一次性固定提醒。校验朗读消息来源。仅按已选配置合成。校验 YouTube 视频来源后导入单集，不启动听写。仅扩展弹窗可请求下载模型。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。按来源窗口复用 Safari 独立伴读窗。管理侧栏麦克风授权弹窗与设置跳转。
+ * [OUTPUT]: 悬浮球直达网页工具设置。右键开关同步划词操作条与悬浮球。页面动作发往原标签。选文笔记和加工菜单仅打开来源页卡片。翻译或剪藏成功后标记一次性固定提醒。校验朗读消息来源。仅按已选配置合成。校验 YouTube 视频来源后导入单集，不启动听写。仅扩展弹窗可请求下载模型。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。按来源窗口复用 Safari 独立伴读窗。管理侧栏麦克风授权弹窗与设置跳转。串行读写 X 常用 @ 通讯录。
  * [POS]: 分派内容脚本和扩展弹窗请求，复用本机桥接。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -84,6 +84,8 @@ import {
 import { youtubeWatchUrl, type ClipDocument, type ClipResult } from "../lib/clipReceipt.ts";
 import { getBrowserRuntime, loadSettings, saveSettings, watchSettings } from "../lib/storage.ts";
 import type { CapturedHighlightPayload, GlossaryEntry, QuickPromptItem, TranslatePersona, VocabIndexResponse } from "../lib/types";
+import type { XContactOp } from "../lib/xTools/contacts.ts";
+import { runContactOp } from "../lib/xTools/contactStore.ts";
 
 let vocabCache: { ts: number; data: VocabIndexResponse } | null = null;
 const VOCAB_CACHE_TTL_MS = 30_000;
@@ -772,8 +774,10 @@ async function handleMessage(
       // Safari 的站点权限需从网站设置调整。
     case "SIP_OPEN_OPTIONS_LEARNING":
     case "SIP_OPEN_OPTIONS_PROMPTS":
+    case "SIP_OPEN_OPTIONS_X":
     case "SIP_OPEN_OPTIONS_MEDIA": {
       const section = type === "SIP_OPEN_OPTIONS_LEARNING" ? "learning"
+        : type === "SIP_OPEN_OPTIONS_X" ? "x-tools"
         : type === "SIP_OPEN_OPTIONS_PROMPTS" ? "prompts" : "media";
       const url = getExtPageUrl(`options.html#${section}`);
       const createTab = getChromeExtApi().chrome?.tabs?.create ?? getChromeExtApi().browser?.tabs?.create;
@@ -808,6 +812,10 @@ async function handleMessage(
       );
     case "SIP_GET_SETTINGS":
       return await loadSettings();
+    case "SIP_X_CONTACTS": {
+      const { type: _type, ...op } = msg;
+      return { ok: true, data: await runContactOp(op as unknown as XContactOp) };
+    }
     case "SIP_SAVE_SETTINGS": {
       const patch = (msg.patch ?? {}) as Record<string, unknown>;
       const next = await saveSettings(patch);
