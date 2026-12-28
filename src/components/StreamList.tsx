@@ -1,9 +1,10 @@
 /**
- * [INPUT]: desktopFiles 提供本机文件操作文案。downloadEpisodeMedia 统一视频导出入口。savedCounts 提供各类收藏总数。visibleEpisodes 共用列表与键盘筛选。reloadFilteredStream 保留当前单集。listedUnreadIds 为菜单数量与操作提供同一范围。appStore 提供 visibleArticles 和 clearStreamSearch。study 保存待播队列。Popup 在根层显示菜单。SipTooltip 提供自定义图标悬停提示。SIP_ACCENT 提供品牌橙。MediaStreamDialogs 提供统一样式的音视频链接导入、单集重命名与本地删除弹窗。PlatformIcon、SocialAvatar、extractArticleThumbnail、extractArticleMediaFlags、resolveSocialMediaUrl 与 dedupeSocialSummary 渲染统一平台品牌图标、媒体微标、防盗链封面代理、摘要去重与多级缩略图。depends on nsh primitives, Input from "nsh/base", appStore signals/actions, formatters, Lucide icons, SipEmptyState, SipSpinner
+ * [INPUT]: PodcastCover 优先读取节目封面缓存。desktopFiles 提供本机文件操作文案。downloadEpisodeMedia 统一视频导出入口。savedCounts 提供各类收藏总数。visibleEpisodes 共用列表与键盘筛选。reloadFilteredStream 保留当前单集。listedUnreadIds 为菜单数量与操作提供同一范围。appStore 提供 visibleArticles 和 clearStreamSearch。study 保存待播队列。Popup 在根层显示菜单。SipTooltip 提供自定义图标悬停提示。SIP_ACCENT 提供品牌橙。MediaStreamDialogs 提供统一样式的音视频链接导入、单集重命名与本地删除弹窗。PlatformIcon、SocialAvatar、extractArticleThumbnail、extractArticleMediaFlags、resolveSocialMediaUrl 与 dedupeSocialSummary 渲染统一平台品牌图标、媒体微标、防盗链封面代理、摘要去重与多级缩略图。depends on nsh primitives, Input from "nsh/base", appStore signals/actions, formatters, Lucide icons, SipEmptyState, SipSpinner
  * [OUTPUT]: 列表菜单分开显示批量操作与导入入口。浅色信息流使用界面白底。 通过 appStore 记录全部订阅的筛选选择和重置。剪藏入口按列表净宽收起导入文字。空列表用等宽竖排操作。列表顶部采用方案 2 顶栏合一设计，计数与筛选图标收进顶栏，仅保留一条顶栏底线，移除下方多余分割横线（单频道直出卡片，多标签/筛选芯片/搜索框无边框轻浮）。收藏页按文章、音视频和可选 X 书签分栏。剪藏与导入收敛为「全部 | 文章 | 音视频」三栏分段控制，全部页混排文档与导入音视频并复用 `ArticleStreamRow`/`EpisodeStreamRow`，文章页在多目录时显示去重消歧的目录筛选芯片（默认剪藏目录标注「默认」），音视频页整合链接平台与本地文件筛选，顶栏 `+ 导入` 收口三种导入入口。文章与节目统一标题层级和当前行描边。恢复检索结果时不抢回输入焦点。专注时保留列表位置并释放输入焦点。搜索范围覆盖当前频道的全部本地内容。按可用宽度呈现列表。窄窗为系统窗口按钮留出空间。仅在目标条目离开视口时滚动。回车立即查找，清空后保留输入焦点。文章/动态/收藏/X书签与音视频节目列表统一采用原生虚拟 `<List>` 按视口绘制，滚到底部无感加载下一页（`loadOlderArticles` / `loadOlderEpisodes` / `loadOlderClips`），动态条目以矢量品牌图标、媒体微标、去重摘要、兼容紧凑/舒适模式的缩略图与轻文本附件呈现，仅在聚合「全部动态」顶栏轻量化展示发现博主按钮；音视频单集封面按视/音比例自适应并经 `resolveSocialMediaUrl` 代理与图标兜底；排序栏仅在支持推荐或 HN 排序时无底线轻浮展示。exports StreamList quiet Readwise-style triage column with custom icon tooltips, self-evident view customization drawer, and unified top header + filter popover
  * [POS]: Middle column of SipShell providing calm scannable reading/listening triage with progressive disclosure
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
+import { PodcastCover } from "./PodcastCover";
 import { desktopFiles } from "../utils/desktopFiles";
 import {enqueue,upNext} from "../store/study";
 import { Popup, popupAnchor } from "./Popup";
@@ -1419,7 +1420,7 @@ export function StreamList(props: { width?: number; sidebarInline?: boolean; hid
                               const isVideo = Boolean(ep()?.videoId);
                               const thumbW = isVideo ? (isCompact() ? 52 : 64) : (isCompact() ? 40 : 48);
                               const thumbH = isVideo ? (isCompact() ? 34 : 40) : (isCompact() ? 40 : 48);
-                              const coverSrc = resolveSocialMediaUrl(ep()?.cover, "image");
+                              const coverSrc = () => resolveSocialMediaUrl(ep()?.cover, "image");
                               return (
                                 <View
                                   class="relative rounded-lg overflow-hidden border border-border/80 bg-muted/70 items-center justify-center"
@@ -1430,9 +1431,9 @@ export function StreamList(props: { width?: number; sidebarInline?: boolean; hid
                                     size={15}
                                     class="text-muted-foreground/45"
                                   />
-                                  <If when={Boolean(coverSrc)}>
-                                    <Image
-                                      src={coverSrc}
+                                  <If when={Boolean(coverSrc())}>
+                                    <PodcastCover bypass={isVideo}
+                                      src={coverSrc()}
                                       class="absolute inset-0 object-cover"
                                       style={{ width: thumbW, height: thumbH }}
                                     />

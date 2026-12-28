@@ -166,8 +166,8 @@
     "folder": "Extract Sip to its own writable folder. Keep personal files outside the app folder."
   },
   "release0510": {
-    "folder": "Find existing Sip folders on Nutstore and choose the one your other devices use.",
-    "controls": "Automatic sync and Sync now are together. Review what will be uploaded before the first sync.",
+    "covers": "Cached podcast covers appear without waiting for the network when you switch shows or reopen Sip.",
+    "folder": "Find existing Sip folders on Nutstore and choose the one your other devices use. Automatic sync and Sync now are together. Review what will be uploaded before the first sync.",
     "receipt": "Reading positions sync first. See when another device receives them or test the connection with a sample position.",
     "voice": "Download NeuTTS Mini 1 in one click on compatible devices. Wei is the default offline voice. Pause and resume downloads. Paired browser extensions share the desktop model. Mixed Chinese and English passages switch pronunciation by language, including abbreviations, numbers and percentages.",
     "pokka": "Download Pokka Mini on desktop (about 143 MB). Switch automatically between Chinese and English or choose a Mandarin, US or UK voice. Other installed models stay visible."

@@ -219,7 +219,8 @@ WebDavSettings.tsx: 默认显示自动同步和立即同步。展开后可验证
 WebDavBrowserModal.tsx: 全局云端目录挑书弹窗，支持多级子文件夹钻取、本页筛选、单本「加入并阅读」与多选批量加入书架，兼容 WebDAV 与本机云盘文件夹。
 ArtControls.tsx: 卡片与海报共用字体、比例等控件。设置复用 ArtToggle 整行开关。SipSwitch 显示状态。
 
-FeedGroups.tsx: 导出 `resolveSiteFaviconUrl`（为 Newsletter/乔木精选/个人 RSS 解析站点 favicon）与 `SubscriptionMark`（首字彩色占位并在原生头像加载完成后无缝覆盖）、`openSubscriptionManager` 与预设状态；侧栏弹窗和设置页共用分组编辑器与全类型重命名/新建分组移入弹窗（`SubscriptionActionDialog`）。
+PodcastCover.tsx: 频道、单集、搜索和播放器共用封面。合并同址读取。未命中时交给 Image。
+FeedGroups.tsx: SubscriptionMark 为节目复用 PodcastCover。导出 `resolveSiteFaviconUrl`（为 Newsletter/乔木精选/个人 RSS 解析站点 favicon）与 `SubscriptionMark`（首字彩色占位并在原生头像加载完成后无缝覆盖）、`openSubscriptionManager` 与预设状态；侧栏弹窗和设置页共用分组编辑器与全类型重命名/新建分组移入弹窗（`SubscriptionActionDialog`）。
 
 PlaybackControls.tsx: 主窗口和桌面字幕共用静音与速率。SeekBar 禁用时禁止定位。拖动预览进度，松开定位。节目和朗读共用倍速浮层，分别保存选择。
 
