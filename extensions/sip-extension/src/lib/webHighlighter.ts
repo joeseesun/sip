@@ -1,6 +1,6 @@
 /**
  * [INPUT]: cardControls 提供共享控件样式。Sip 划线、原文节点和选区锚点。selectionSavedEdits 独立写回改译。
- * [OUTPUT]: 双语排版变化后重新定位划线。跳转提示、批注和译文编辑器跟随可见原文。
+ * [OUTPUT]: 双语排版变化后重新定位划线。仅在本页有划线时观察页面变动。跳转提示、批注和译文编辑器跟随可见原文。
  * [POS]: 页面内的阅读标注层，复用划词定位。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -83,6 +83,7 @@ export class WebHighlighter {
   private paintFrame: number | null = null;
   private cancelPendingJump: (() => void) | null = null;
   private syncSeq = 0;
+  private mutations: MutationObserver | null = null;
 
   constructor() {
     document.addEventListener(
@@ -97,7 +98,18 @@ export class WebHighlighter {
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape" && !ev.isComposing && !ev.defaultPrevented) this.dismissJump();
     });
-    const mutations = new MutationObserver((records) => {
+  }
+
+  // 只在有可绘制的划线时观察页面。多数网页没有划线，不必承担整页变动回调。
+  private syncObserver(): void {
+    const want = this.enabled && this.items.length > 0;
+    if (!want) {
+      this.mutations?.disconnect();
+      this.mutations = null;
+      return;
+    }
+    if (this.mutations) return;
+    this.mutations = new MutationObserver((records) => {
       if (!this.enabled || !this.items.length || this.paintFrame !== null) return;
       // 翻译会移动原文文本节点。浏览器的 Range 在节点移出旧父级时可能失效。
       if (this.painted.length === this.items.length && this.painted.every(isBound)) return;
@@ -110,7 +122,7 @@ export class WebHighlighter {
         this.paint();
       });
     });
-    mutations.observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+    this.mutations.observe(document.documentElement, { childList: true, characterData: true, subtree: true });
   }
 
   setEnabled(enabled: boolean): void {
@@ -326,6 +338,7 @@ export class WebHighlighter {
     this.dismissJump();
     if (this.paintFrame !== null) window.cancelAnimationFrame(this.paintFrame);
     this.paintFrame = null;
+    this.syncObserver();
   }
 
   paint(): number {
@@ -333,6 +346,7 @@ export class WebHighlighter {
       this.clear();
       return 0;
     }
+    this.syncObserver();
     const reg = getRegistry();
     const Ctor = getHighlightCtor();
     if (!reg || !Ctor) return 0;
