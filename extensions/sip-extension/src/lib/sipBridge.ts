@@ -1,7 +1,7 @@
 /**
  * [INPUT]: 浏览器本地连接设置和 Sip 回环 HTTP 服务。
  * [OUTPUT]: 按旧译文核对划线更新，保留批注。提供配对、翻译、学习和剪藏接口。握手后才标记已圈定的正文。按文章编号打开剪藏。
- * [POS]: 语音只发往本机。后台请求共用认证与重连。剪藏回执不向网页传递本机文件路径。
+ * [POS]: 语音只发往本机。后台请求共用认证与重连。握手和自动配对 4 秒超时。剪藏回执不向网页传递本机文件路径。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import type { ClipDocument, ClipResult } from "./clipReceipt.ts";
@@ -95,6 +95,9 @@ export function parsePairingCode(code: string): ParsedPairingCode | null {
   }
 }
 
+// 本机服务即时应答握手和配对。超时只防挂起的端口拖住所有请求。
+const HANDSHAKE_TIMEOUT_MS = 4000;
+
 export async function autoPair(baseUrl?: string): Promise<BridgeStatus> {
   const settings = await loadSettings();
   const candidates = [
@@ -112,6 +115,7 @@ export async function autoPair(baseUrl?: string): Promise<BridgeStatus> {
           "Content-Type": "application/json",
           "X-Sip-Extension": "1",
         },
+        signal: AbortSignal.timeout(HANDSHAKE_TIMEOUT_MS),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -217,7 +221,7 @@ export async function getBridgeStatus(): Promise<BridgeStatus> {
       protocolVersion?: number;
       capabilities?: string[];
       vocabStats?: BridgeStatus["vocabStats"];
-    }>("/api/ext/handshake", { method: "GET" }, true);
+    }>("/api/ext/handshake", { method: "GET", signal: AbortSignal.timeout(HANDSHAKE_TIMEOUT_MS) }, true);
     return {
       connected: Boolean(data.ok),
       bridgeUrl,
@@ -228,10 +232,11 @@ export async function getBridgeStatus(): Promise<BridgeStatus> {
       vocabStats: data.vocabStats,
     };
   } catch (e) {
+    const timedOut = e instanceof Error && e.name === "TimeoutError";
     return {
       connected: false,
       bridgeUrl,
-      error: e instanceof Error ? e.message : String(e),
+      error: timedOut ? "本机 Sip 响应超时，请确认 Sip 正在运行" : e instanceof Error ? e.message : String(e),
     };
   }
 }

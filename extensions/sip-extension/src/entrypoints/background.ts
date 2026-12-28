@@ -1,7 +1,7 @@
 /**
  * [INPUT]: Chrome 安装事件、浏览器命令、右键菜单和扩展页消息。
  * [OUTPUT]: 悬浮球直达网页工具设置。右键开关同步划词操作条与悬浮球。页面动作发往原标签。选文笔记和加工菜单仅打开来源页卡片。翻译或剪藏成功后标记一次性固定提醒。校验朗读消息来源。仅按已选配置合成。校验 YouTube 视频来源后导入单集，不启动听写。仅扩展弹窗可请求下载模型。划线译文和批注分开更新。剪藏和伴读抽屉跟随来源标签。Chrome 侧栏在浏览器手势内打开。单独广播划词引擎补丁。按来源窗口复用 Safari 独立伴读窗。管理侧栏麦克风授权弹窗与设置跳转。Chrome 按内容脚本请求把伴读抽屉分包注入到来源标签和框架。
- * [POS]: 分派内容脚本和扩展弹窗请求，复用本机桥接。
+ * [POS]: 分派内容脚本和扩展弹窗请求，复用本机桥接。多标签同时读取生词索引时共用一次请求。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { activeSource, createCompanionWindows, safariExtension } from "../lib/companionWindow.ts";
@@ -343,13 +343,31 @@ function storePendingQuote(tabId: number, url: string, quote: string, handoff?: 
   }
 }
 
+let vocabInflight: Promise<VocabIndexResponse> | null = null;
+let vocabGen = 0;
+
+function invalidateVocabCache(): void {
+  vocabCache = null;
+  vocabInflight = null;
+  vocabGen += 1;
+}
+
+// 多个标签同时加载时共用一次生词索引请求。写入生词后的迟到旧结果不进缓存。
 async function getVocabIndexCached(force = false): Promise<VocabIndexResponse> {
-  const now = Date.now();
-  if (!force && vocabCache && now - vocabCache.ts < VOCAB_CACHE_TTL_MS) {
+  if (!force && vocabCache && Date.now() - vocabCache.ts < VOCAB_CACHE_TTL_MS) {
     return vocabCache.data;
   }
-  const data = await routedVocabIndex(false);
-  vocabCache = { ts: now, data };
+  if (force) invalidateVocabCache();
+  const gen = vocabGen;
+  if (!vocabInflight) {
+    const p = routedVocabIndex(false);
+    vocabInflight = p;
+    void p.finally(() => {
+      if (vocabInflight === p) vocabInflight = null;
+    }).catch(() => {});
+  }
+  const data = await vocabInflight;
+  if (gen === vocabGen) vocabCache = { ts: Date.now(), data };
   return data;
 }
 
@@ -1143,28 +1161,28 @@ const selectionEngineOnly =
       return await getVocabIndexCached(Boolean(msg.force));
     case "SIP_VOCAB_ADD": {
       const res = await routedVocabAdd(msg as Parameters<typeof routedVocabAdd>[0]);
-      vocabCache = null;
+      invalidateVocabCache();
       invalidateBgWordLookup(typeof msg.word === "string" ? msg.word : undefined);
       void broadcastToTabs({ type: "SIP_VOCAB_UPDATED" });
       return res;
     }
     case "SIP_VOCAB_FAMILIARITY": {
       const res = await routedVocabFamiliarity(String(msg.id ?? ""), Number(msg.level ?? 1));
-      vocabCache = null;
+      invalidateVocabCache();
       invalidateBgWordLookup();
       void broadcastToTabs({ type: "SIP_VOCAB_UPDATED" });
       return res;
     }
     case "SIP_VOCAB_RATE": {
       const res = await rateVocabWord(String(msg.id ?? ""), Number(msg.grade ?? 3));
-      vocabCache = null;
+      invalidateVocabCache();
       invalidateBgWordLookup();
       void broadcastToTabs({ type: "SIP_VOCAB_UPDATED" });
       return res;
     }
     case "SIP_VOCAB_KNOWN": {
       const res = await routedVocabKnown(String(msg.word ?? ""));
-      vocabCache = null;
+      invalidateVocabCache();
       invalidateBgWordLookup(String(msg.word ?? ""));
       void broadcastToTabs({ type: "SIP_VOCAB_UPDATED" });
       return res;

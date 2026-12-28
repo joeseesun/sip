@@ -13,7 +13,7 @@ types.ts: 声明笔记、加工按钮及默认操作条顺序。Chrome 默认开
 shortcuts.ts: 以 KeyboardEvent.code 为主的跨平台快捷键规范化、录制解析、实时修饰键回显、Chrome 命令字符串解析、冲突检测、匹配、格式化与手动选键工具（保护 macOS Option 死键与 IME 组合态）。
 quickPrompts.ts: 与 Sip 桌面端一致的默认快捷提示词、清洗/分类/斜杠模糊检索/展开/离线合并与 local 存储订阅工具。
 storage.ts: 声明右键开关的选中与更新接口。双击单词翻译保留主动关闭值。Chrome 忽略旧版悬停译图值。Safari 保留旧偏好。旧偏好缺少三空格翻译时沿用开启。向已打开的伴读界面广播偏好变更。串行合并浏览器本地设置。忽略旧版自动保存的悬浮球默认值并规范划词操作条模式。统一运行时消息发送。
-sipBridge.ts: 握手支持 scopedClipV1 才传已选范围。语音请求限回环地址，不跟随重定向。按旧值更新划线译文。配对和认证 Sip 回环服务，调用学习与剪藏接口。剪藏按文章编号打开。
+sipBridge.ts: 握手和自动配对 4 秒超时。握手支持 scopedClipV1 才传已选范围。语音请求限回环地址，不跟随重定向。按旧值更新划线译文。配对和认证 Sip 回环服务，调用学习与剪藏接口。剪藏按文章编号打开。
 domainRules.ts: 规范域名并匹配站点开关。
 bilingualPage.ts: Shift 段落译文附加「记笔记」入口，按钮不写入译文。找出可译原文，优先翻译视口内段落。校验导航和原文变化后再写回译文。
 clipMetadata.ts: 校验文章网址和首发标记。多篇同页时排除其他署名，回退标题经 siteAdapters 清洗。
@@ -72,6 +72,6 @@ bilibiliCaptions.ts: 可靠抓取 B 站字幕轨道，拦截旧版 player/v2?bvi
 mediaProbe.ts: 识别小宇宙、TED、YouTube/B 站及通用网页直链音视频资源。
 chatImages.ts: 提取正文图片并执行等比压缩与超长图重叠切分（1280×1600）。
 tripleKey.ts: 可选单手三连击快捷键（默认关闭，默认 t/b/s/h 避开乔木剪藏 a/e/q/i），支持单键校验与自定义，排除输入框与 IME 组合态。
-standalone/: runtimeRouter 标明笔记保存在本机时的回执。Safari 为 OpenRouter 和 TokenDance 提供密钥入口。独立运行核心层（providers 支持 fetchedModels / oauth / llmClient 支持多协议拉取模型列表 / dict / localStore / markdownClip / cloudAsr 支持多配置增删并兼容旧版 / runtimeRouter 支持按场景路由），无 Sip 时按 OAuth → 主流 API → 折叠本机模型 → 显式授权免费翻译/离线词典/Markdown 剪藏优雅降级。
+standalone/: runtimeRouter 合并并发状态查询，标明笔记保存在本机时的回执。Safari 为 OpenRouter 和 TokenDance 提供密钥入口。独立运行核心层（providers 支持 fetchedModels / oauth / llmClient 支持多协议拉取模型列表 / dict / localStore / markdownClip / cloudAsr 支持多配置增删并兼容旧版 / runtimeRouter 支持按场景路由），无 Sip 时按 OAuth → 主流 API → 折叠本机模型 → 显式授权免费翻译/离线词典/Markdown 剪藏优雅降级。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md
