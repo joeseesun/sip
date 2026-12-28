@@ -43,7 +43,7 @@ tests/cloudTts.node.ts: 验证各服务的鉴权、请求、音频与错误边�
 tests/cloud_tts_e2e.py: 用回环接口验证试听、后台唤醒、正文、双语、选文和密钥隔离。
 tests/local_voice_e2e.py: 通过模拟任务验证无字幕启动、失败重试、取消和时间轴回填。
 tests/translationLayout.node.ts: 验证推文空行、网页换行、分批还原、缺译重试和笔记快照。
-tests/core.node.ts: 核对双击单词翻译默认开启和悬停译图的升级。覆盖新装和升级的悬浮球偏好、连接码、翻译、字幕、划词和域名规则。
+tests/core.node.ts: 核对双击单词翻译默认开启、悬停译图和三空格翻译的新装与升级默认。覆盖新装和升级的悬浮球偏好、连接码、翻译、字幕、划词和域名规则。
 tests/clip-benchmark/: [网页快照与剪藏回放](tests/clip-benchmark/AGENTS.md)。独立安装评测依赖。
 tests/siteAdapters.node.ts: 验证 X 两种帖子结构、元数据来源和连续回复。核对文章排版和外链清理。
 tests/passage.node.ts: 核对署名、正文、公式去重和整页裸代码。验证重复引文定位、路径大小写、保留原文链接和正文清理。
@@ -69,6 +69,6 @@ tests/selection_recovery_e2e.py: 提供翻译夹具。验证翻译断网和重�
 tests/selectionEngine.node.ts: 验证对比来源、选用译文、异步偏好写入与恢复。
 tests/selection_engine_e2e.py: 展开翻译设置。验证换译不重查、不改默认，并覆盖设置恢复和写入失败。
 tests/desktop_e2e.py: 回放 22 页并记录点击到回执的时间。验证扩展向桌面交付已选正文。MV3 轻按 Shift 后勾选双引擎、切换和手改译文。Rust 复核保存和改译后的同一划线与阅读位置。
-tests/reading_e2e.py: 核对译图开关持久化与右键消息。隔离 Chromium 运行真实 MV3。样文显式开启悬浮球。复核划线批注和译文摘录。
+tests/reading_e2e.py: 核对译图开关持久化与右键消息。轻按 Shift 不译段落，按住才译。隔离 Chromium 运行真实 MV3。样文显式开启悬浮球。复核划线批注和译文摘录。
 
 [PROTOCOL]: Update this header on change, then check AGENTS.md

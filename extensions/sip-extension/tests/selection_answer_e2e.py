@@ -125,9 +125,10 @@ def test_notes(page, worker, fixture, evidence):
     }""")
     paragraph = page.locator("#shift-paragraph")
     paragraph.hover()
-    page.keyboard.press("Shift")
+    page.keyboard.down("Shift")
     note_button = paragraph.get_by_role("button", name="给整段记笔记")
     expect(note_button).to_be_visible()
+    page.keyboard.up("Shift")
     assert note_button.evaluate("el => getComputedStyle(el, '::before').content") == '"记笔记"'
     note_button.click()
     expect(field).to_be_focused()

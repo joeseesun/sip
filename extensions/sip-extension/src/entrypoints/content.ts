@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 网页正文、浏览器选区、键鼠事件和本地偏好。
- * [OUTPUT]: 悬浮球可打开网页工具设置。右键临时打开操作条或按选文检索，不改变拖选偏好。固定时 Shift 只更新卡片。选区与 Shift 段落共用笔记卡。轻按 Shift 优先翻译选文。右键加工不预取译文。Chrome 双击单词独立查词。悬停设置只控制图片按钮。右键译图仍遵守网站开关。换页和网站停用时清除固定卡片。YouTube 视频按单集剪藏。剪藏优先使用站点已核对的摘要、正文范围与首发信息。核对来源后定位指定划线。划词操作条默认关闭，支持开启操作条或即刻译，并响应 Alt+T / Alt+Q / Alt+Enter 选区快捷键与伴读引用。按用户设置和本页临时选择挂载悬浮球。
+ * [OUTPUT]: 悬浮球可打开网页工具设置。右键临时打开操作条或按选文检索，不改变拖选偏好。固定时轻按 Shift 只更新卡片。选区与 Shift 段落共用笔记卡。轻按 Shift 翻译选文，无选区时按住 300 毫秒才翻译段落，横向滚轮和组合键取消。右键加工不预取译文。Chrome 双击单词独立查词。悬停设置只控制图片按钮。右键译图仍遵守网站开关。换页和网站停用时清除固定卡片。YouTube 视频按单集剪藏。剪藏优先使用站点已核对的摘要、正文范围与首发信息。核对来源后定位指定划线。划词操作条默认关闭，支持开启操作条或即刻译，并响应 Alt+T / Alt+Q / Alt+Enter 选区快捷键与伴读引用。按用户设置和本页临时选择挂载悬浮球。
  * [POS]: 页面入口。停用的网站不向伴读窗交付正文。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -659,13 +659,17 @@ export default defineContentScript({
       }, 90);
     });
 
-    // 轻按 Shift 优先翻译选文，否则翻译鼠标所在段落。Option/Alt 悬停查词。
+    // 轻按 Shift 翻译选文或为固定卡片换段。没有选区时按住 Shift 才翻译鼠标所在段落，
+    // 避免切换输入法的轻按误触。Option/Alt 悬停查词。
+    const SHIFT_HOLD_MS = 300;
     let hoverWordTimer: number | null = null;
     let lastHoverWord = "";
     let lastPointer: { x: number; y: number } | null = null;
     let shiftHoverTimer: number | null = null;
     let shiftPressTimer: number | null = null;
     let shiftForReading = false;
+    let shiftHeld = false;
+    let shiftTapFollows = false;
     let shiftSelection: {range: Range; at: number; url: string} | null = null;
     let lastShiftBlock: HTMLElement | null = null;
     const translatingShiftBlocks = new WeakSet<HTMLElement>();
@@ -675,6 +679,7 @@ export default defineContentScript({
       if (shiftPressTimer !== null) window.clearTimeout(shiftPressTimer);
       shiftHoverTimer = null;
       shiftPressTimer = null;
+      shiftHeld = false;
     }
 
     function translateHoveredParagraph(): void {
@@ -708,6 +713,8 @@ export default defineContentScript({
       if (target?.closest?.(".sip-ext-root")) return;
 
       if (shiftForReading && ev.shiftKey && !ev.buttons) {
+        // 未到按住时长前只记录鼠标位置，计时结束时按最新位置翻译。
+        if (!shiftHeld) return;
         if (shiftHoverTimer !== null) window.clearTimeout(shiftHoverTimer);
         shiftHoverTimer = window.setTimeout(() => {
           shiftHoverTimer = null;
@@ -780,11 +787,14 @@ export default defineContentScript({
         return;
       }
       shiftForReading = true;
-      // 短暂等待组合键的下一个按键。单独轻按会在松开时立即翻译。
+      // 固定卡片沿用轻按换段。普通段落需要按住，组合键的下一个按键会取消计时。
+      const tapToFollow = popover.pinnedForReading;
       shiftPressTimer = window.setTimeout(() => {
         shiftPressTimer = null;
+        shiftHeld = true;
         translateHoveredParagraph();
-      }, 75);
+      }, tapToFollow ? 75 : SHIFT_HOLD_MS);
+      shiftTapFollows = tapToFollow;
     });
 
     document.addEventListener("keyup", (ev) => {
@@ -804,7 +814,8 @@ export default defineContentScript({
           } else openFromSelection(MAX_ANCHORED_QUOTE);
         }
       }
-      if (shiftPressTimer !== null) translateHoveredParagraph();
+      if (shiftPressTimer !== null && shiftTapFollows) translateHoveredParagraph();
+      shiftTapFollows = false;
       shiftForReading = false;
       cancelShiftTimers();
       lastShiftBlock = null;
@@ -823,6 +834,13 @@ export default defineContentScript({
       lastShiftBlock = null;
     };
     document.documentElement.addEventListener("mouseleave", resetReadingPointer);
+    // Shift + 滚轮是横向滚动，按住期间滚动不算翻译手势。
+    document.addEventListener("wheel", () => {
+      if (shiftPressTimer !== null && !shiftTapFollows) {
+        shiftForReading = false;
+        cancelShiftTimers();
+      }
+    }, { capture: true, passive: true });
     window.addEventListener("blur", resetReadingPointer);
 
     // Global Sip Knowledge Spotlight (default Cmd/Ctrl+Shift+K, customizable in Options)

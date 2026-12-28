@@ -1,6 +1,6 @@
 /**
  * [INPUT]: Node 测试框架和扩展业务模块。
- * [OUTPUT]: 校验双击查词、悬停译图升级、悬浮球默认值、配对、翻译、字幕、划词与页面保护。
+ * [OUTPUT]: 校验双击查词、悬停译图升级、三空格翻译新装与升级默认、悬浮球默认值、配对、翻译、字幕、划词与页面保护。
  * [POS]: 独立执行浏览器扩展单测。文件名避开桌面 NSH 的用例发现规则。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -38,7 +38,7 @@ import { matchesDomain, normalizeHost, toggleDomainInList } from "../src/lib/dom
 import { computeReadabilityStats, detectPdfOrArxivUrl } from "../src/lib/readability.ts";
 import { parseGoogleGtxResponse } from "../src/lib/standaloneTranslate.ts";
 import { loadSettings, saveSettings } from "../src/lib/storage.ts";
-import type { VocabIndexItem } from "../src/lib/types.ts";
+import { DEFAULT_EXT_SETTINGS, type VocabIndexItem } from "../src/lib/types.ts";
 
 test("parsePairingCode validates loopback sip://connect URLs strictly", () => {
   const ok = parsePairingCode(
@@ -203,6 +203,34 @@ test("Chrome 仅接受新版悬停译图开关，保存其他偏好不意外开�
   assert.equal((await loadSettings()).showImageTranslateOnHover, true);
   await saveSettings({ showImageTranslateOnHover: false });
   assert.equal((await loadSettings()).showImageTranslateOnHover, false);
+});
+
+test("三空格翻译新装默认关闭，旧版偏好沿用开启", async (t) => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "chrome");
+  let stored: Record<string, unknown> = {};
+  const local = {
+    get: async () => stored,
+    set: async (data: Record<string, unknown>) => { stored = data; },
+  };
+  Object.defineProperty(globalThis, "chrome", { configurable: true, value: { storage: { local } } });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "chrome", original);
+    else Reflect.deleteProperty(globalThis, "chrome");
+  });
+
+  assert.equal(DEFAULT_EXT_SETTINGS.inputTranslateEnabled, false);
+  assert.equal((await loadSettings()).inputTranslateEnabled, false);
+  await saveSettings({ targetLang: "en" });
+  assert.equal((await loadSettings()).inputTranslateEnabled, false);
+
+  stored = { sip_ext_settings_v1: { targetLang: "ja" } };
+  assert.equal((await loadSettings()).inputTranslateEnabled, true);
+  stored = { sip_ext_settings_v1: { inputTranslateEnabled: true } };
+  assert.equal((await loadSettings()).inputTranslateEnabled, true);
+  await saveSettings({ inputTranslateEnabled: false });
+  assert.equal((await loadSettings()).inputTranslateEnabled, false);
+  stored = { sip_ext_settings_v1: { inputTranslateEnabled: "true" } };
+  assert.equal((await loadSettings()).inputTranslateEnabled, false);
 });
 
 test("划词操作条默认关闭，并规范未知取值", async (t) => {

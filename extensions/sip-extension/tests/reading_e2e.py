@@ -1,6 +1,6 @@
 """
 [INPUT]: 已构建的 Chrome MV3、Chromium 和可选的配对后测试路由。
-[OUTPUT]: 验证译图升级、开关与右键消息。显式打开悬浮球，核对划线的批注框、译文摘录、逐段翻译、连接重试和剪藏回执。
+[OUTPUT]: 验证译图升级、开关与右键消息。显式打开悬浮球，核对划线的批注框、译文摘录、轻按 Shift 不译段落而按住才译、连接重试和剪藏回执。
 [POS]: 使用临时浏览器配置和不转发请求的测试代理，完全隔离真实 Sip 与用户浏览器。
 [PROTOCOL]: Update this header on change, then check AGENTS.md
 
@@ -466,9 +466,13 @@ def test_shift_translation(page, fixture, evidence):
     page.keyboard.press("Control+Shift+ArrowRight")
     page.keyboard.press("Shift+Control+ArrowRight")
     page.evaluate("getSelection().removeAllRanges()")
+    # 切换输入法式的轻按不翻译段落。
+    page.keyboard.press("Shift")
+    page.wait_for_timeout(450)
+    expect(paragraph.locator(".sip-ext-tr")).to_have_count(0)
     assert fixture.translations[SHIFT_TEXT] == 0
 
-    # 键盘按下后保持鼠标静止。译文必须在松开 Shift 前出现。
+    # 按住 Shift 并保持鼠标静止。译文必须在松开 Shift 前出现。
     page.keyboard.down("Shift")
     try:
         expect(paragraph.locator(".sip-ext-tr")).to_have_text("合成段落译文。")
