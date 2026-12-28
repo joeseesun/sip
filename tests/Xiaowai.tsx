@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实主界面，进程内会话和固定的候鸟示例。
- * [OUTPUT]: 模拟缺失摘录，记录协作请求，不改其他整机测试使用的会话索引。
+ * [OUTPUT]: 模拟缺失摘录，模拟 Markdown 回执与本地存入对话，不改其他整机测试使用的会话索引。
  * [POS]: 小歪原生窗口测试。模型回执仅在本地生成。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -35,10 +35,17 @@ sipApi.xiaowaiWatch = async input => {
 };
 sipApi.xiaowaiTeam = async input => {
   await Storage.setItem("analysis", input.question);
+  await Storage.setItem("payload", JSON.stringify(input));
   return {
-    answer: input.context === sample.quote ? "有原句依据" : "仅收到问题",
-    workers: [{personaId:"shiba-editor",name:"柴主编",answer:"先看观测时间。"},
+    answer: input.context === sample.quote ? "- [观测记录](sip://open/media/bird123)" : "仅收到问题",
+    workers: [{personaId:"shiba-editor",name:"柴主编",answer:"| 观测年份 | 鸟种 |\n| --- | --- |\n| 2025 | 斑头雁 |"},
       {personaId:"capybara-zen",name:"卡皮巴拉",answer:"再看统计口径。"}],
   };
 };
+sipApi.appendAssistantTurn = async request => ({
+  ok: true, messages: [
+    { id:"u1", role:"user", content:request.userContent, createdAt:Date.now() },
+    { id:"a1", role:"assistant", content:request.assistantContent, createdAt:Date.now()+1 },
+  ]
+});
 mount(() => <Window id="main" title="小歪"><SipShell /></Window>);

@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 真实主界面与进程内独立会话。
- * [OUTPUT]: 验证小歪入口、推荐依据、分析确认、草稿隔离和常用助理返回。
+ * [OUTPUT]: 验证小歪入口、推荐依据、分析确认、摘录请求与保存前后 Markdown、草稿隔离和常用助理返回。
  * [POS]: 无需外部模型，覆盖普通助理未完成首次引导的情况。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -32,9 +32,19 @@ test("小歪单击打开独立对话，切换时保留草稿", async () => {
   await app.press("id:xiaowai-check-source");
   await app.waitFor("id:xiaowai-confirm");
   await app.press("id:xiaowai-confirm");
-  await app.waitFor("text:有原句依据");
+  await app.waitFor("id:xiaowai-answer");
+  const sent = JSON.parse(app.storage()["payload"]!);
+  expect(sent.context).toBe("观测记录显示，沿海湿地恢复后，越冬候鸟的种类逐年增加。");
+  expect(sent.articleId).toBe(undefined);
+  expect(app.shows("text:- [观测记录](sip://open/media/bird123)")).toBe(true);
   expect(app.storage()["analysis"]).toContain("哪些有依据，哪些是推测");
-  await app.press("id:xiaowai-cancel");
+  await app.press("id:xiaowai-workers");
+  expect(app.shows("id:chat-md-table-grid")).toBe(false);
+  expect(app.shows("id:chat-md-table-compact")).toBe(false);
+  await app.press("id:xiaowai-save");
+  await app.waitUntil(() => app.shows("id:chat-md-table-grid") || app.shows("id:chat-md-table-compact"));
+  expect(app.shows("text:斑头雁")).toBe(true);
+  expect(app.shows("id:xiaowai-task")).toBe(false);
   await app.type("id:ai-composer-input", "核实这篇的证据");
   await app.waitFor("id:xiaowai-delegate");
   await shot(app, "xiaowai");
