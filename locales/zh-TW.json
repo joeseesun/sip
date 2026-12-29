@@ -2179,7 +2179,20 @@
     "answerCorrect": "回答正確",
     "answerIncorrect": "再核對一下",
     "referenceAnswer": "參考答案",
-    "retry": "重答"
+    "retry": "重答",
+    "roleProbe": "摸底確認",
+    "rolePredict": "先猜一步",
+    "roleCheck": "檢驗理解",
+    "roleTransfer": "遷移小考",
+    "checkCollapsedBtn": "檢驗這一步",
+    "checkCollapsedHint": "讀完上方講解後點擊檢驗",
+    "reasoningPlaceholder": "一句話說說理由（可選）",
+    "confidenceSure": "很確定",
+    "confidenceUnsure": "不太確定",
+    "confidenceDontKnow": "不知道",
+    "submitToAssistant": "提交給助理",
+    "submittedToAssistant": "已提交給助理",
+    "openAnswerPlaceholder": "寫下你的預測或思路…"
   },
   "player": {
     "backToDetail": "回到播放詳情頁",

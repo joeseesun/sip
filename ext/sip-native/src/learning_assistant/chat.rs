@@ -271,6 +271,7 @@ pub(super) struct ModelTurn {
     pub max_picks: usize,
     pub ledger: refs::RefLedger,
     pub allow_actions: bool,
+    pub teach_active: bool,
 }
 
 // -- 交谈只读已有自述。实时账号和订阅快照由设置查询与档案刷新提供。 --
@@ -498,9 +499,16 @@ fn conversation(
         sys_parts.push(continuity::INVITATION.to_owned());
     }
     sys_parts.push(dialogue::CHAT.to_owned());
-    let ui_kinds = structured_ui::detect_structured_ui_intent(question, &[]);
-    if !ui_kinds.is_empty() {
-        sys_parts.push(structured_ui::build_structured_ui_prompt(&ui_kinds));
+    let teach_active = super::teach_flow::is_active(question, &messages);
+    if teach_active {
+        sys_parts.push(super::teach_flow::build_prompt(
+            super::teach_flow::is_new_entry(question),
+        ));
+    } else {
+        let ui_kinds = structured_ui::detect_structured_ui_intent(question, &[]);
+        if !ui_kinds.is_empty() {
+            sys_parts.push(structured_ui::build_structured_ui_prompt(&ui_kinds));
+        }
     }
 
     // 最近十六条保持原角色。相隔自然日时标明旧发言日期。
@@ -576,6 +584,7 @@ fn conversation(
     Ok(ModelTurn {
         memory_sources,
         allow_actions: true,
+        teach_active,
         sources: picks,
         system,
         messages: llm_msgs,
@@ -764,6 +773,7 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         max_picks,
         mut ledger,
         allow_actions,
+        teach_active,
     } = match study {
         Some(turn) => turn,
         None => conversation(
@@ -775,7 +785,7 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         )?,
     };
 
-    let predict = prediction::prepare(&mut system, payload);
+    let predict = !teach_active && prediction::prepare(&mut system, payload);
     let mut next = None;
     let mut executed_tools: Vec<AssistantToolCall> = Vec::new();
     let mut settings_patch_accum = serde_json::Map::new();

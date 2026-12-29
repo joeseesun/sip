@@ -45,6 +45,7 @@ mod preferences;
 mod profile;
 mod refs;
 mod structured_ui;
+mod teach_flow;
 #[cfg(test)]
 mod tests;
 mod tools;

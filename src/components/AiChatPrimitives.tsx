@@ -107,6 +107,7 @@ import {
 } from "../utils/imageArtifacts";
 import {
   filterSlashMenuItems,
+  MASTER_CONCEPT_ENTRY,
   parseSlashMenuQuery,
   type QuickPromptScope,
   type SlashMenuItem,
@@ -3119,9 +3120,35 @@ export function AiUnifiedComposer(props: {
     }
   });
 
+  function triggerMasterConcept() {
+    const existing = props.value().trim();
+    if (
+      existing &&
+      !/^\/学透(?:\s|$)/.test(existing) &&
+      !existing.startsWith("带我学透")
+    ) {
+      const prompt = `${MASTER_CONCEPT_ENTRY.prefix}${existing}`;
+      if (props.onPickPrompt) {
+        props.onChange("");
+        props.onPickPrompt(prompt);
+      } else {
+        props.onChange(prompt);
+        props.onSubmit();
+      }
+      return;
+    }
+    props.onChange(MASTER_CONCEPT_ENTRY.prefix);
+    localInputRef?.focus?.();
+  }
+
   function applySlashItem(item: SlashMenuItem, action: "execute" | "fill") {
     slashDismissedVal.set(null);
     slashSelectedIdx.set(0);
+    if (item.kind === "prompt" && item.id === MASTER_CONCEPT_ENTRY.id) {
+      props.onChange("");
+      triggerMasterConcept();
+      return;
+    }
     if (item.kind === "action") {
       props.onChange("");
       if (item.action === "multi_select_notes") {
@@ -3964,7 +3991,9 @@ export function AiUnifiedComposer(props: {
 
             {/* Lightning Quick Prompts Trigger */}
             <QuickPromptsPopover
+              scope={props.scope}
               disabled={props.busy}
+              onTriggerMasterConcept={triggerMasterConcept}
               onRunPrompt={(body) => {
                 if (props.onPickPrompt) {
                   props.onPickPrompt(body);

@@ -2179,7 +2179,20 @@
     "answerCorrect": "Correct",
     "answerIncorrect": "Needs review",
     "referenceAnswer": "Reference answer",
-    "retry": "Retry"
+    "retry": "Retry",
+    "roleProbe": "Check baseline",
+    "rolePredict": "Predict first",
+    "roleCheck": "Verify step",
+    "roleTransfer": "Transfer check",
+    "checkCollapsedBtn": "Verify this step",
+    "checkCollapsedHint": "Tap after reading the explanation above",
+    "reasoningPlaceholder": "One line on your reasoning (optional)",
+    "confidenceSure": "Sure",
+    "confidenceUnsure": "Unsure",
+    "confidenceDontKnow": "Don't know",
+    "submitToAssistant": "Submit to assistant",
+    "submittedToAssistant": "Submitted",
+    "openAnswerPlaceholder": "Write your prediction or reasoning…"
   },
   "player": {
     "backToDetail": "Open episode details",

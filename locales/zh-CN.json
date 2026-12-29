@@ -2179,7 +2179,20 @@
     "answerCorrect": "回答正确",
     "answerIncorrect": "再核对一下",
     "referenceAnswer": "参考答案",
-    "retry": "重答"
+    "retry": "重答",
+    "roleProbe": "摸底确认",
+    "rolePredict": "先猜一步",
+    "roleCheck": "检验理解",
+    "roleTransfer": "迁移小考",
+    "checkCollapsedBtn": "检验这一步",
+    "checkCollapsedHint": "读完上方讲解后点击检验",
+    "reasoningPlaceholder": "一句话说说理由（可选）",
+    "confidenceSure": "很确定",
+    "confidenceUnsure": "不太确定",
+    "confidenceDontKnow": "不知道",
+    "submitToAssistant": "提交给助理",
+    "submittedToAssistant": "已提交给助理",
+    "openAnswerPlaceholder": "写下你的预测或思路…"
   },
   "player": {
     "backToDetail": "回到播放详情页",

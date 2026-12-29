@@ -165,6 +165,7 @@ pub fn compact_sip_ui_for_context(content: &str) -> String {
     let mut fence_len = 0usize;
     let mut kind = String::new();
     let mut title = String::new();
+    let mut role = String::new();
     let mut items = 0usize;
 
     for line in content.lines() {
@@ -194,6 +195,7 @@ pub fn compact_sip_ui_for_context(content: &str) -> String {
                     fence_len = len;
                     kind = header.to_string();
                     title.clear();
+                    role.clear();
                     items = 0;
                     continue;
                 }
@@ -218,8 +220,13 @@ pub fn compact_sip_ui_for_context(content: &str) -> String {
                     in_sip_ui = false;
                     continue;
                 }
+                let role_tag = if role.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [role:{role}]")
+                };
                 out.push_str(&format!(
-                    "（曾展示结构化卡片：{label}，共 {} 项）",
+                    "（曾展示结构化卡片：{label}{role_tag}，共 {} 项）",
                     items.max(1)
                 ));
                 in_sip_ui = false;
@@ -232,6 +239,14 @@ pub fn compact_sip_ui_for_context(content: &str) -> String {
                 .or_else(|| trimmed.strip_prefix("title："))
             {
                 title = val.trim().to_string();
+            } else if let Some(val) = trimmed
+                .strip_prefix("role:")
+                .or_else(|| trimmed.strip_prefix("role："))
+            {
+                let v = val.trim().to_ascii_lowercase();
+                if matches!(v.as_str(), "probe" | "predict" | "check" | "transfer") {
+                    role = v;
+                }
             }
         }
     }
@@ -325,5 +340,13 @@ mod tests {
         assert!(!compacted.contains("cells: 高 | 低"));
         assert!(compacted.contains("先看结论。"));
         assert!(compacted.contains("你怎么看？"));
+    }
+
+    #[test]
+    fn compact_history_preserves_recall_role_marker() {
+        let msg = "```sip-ui recall\ntitle: 预测显存瓶颈\nrole: predict\nmode: choice\n---\nq: 下一步？\noptions: A | B\nanswer: 0\n```";
+        let compacted = compact_sip_ui_for_context(msg);
+        assert!(compacted.contains("曾展示结构化卡片：预测显存瓶颈 [role:predict]"));
+        assert!(!compacted.contains("options: A | B"));
     }
 }

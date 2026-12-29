@@ -368,6 +368,7 @@ pub(super) fn reflect(
         sources: vec![],
         max_picks: 0,
         allow_actions: false,
+        teach_active: false,
         ledger: Default::default(),
     }
 }

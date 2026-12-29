@@ -9,7 +9,25 @@ import { getSettingsWriteEpoch, sipApi } from "../api/client";
 import { unifiedSettings } from "../store/appStore";
 import type { ImageAspectRatio } from "./imageArtifacts";
 
-export type QuickPromptScope = "all" | "article" | "media" | "book";
+export type QuickPromptScope = "all" | "assistant" | "article" | "media" | "book";
+
+export const MASTER_CONCEPT_ENTRY = {
+  id: "builtin-master-concept",
+  title: "带我学透",
+  slash: "学透",
+  description: "先摸底、画路径、边猜边学，最后考考你",
+  prefix: "带我学透：",
+  keywords: "学透 带我学透 摸底 预测 推导 彻底学透 master learn deeply concept",
+} as const;
+
+/** Expands `/学透` or `/学透 <concept>` into the canonical "带我学透" prompt. */
+export function expandMasterConceptCommand(raw: string): string | null {
+  const trimmed = raw.trim();
+  const m = trimmed.match(/^\/学透(?:\s+([\s\S]+))?$/);
+  if (!m) return null;
+  const topic = (m[1] ?? "").trim();
+  return topic ? `${MASTER_CONCEPT_ENTRY.prefix}${topic}` : MASTER_CONCEPT_ENTRY.title;
+}
 
 export interface QuickPromptItem {
   id: string;
@@ -27,6 +45,7 @@ export const QUICK_PROMPT_SCOPES: ReadonlyArray<{
   label: string;
 }> = [
   { id: "all", label: "全部场景" },
+  { id: "assistant", label: "仅学习助理" },
   { id: "article", label: "仅文章" },
   { id: "media", label: "仅音视频" },
   { id: "book", label: "仅电子书" },
@@ -53,7 +72,7 @@ function sanitizeItem(raw: unknown): QuickPromptItem | null {
   const category = rawCat && !LEGACY_INTERNAL_CATEGORIES.has(rawCat) ? rawCat : undefined;
   const sc = r.scope;
   const scope: QuickPromptScope =
-    sc === "all" || sc === "article" || sc === "media" || sc === "book" ? sc : "all";
+    sc === "all" || sc === "assistant" || sc === "article" || sc === "media" || sc === "book" ? sc : "all";
   const slash =
     typeof r.slash === "string" && r.slash.trim()
       ? r.slash.trim().replace(/^\/+/, "").toLowerCase()
@@ -379,6 +398,27 @@ export function filterSlashMenuItems(
   }
 
   const scoredPrompts: Array<{ item: SlashMenuItem; score: number }> = [];
+  if (opts.scope === "assistant") {
+    const masterScore = scoreSlashMatch(
+      q,
+      MASTER_CONCEPT_ENTRY.slash,
+      MASTER_CONCEPT_ENTRY.title,
+      `${MASTER_CONCEPT_ENTRY.description} ${MASTER_CONCEPT_ENTRY.keywords}`
+    );
+    if (masterScore > 0) {
+      scoredPrompts.push({
+        item: {
+          kind: "prompt",
+          id: MASTER_CONCEPT_ENTRY.id,
+          slash: MASTER_CONCEPT_ENTRY.slash,
+          title: MASTER_CONCEPT_ENTRY.title,
+          description: MASTER_CONCEPT_ENTRY.description,
+          body: MASTER_CONCEPT_ENTRY.prefix,
+        },
+        score: masterScore + 5,
+      });
+    }
+  }
   for (const p of prompts) {
     const score = scoreSlashMatch(
       q,

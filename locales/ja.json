@@ -2179,7 +2179,20 @@
     "answerCorrect": "正解",
     "answerIncorrect": "もう一度確認",
     "referenceAnswer": "解答例",
-    "retry": "やり直す"
+    "retry": "やり直す",
+    "roleProbe": "前提の確認",
+    "rolePredict": "まず予想",
+    "roleCheck": "理解チェック",
+    "roleTransfer": "応用ミニテスト",
+    "checkCollapsedBtn": "このステップを確認",
+    "checkCollapsedHint": "上の解説を読み終えたら開く",
+    "reasoningPlaceholder": "理由を一言で（任意）",
+    "confidenceSure": "自信あり",
+    "confidenceUnsure": "少し不安",
+    "confidenceDontKnow": "わからない",
+    "submitToAssistant": "アシスタントに送る",
+    "submittedToAssistant": "送信済み",
+    "openAnswerPlaceholder": "予想や考えを入力…"
   },
   "player": {
     "backToDetail": "エピソード詳細に戻る",

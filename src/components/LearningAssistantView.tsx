@@ -106,6 +106,7 @@ import { assistantImageSource } from "../utils/assistantImage";
 import { bindAssistantNav, inXiaowai, openLearningAssistant } from "../store/assistant";
 import { cancelTeam, startTeam, task, xiaowaiItem } from "../store/xiaowai";
 import { XiaowaiPanel } from "./XiaowaiPanel";
+import { expandMasterConceptCommand, expandSlashQuickPrompt } from "../utils/quickPrompts";
 import { AssistantSessionsMenu } from "./AssistantSessionsMenu";
 import { SipButton } from "./SipButton";
 import { SipSegmentedControl } from "./SipChrome";
@@ -460,13 +461,16 @@ export function LearningAssistantView() {
   }
 
   async function submitPrompt(override?: string, intent?: "five" | "compare" | AssistantStudy) {
-    const rawQ = (override ?? draft()).trim();
-    if (!rawQ || assistantBusy() || switchingSession()) return;
-    if (inXiaowai() && !override && /^\/(?:team|协作|協作)\s+./i.test(rawQ)) {
+    const inputQ = (override ?? draft()).trim();
+    if (!inputQ || assistantBusy() || switchingSession()) return;
+    if (inXiaowai() && !override && /^\/(?:team|协作|協作)\s+./i.test(inputQ)) {
       if (task()) { notify(t("xiaowai.pending")); return; }
       delegateDraft();
       return;
     }
+    const rawQ = override
+      ? inputQ
+      : expandMasterConceptCommand(inputQ) ?? expandSlashQuickPrompt(inputQ, "assistant") ?? inputQ;
     const attached = override ? null : assistantAttachedQuote();
     const q = attached ? formatQuotedFollowUp(attached, rawQ) : rawQ;
     const image = intent || (!override && textOnly() && composerMode() === "ask")
@@ -1323,7 +1327,7 @@ export function LearningAssistantView() {
             attachedQuote={() => assistantAttachedQuote()}
             onClearQuote={() => assistantAttachedQuote.set(null)}
             voiceTarget={() => needsOnboarding() || findOpen() || assistantMemoryModalOpen() || assistantPersonaModalOpen() || previewTarget() ? "" : assistantSessionId() + ":" + activeAssistantPersona().id}
-            scope="all"
+            scope="assistant"
             value={() => draft()}
             onChange={(v) => {
               if (v && v !== draft()) dismissAssistantPrediction();

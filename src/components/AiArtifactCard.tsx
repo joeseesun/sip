@@ -92,6 +92,7 @@ export interface AiArtifactCardProps {
   onOpenSourceIndex?: (sourceIndex: number) => void;
   onLinkPress?: (event: { url: string }) => void;
   onDiscussItem?: (prompt: string, sourceQuote?: string) => void;
+  discussDisabled?: () => boolean;
   onImagePress?: (event: { image: { src: string } }) => void;
   onEditVideo?: VideoEditHandler;
   onOpenImageRedraw?: (image: AiImageArtifactData) => void;
@@ -110,6 +111,7 @@ export function AiArtifactCard(props: AiArtifactCardProps) {
         onOpenSourceIndex={props.onOpenSourceIndex}
         onLinkPress={props.onLinkPress}
         onDiscussItem={props.onDiscussItem}
+        discussDisabled={props.discussDisabled}
       />
     );
   }
@@ -539,6 +541,7 @@ export interface AiArtifactMessageProps {
   onSeekSeconds?: (seconds: number) => void;
   onOpenSourceIndex?: (sourceIndex: number) => void;
   onDiscussItem?: (prompt: string, sourceQuote?: string) => void;
+  discussDisabled?: () => boolean;
   onEditVideo?: VideoEditHandler;
   onOpenImageRedraw?: (image: AiImageArtifactData) => void;
   onImageToVideo?: (image: AiImageArtifactData) => void;
@@ -773,6 +776,7 @@ export function AiArtifactMessage(props: AiArtifactMessageProps) {
                 onOpenSourceIndex={props.onOpenSourceIndex}
                 onLinkPress={props.onLinkPress}
                 onDiscussItem={props.onDiscussItem}
+                discussDisabled={props.discussDisabled}
                 onImagePress={openImage}
                 onEditVideo={props.onEditVideo}
                 onOpenImageRedraw={props.onOpenImageRedraw}

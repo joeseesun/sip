@@ -10,8 +10,10 @@ import { detectImageIntent } from "../src/components/AiChatPrimitives";
 import { resolveProviderEfforts } from "../src/components/BrandIcon";
 import {
   DEFAULT_QUICK_PROMPTS,
+  expandMasterConceptCommand,
   expandSlashQuickPrompt,
   filterQuickPrompts,
+  filterSlashMenuItems,
   listQuickPromptCategories,
 } from "../src/utils/quickPrompts";
 
@@ -36,6 +38,21 @@ test("quickPrompts 默认不强制分类，支持用户自定义分类筛选与 
   expect(expandSlashQuickPrompt("/feynman")).toContain("费曼学习法");
   expect(expandSlashQuickPrompt("/redteam 重点看商业模式")).toContain("补充要求：重点看商业模式");
   expect(expandSlashQuickPrompt("/画图 一只小狗")).toBeNull();
+  expect(expandMasterConceptCommand("/学透 KV Cache")).toBe("带我学透：KV Cache");
+  expect(expandMasterConceptCommand("/学透")).toBe("带我学透");
+  expect(expandMasterConceptCommand("/feynman")).toBeNull();
+  expect(
+    filterSlashMenuItems("学透", { scope: "assistant", itemsOverride: DEFAULT_QUICK_PROMPTS }).some(
+      (item) => item.id === "builtin-master-concept"
+    )
+  ).toBe(true);
+  for (const sc of ["article", "media", "book", "all"] as const) {
+    expect(
+      filterSlashMenuItems("学透", { scope: sc, itemsOverride: DEFAULT_QUICK_PROMPTS }).some(
+        (item) => item.id === "builtin-master-concept"
+      )
+    ).toBe(false);
+  }
 });
 
 test("detectImageIntent 精准识别自然语言生图、图文并茂配图，并排除文本总结与原理提问", () => {

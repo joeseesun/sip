@@ -534,6 +534,7 @@ export function AssistantConversation(props: {
                 preview: Boolean(msg.interruption),
               }}
               onDiscussItem={(prompt) => props.onDiscuss(prompt)}
+              discussDisabled={() => assistantBusy()}
               onOpenImageRedraw={props.onOpenImageRedraw}
               onSelectionChange={props.onSelectionChange}
               onLinkPress={({ url }) => {

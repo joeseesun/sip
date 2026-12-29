@@ -35,7 +35,7 @@ impl Prompt {
             .all(|(s, n)| !s.trim().is_empty() && s.chars().count() <= n)
             && self.slash.chars().count() <= 40
             && self.category.chars().count() <= 40
-            && matches!(self.scope.as_str(), "all" | "book" | "article" | "media")
+            && matches!(self.scope.as_str(), "all" | "assistant" | "book" | "article" | "media")
     }
 }
 

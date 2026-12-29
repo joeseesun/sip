@@ -15,6 +15,7 @@ import {
 import {
   filterQuickPrompts,
   listQuickPromptCategories,
+  MASTER_CONCEPT_ENTRY,
   readQuickPrompts,
   refreshQuickPromptsFromBackend,
   upsertQuickPrompt,
@@ -23,6 +24,7 @@ import {
 } from "../utils/quickPrompts";
 import { SIP_ACCENT } from "../utils/tokens";
 import {
+  GraduationCap,
   Ico,
   PenLine,
   Plus,
@@ -40,6 +42,7 @@ export function QuickPromptsPopover(props: {
   disabled?: () => boolean;
   onRunPrompt: (promptBody: string) => void;
   onFillPrompt?: (promptBody: string) => void;
+  onTriggerMasterConcept?: () => void;
 }) {
   const anchor = popupAnchor();
   const open = signal(false);
@@ -78,6 +81,26 @@ export function QuickPromptsPopover(props: {
       query: query(),
     })
   );
+
+  const showMasterConcept = computed(() => {
+    if (props.scope !== "assistant" || activeCat() !== "all") return false;
+    const q = query().trim().toLowerCase();
+    if (!q) return true;
+    return `${MASTER_CONCEPT_ENTRY.title} ${MASTER_CONCEPT_ENTRY.slash} ${MASTER_CONCEPT_ENTRY.description} ${MASTER_CONCEPT_ENTRY.keywords}`
+      .toLowerCase()
+      .includes(q);
+  });
+
+  function triggerMasterConcept() {
+    close();
+    if (props.onTriggerMasterConcept) {
+      props.onTriggerMasterConcept();
+    } else if (props.onFillPrompt) {
+      props.onFillPrompt(MASTER_CONCEPT_ENTRY.prefix);
+    } else {
+      props.onRunPrompt(MASTER_CONCEPT_ENTRY.prefix);
+    }
+  }
 
   function runItem(item: QuickPromptItem) {
     close();
@@ -334,8 +357,42 @@ export function QuickPromptsPopover(props: {
 
               {/* Airy Prompt List */}
               <Scroll style={{ maxHeight: 280 }} contentClass="p-2 gap-1">
+                <If when={showMasterConcept()}>
+                  <View
+                    testID="quick-prompt-master-concept"
+                    onPress={triggerMasterConcept}
+                    role="button"
+                    style={{ cursor: "pointer" }}
+                    class="flex-row items-center gap-2.5 rounded-xl border border-sip-dot/25 bg-sip-dot/[0.06] hover:bg-sip-dot/[0.11] px-3 py-2.5 active:opacity-80"
+                  >
+                    <View
+                      class="w-7 h-7 rounded-lg items-center justify-center shrink-0"
+                      style={{ backgroundColor: "rgba(212, 99, 30, 0.14)" }}
+                    >
+                      <Ico icon={GraduationCap} size={14} class={SIP_ACCENT.icon} />
+                    </View>
+                    <View class="flex-1 min-w-0 gap-0.5">
+                      <View class="flex-row items-center gap-1.5">
+                        <Text class="text-[12.5px] font-semibold text-foreground">
+                          {MASTER_CONCEPT_ENTRY.title}
+                        </Text>
+                        <View
+                          class="flex-row items-center justify-center rounded bg-card/80 px-1.5"
+                          style={{ height: 17, flexShrink: 0 }}
+                        >
+                          <Text class="text-[10px] leading-[12px] font-mono text-muted-foreground">
+                            /{MASTER_CONCEPT_ENTRY.slash}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text class="line-clamp-1 text-[11px] text-muted-foreground">
+                        {MASTER_CONCEPT_ENTRY.description}
+                      </Text>
+                    </View>
+                  </View>
+                </If>
                 <If
-                  when={visiblePrompts().length > 0}
+                  when={visiblePrompts().length > 0 || showMasterConcept()}
                   else={
                     <View class="py-8 px-4 items-center gap-1.5">
                       <Text class="text-[12px] text-muted-foreground">没有匹配的快捷指令</Text>

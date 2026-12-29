@@ -37,6 +37,7 @@ import { SipButton } from "./SipButton";
 
 const SCOPE_LABEL: Record<QuickPromptScope, string> = {
   all: "全场景",
+  assistant: "仅学习助理",
   article: "仅文章",
   media: "仅音视频",
   book: "仅电子书",

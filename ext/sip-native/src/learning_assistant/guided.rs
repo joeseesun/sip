@@ -409,6 +409,7 @@ pub(super) fn prepare(
     Ok(Some(ModelTurn {
         memory_sources:vec![super::recall::Source::section("study")],
         allow_actions: false,
+        teach_active: false,
         system,
         sources,
         messages: vec![llm::Message {

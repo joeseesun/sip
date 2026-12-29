@@ -73,6 +73,18 @@ export function summarizeBuiltInPrompt(raw: string): BuiltInPromptSummary | null
   const text = (raw || "").trim();
   if (!text) return null;
 
+  if (text.startsWith("[学透作答]")) {
+    const stageMatch = text.match(/^\[学透作答\]\s*阶段[:：]\s*(probe|predict|check|transfer)/i);
+    const stageLabels: Record<string, string> = {
+      probe: "摸底作答",
+      predict: "预测作答",
+      check: "检验作答",
+      transfer: "迁移小考作答",
+    };
+    const stageKey = stageMatch?.[1]?.toLowerCase() ?? "";
+    return { label: stageLabels[stageKey] || "已提交作答", icon: GraduationCap };
+  }
+
   // 1. Structural / multimodal built-in prompts (works across wording tweaks)
   if (
     text.includes("```artifact") &&
@@ -193,6 +205,9 @@ export function AiUserMessageBubble(props: {
       : { fontSize: fontSize(), lineHeight: lineHeight() };
   };
 
+  const cleanedDisplayText = () =>
+    props.content().replace(/^\[学透作答\](?:\s*阶段[:：]\s*(?:probe|predict|check|transfer))?\s*/i, "").trim() || props.content();
+
   return (
     <View
       class={hasQuote() ? "self-stretch gap-1" : "self-end items-end max-w-[90%] gap-1"}
@@ -303,7 +318,7 @@ export function AiUserMessageBubble(props: {
               <If when={expanded()}>
                 <View selectable class="rounded-lg bg-background/70 border border-border/60 px-2.5 py-2">
                   <Text class="text-[11.5px] leading-[17px] text-muted-foreground">
-                    {props.content()}
+                    {cleanedDisplayText()}
                   </Text>
                 </View>
               </If>
