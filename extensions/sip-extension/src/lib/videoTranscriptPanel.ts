@@ -464,10 +464,35 @@ export class VideoTranscriptPanel {
       this.userScrolledAt = Date.now();
     });
 
-    if (visible.length === 0) {
-      listEl.innerHTML = `<div class="empty">${this.cues.length === 0 ? "暂未捕获到字幕轨道，请开启视频原生 CC 字幕后刷新" : "没有匹配的字幕句子"}</div>`;
-    } else {
-      for (const { cue, idx } of visible) {
+    const renderListAndHeader = () => {
+      const curVisible = this.getVisibleEntries();
+      const curFiltered = Boolean(this.searchQuery.trim() || this.onlyVocab);
+      const curCopyDisabled = curVisible.length === 0;
+      const curCopyLabel =
+        this.copyState === "copied"
+          ? "已复制"
+          : this.copyState === "error"
+            ? "复制失败"
+            : curFiltered
+              ? `复制字幕 (${curVisible.length})`
+              : "复制字幕";
+      const countEl = panel.querySelector<HTMLElement>(".count");
+      if (countEl) countEl.textContent = `${curVisible.length}/${this.cues.length}`;
+      const copyBtn = panel.querySelector<HTMLButtonElement>("[data-act='copy']");
+      if (copyBtn) {
+        copyBtn.disabled = curCopyDisabled;
+        const labelSpan = copyBtn.querySelector("span");
+        if (labelSpan) labelSpan.textContent = curCopyLabel;
+      }
+      const copyCaret = panel.querySelector<HTMLButtonElement>("[data-act='copy-menu']");
+      if (copyCaret) copyCaret.disabled = curCopyDisabled;
+
+      listEl.innerHTML = "";
+      if (curVisible.length === 0) {
+        listEl.innerHTML = `<div class="empty">${this.cues.length === 0 ? "暂未捕获到字幕轨道，请开启视频原生 CC 字幕后刷新" : "没有匹配的字幕句子"}</div>`;
+        return;
+      }
+      for (const { cue, idx } of curVisible) {
         const row = document.createElement("div");
         row.className = idx === this.activeIdx ? "cue-row active" : "cue-row";
         row.dataset.idx = String(idx);
@@ -531,7 +556,8 @@ export class VideoTranscriptPanel {
         });
         listEl.appendChild(row);
       }
-    }
+    };
+    renderListAndHeader();
 
     panel.querySelector("[data-act='close']")?.addEventListener("click", () => this.close());
     panel.querySelector("[data-act='open-companion']")?.addEventListener("click", () => {
@@ -548,7 +574,7 @@ export class VideoTranscriptPanel {
       cur?.scrollIntoView({ block: "center", behavior: "smooth" });
     });
     panel.querySelector("[data-act='copy']")?.addEventListener("click", () => {
-      void this.copyCues(visible.map((entry) => entry.cue));
+      void this.copyCues(this.getVisibleEntries().map((entry) => entry.cue));
     });
     panel.querySelector("[data-act='copy-menu']")?.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -561,21 +587,29 @@ export class VideoTranscriptPanel {
         const fmt = btn.dataset.copyFmt as TranscriptCopyFormat | undefined;
         if (fmt) this.copyFormat = fmt;
         this.copyMenuOpen = false;
-        void this.copyCues(visible.map((entry) => entry.cue));
+        void this.copyCues(this.getVisibleEntries().map((entry) => entry.cue));
       });
     });
 
     const search = panel.querySelector<HTMLInputElement>(".search");
-    search?.addEventListener("input", () => {
-      this.searchQuery = search.value;
-      const pos = search.selectionStart ?? this.searchQuery.length;
-      this.render();
-      const nextInput = this.shadow?.querySelector<HTMLInputElement>(".search");
-      if (nextInput) {
-        nextInput.focus();
-        nextInput.setSelectionRange(pos, pos);
-      }
-    });
+    if (search) {
+      let composing = false;
+      const applySearch = () => {
+        this.searchQuery = search.value;
+        renderListAndHeader();
+      };
+      search.addEventListener("compositionstart", () => {
+        composing = true;
+      });
+      search.addEventListener("compositionend", () => {
+        composing = false;
+        applySearch();
+      });
+      search.addEventListener("input", (ev) => {
+        if (composing || (ev as InputEvent).isComposing) return;
+        applySearch();
+      });
+    }
 
     shadow.appendChild(panel);
     if (prevScrollTop > 0) listEl.scrollTop = prevScrollTop;

@@ -2042,14 +2042,70 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     `;
   }
 
+  function renderSlashListHtml(): string {
+    const list = currentSlashPrompts();
+    const clampedIdx = list.length ? Math.min(Math.max(slashActiveIdx, 0), list.length - 1) : 0;
+    slashActiveIdx = clampedIdx;
+    return list.length === 0
+      ? `<div class="cb-muted" style="padding:14px 8px;text-align:center;">没有匹配的提示词，点击右上角「+ 新建」添加。</div>`
+      : list
+          .map(
+            (qp, i) => `<div class="cb-slash-row ${i === clampedIdx ? "kbd-active" : ""}" data-slash-idx="${i}">
+              <button type="button" class="cb-slash-row-main" data-slash-send="${escapeHtml(qp.body)}">
+                <span class="cb-slash-row-top">
+                  <strong>${escapeHtml(qp.title)}</strong>
+                  ${qp.slash ? `<span class="cb-slash-code">/${escapeHtml(qp.slash)}</span>` : ""}
+                </span>
+                <span class="cb-slash-row-sub">${escapeHtml(qp.body.replace(/\s+/g, " ").trim())}</span>
+              </button>
+              <button type="button" class="cb-slash-fill" data-slash-fill="${escapeHtml(qp.body)}" data-tip="填入输入框编辑" data-tip-align="end" aria-label="填入输入框编辑">${cbIcon("penLine", 12)}</button>
+            </div>`,
+          )
+          .join("");
+  }
+
+  function renderModelListHtml(): string {
+    const filtered = catalogOptions.filter((it) => {
+      if (railFilter !== "all" && it.kind !== railFilter) return false;
+      if (modelSearch.trim()) {
+        const kw = modelSearch.toLowerCase();
+        return `${it.label} ${it.group} ${it.note} ${it.model}`.toLowerCase().includes(kw);
+      }
+      return true;
+    });
+    const groups: Array<{ name: string; items: CatalogOption[] }> = [];
+    for (const it of filtered) {
+      let g = groups.find((x) => x.name === it.group);
+      if (!g) {
+        g = { name: it.group, items: [] };
+        groups.push(g);
+      }
+      g.items.push(it);
+    }
+    return groups.length
+      ? groups
+          .map(
+            (g) => `<div class="cb-group-lbl">${escapeHtml(g.name)}</div>${g.items
+              .map(
+                (it) => `<button type="button" class="cb-mrow ${selectedModelKey === it.key ? "active" : ""}" data-pick-model="${escapeHtml(it.key)}">
+                  <div class="cb-col" style="min-width:0;">
+                    <strong class="cb-truncate" style="font-size:11.5px;">${escapeHtml(it.label)}</strong>
+                    <span class="cb-muted-2 cb-truncate">${escapeHtml(it.note)}</span>
+                  </div>
+                  ${selectedModelKey === it.key ? cbIcon("check", 13) : ""}
+                </button>`,
+              )
+              .join("")}`,
+          )
+          .join("")
+      : `<div class="cb-muted" style="padding:16px 8px;text-align:center;">${catalog?.ok ? "无匹配项" : "请确认 Sip 桌面端已启动且为最新版"}</div>`;
+  }
+
   function renderModal(): string {
     if (!modal) return "";
     if (modal === "slash") {
       const cats = listQuickPromptCategories(quickPrompts);
       if (slashCat !== "all" && !cats.includes(slashCat)) slashCat = "all";
-      const list = currentSlashPrompts();
-      const clampedIdx = list.length ? Math.min(Math.max(slashActiveIdx, 0), list.length - 1) : 0;
-      slashActiveIdx = clampedIdx;
       const syncTitle = quickPromptsSynced ? "已与本机 Sip 同步" : "离线缓存 · 连接 Sip 后自动同步";
 
       return `<div class="cb-slash-menu" role="dialog" aria-label="快捷提示词">
@@ -2083,7 +2139,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
                   ? `<div class="cb-slash-search">
                       ${cbIcon("search", 12)}
                       <input id="cbSlashSearch" placeholder="搜索提示词或短词…" value="${escapeHtml(slashQuery)}" />
-                      ${slashQuery ? `<button type="button" class="cb-icon-btn" style="width:18px;height:18px;" data-act="slash-clear-q" aria-label="清除搜索">${cbIcon("x", 10)}</button>` : ""}
+                      <button type="button" class="cb-icon-btn" style="width:18px;height:18px;" data-act="slash-clear-q" aria-label="清除搜索" ${slashQuery ? "" : "hidden"}>${cbIcon("x", 10)}</button>
                     </div>`
                   : ""
               }
@@ -2096,24 +2152,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
                   : ""
               }
               <div class="cb-slash-list">
-                ${
-                  list.length === 0
-                    ? `<div class="cb-muted" style="padding:14px 8px;text-align:center;">没有匹配的提示词，点击右上角「+ 新建」添加。</div>`
-                    : list
-                        .map(
-                          (qp, i) => `<div class="cb-slash-row ${i === clampedIdx ? "kbd-active" : ""}" data-slash-idx="${i}">
-                            <button type="button" class="cb-slash-row-main" data-slash-send="${escapeHtml(qp.body)}">
-                              <span class="cb-slash-row-top">
-                                <strong>${escapeHtml(qp.title)}</strong>
-                                ${qp.slash ? `<span class="cb-slash-code">/${escapeHtml(qp.slash)}</span>` : ""}
-                              </span>
-                              <span class="cb-slash-row-sub">${escapeHtml(qp.body.replace(/\s+/g, " ").trim())}</span>
-                            </button>
-                            <button type="button" class="cb-slash-fill" data-slash-fill="${escapeHtml(qp.body)}" data-tip="填入输入框编辑" data-tip-align="end" aria-label="填入输入框编辑">${cbIcon("penLine", 12)}</button>
-                          </div>`,
-                        )
-                        .join("")
-                }
+                ${renderSlashListHtml()}
               </div>
               <div class="cb-slash-foot">
                 <span class="cb-muted-2" style="font-size:10px;">Enter 发送 · Tab 填入</span>
@@ -2147,23 +2186,6 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
     }
     if (modal === "model") {
       const cur = currentModel();
-      const filtered = catalogOptions.filter((it) => {
-        if (railFilter !== "all" && it.kind !== railFilter) return false;
-        if (modelSearch.trim()) {
-          const kw = modelSearch.toLowerCase();
-          return `${it.label} ${it.group} ${it.note} ${it.model}`.toLowerCase().includes(kw);
-        }
-        return true;
-      });
-      const groups: Array<{ name: string; items: CatalogOption[] }> = [];
-      for (const it of filtered) {
-        let g = groups.find((x) => x.name === it.group);
-        if (!g) {
-          g = { name: it.group, items: [] };
-          groups.push(g);
-        }
-        g.items.push(it);
-      }
       const cliCount = catalog?.localAgents?.length ?? 0;
       const provCount = catalog?.providers?.length ?? 0;
       return `<div class="cb-backdrop clear" data-close-modal="1">
@@ -2189,25 +2211,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
                 .join("")}
             </div>
             <div class="cb-mlist">
-              ${
-                groups.length
-                  ? groups
-                      .map(
-                        (g) => `<div class="cb-group-lbl">${escapeHtml(g.name)}</div>${g.items
-                          .map(
-                            (it) => `<button type="button" class="cb-mrow ${selectedModelKey === it.key ? "active" : ""}" data-pick-model="${escapeHtml(it.key)}">
-                              <div class="cb-col" style="min-width:0;">
-                                <strong class="cb-truncate" style="font-size:11.5px;">${escapeHtml(it.label)}</strong>
-                                <span class="cb-muted-2 cb-truncate">${escapeHtml(it.note)}</span>
-                              </div>
-                              ${selectedModelKey === it.key ? cbIcon("check", 13) : ""}
-                            </button>`,
-                          )
-                          .join("")}`,
-                      )
-                      .join("")
-                  : `<div class="cb-muted" style="padding:16px 8px;text-align:center;">${catalog?.ok ? "无匹配项" : "请确认 Sip 桌面端已启动且为最新版"}</div>`
-              }
+              ${renderModelListHtml()}
             </div>
           </div>
           ${
@@ -2483,19 +2487,24 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
           }
         }
       });
-      askInput.addEventListener("input", () => {
-        markComposerTyping();
+      let askComposing = false;
+      const syncAskTrigger = () => {
         session.draft = askInput.value;
         resizeAsk();
         const sq = parseSlashQuery(askInput.value);
         if (sq !== null) {
+          const reuseOpenSlash = modal === "slash" && !slashCreating && Boolean(opts.root.querySelector(".cb-slash-list"));
           modal = "slash";
           slashQuery = sq;
           slashFromInput = true;
           slashCreating = false;
           slashActiveIdx = 0;
           if (!quickPromptsLoadedRemote) void syncQuickPrompts(false);
-          render();
+          if (reuseOpenSlash) {
+            refreshSlashList();
+          } else {
+            render();
+          }
         } else if (askInput.value === "@") {
           modal = "mention";
           if (!ambient) void runAmbient();
@@ -2508,6 +2517,21 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
           pointerDownInsideModal = false;
           render();
         }
+      };
+      askInput.addEventListener("compositionstart", () => {
+        askComposing = true;
+      });
+      askInput.addEventListener("compositionend", () => {
+        askComposing = false;
+        markComposerTyping();
+        syncAskTrigger();
+      });
+      askInput.addEventListener("input", (ev) => {
+        markComposerTyping();
+        session.draft = askInput.value;
+        resizeAsk();
+        if (askComposing || (ev as InputEvent).isComposing) return;
+        syncAskTrigger();
       });
       if (focusAskNext && activeTab === "ai") {
         focusAskNext = false;
@@ -2619,25 +2643,82 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
         }
       }),
     );
+    const bindSlashList = (root: ParentNode = opts.root) => {
+      root.querySelectorAll<HTMLButtonElement>("[data-slash-send]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          if (session && parseSlashQuery(session.draft) !== null) session.draft = "";
+          modal = null;
+          slashQuery = "";
+          slashFromInput = false;
+          slashCreating = false;
+          pointerDownInsideModal = false;
+          if (pageCtx && !voice.blocksSend()) {
+            scrollBottomNext = true;
+            resetStreamCache();
+            scrollFollow?.pin();
+            scrollBottomNext = true;
+            void sessions.ask(pageCtx, btn.dataset.slashSend || "", sessionChanged, undefined, buildAskOptions(), patchStreamingTurn);
+          } else {
+            render();
+          }
+        }),
+      );
+      root.querySelectorAll<HTMLButtonElement>("[data-slash-fill]").forEach((btn) =>
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (session) session.draft = btn.dataset.slashFill || "";
+          modal = null;
+          slashQuery = "";
+          slashFromInput = false;
+          slashCreating = false;
+          pointerDownInsideModal = false;
+          focusAskNext = true;
+          render();
+        }),
+      );
+    };
+    const refreshSlashList = () => {
+      const listEl = opts.root.querySelector<HTMLElement>(".cb-slash-list");
+      const clearBtn = opts.root.querySelector<HTMLButtonElement>("[data-act='slash-clear-q']");
+      if (clearBtn) clearBtn.hidden = !slashQuery;
+      if (listEl) {
+        listEl.innerHTML = renderSlashListHtml();
+        bindSlashList(listEl);
+      } else {
+        render();
+      }
+    };
     const slashSearchEl = opts.root.querySelector<HTMLInputElement>("#cbSlashSearch");
     if (slashSearchEl) {
-      slashSearchEl.addEventListener("input", () => {
-        const caret = slashSearchEl.selectionStart;
+      let composing = false;
+      const applySlashSearch = () => {
         slashQuery = slashSearchEl.value;
         slashActiveIdx = 0;
-        render();
-        const nextEl = opts.root.querySelector<HTMLInputElement>("#cbSlashSearch");
-        if (nextEl) {
-          nextEl.focus({ preventScroll: true });
-          if (typeof caret === "number") nextEl.setSelectionRange(caret, caret);
-        }
+        refreshSlashList();
+      };
+      slashSearchEl.addEventListener("compositionstart", () => {
+        composing = true;
+      });
+      slashSearchEl.addEventListener("compositionend", () => {
+        composing = false;
+        applySlashSearch();
+      });
+      slashSearchEl.addEventListener("input", (ev) => {
+        if (composing || (ev as InputEvent).isComposing) return;
+        applySlashSearch();
       });
     }
     opts.root.querySelector("[data-act='slash-clear-q']")?.addEventListener("click", () => {
       slashQuery = "";
       slashActiveIdx = 0;
-      render();
-      opts.root.querySelector<HTMLInputElement>("#cbSlashSearch")?.focus({ preventScroll: true });
+      const inputEl = opts.root.querySelector<HTMLInputElement>("#cbSlashSearch");
+      if (inputEl) {
+        inputEl.value = "";
+        refreshSlashList();
+        inputEl.focus({ preventScroll: true });
+      } else {
+        render();
+      }
     });
     opts.root.querySelectorAll<HTMLButtonElement>("[data-slash-cat]").forEach((btn) =>
       btn.addEventListener("click", () => {
@@ -2735,38 +2816,7 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
         }
       }),
     );
-    opts.root.querySelectorAll<HTMLButtonElement>("[data-slash-send]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        if (session && parseSlashQuery(session.draft) !== null) session.draft = "";
-        modal = null;
-        slashQuery = "";
-        slashFromInput = false;
-        slashCreating = false;
-        pointerDownInsideModal = false;
-        if (pageCtx && !voice.blocksSend()) {
-          scrollBottomNext = true;
-          resetStreamCache();
-          scrollFollow?.pin();
-          scrollBottomNext = true;
-          void sessions.ask(pageCtx, btn.dataset.slashSend || "", sessionChanged, undefined, buildAskOptions(), patchStreamingTurn);
-        } else {
-          render();
-        }
-      }),
-    );
-    opts.root.querySelectorAll<HTMLButtonElement>("[data-slash-fill]").forEach((btn) =>
-      btn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        if (session) session.draft = btn.dataset.slashFill || "";
-        modal = null;
-        slashQuery = "";
-        slashFromInput = false;
-        slashCreating = false;
-        pointerDownInsideModal = false;
-        focusAskNext = true;
-        render();
-      }),
-    );
+    bindSlashList(opts.root.querySelector<HTMLElement>(".cb-slash-list") ?? opts.root);
     opts.root.querySelectorAll<HTMLButtonElement>("[data-mention-idx]").forEach((btn) =>
       btn.addEventListener("click", () => {
         const c = filteredAmbient(pageCtx).connections[Number(btn.dataset.mentionIdx)];
@@ -3188,33 +3238,48 @@ export function mountCompanionBrainUI(opts: CompanionBrainOptions): {
         render();
       }),
     );
+    const bindModelList = (root: ParentNode = opts.root) => {
+      root.querySelectorAll<HTMLButtonElement>("[data-pick-model]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          selectedModelKey = btn.dataset.pickModel || "";
+          const cur = currentModel();
+          selectedEffort = cur?.defaultEffort || "";
+          modal = null;
+          void sendBgMessage({
+            type: "SIP_SAVE_SETTINGS",
+            patch: { companionModelKey: selectedModelKey, companionEffort: selectedEffort },
+          });
+          warmActiveModel();
+          renderedStatus(cur ? `已切换：${cur.shortLabel}` : "已切换模型");
+        }),
+      );
+    };
     const ms = opts.root.querySelector<HTMLInputElement>("#cbModelSearch");
     if (ms) {
-      ms.addEventListener("input", () => {
-        const caret = ms.selectionStart;
+      let composing = false;
+      const applyModelSearch = () => {
         modelSearch = ms.value;
-        render();
-        const nextMs = opts.root.querySelector<HTMLInputElement>("#cbModelSearch");
-        if (nextMs) {
-          nextMs.focus();
-          if (typeof caret === "number") nextMs.setSelectionRange(caret, caret);
+        const listEl = opts.root.querySelector<HTMLElement>(".cb-mlist");
+        if (listEl) {
+          listEl.innerHTML = renderModelListHtml();
+          bindModelList(listEl);
+        } else {
+          render();
         }
+      };
+      ms.addEventListener("compositionstart", () => {
+        composing = true;
+      });
+      ms.addEventListener("compositionend", () => {
+        composing = false;
+        applyModelSearch();
+      });
+      ms.addEventListener("input", (ev) => {
+        if (composing || (ev as InputEvent).isComposing) return;
+        applyModelSearch();
       });
     }
-    opts.root.querySelectorAll<HTMLButtonElement>("[data-pick-model]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        selectedModelKey = btn.dataset.pickModel || "";
-        const cur = currentModel();
-        selectedEffort = cur?.defaultEffort || "";
-        modal = null;
-        void sendBgMessage({
-          type: "SIP_SAVE_SETTINGS",
-          patch: { companionModelKey: selectedModelKey, companionEffort: selectedEffort },
-        });
-        warmActiveModel();
-        renderedStatus(cur ? `已切换：${cur.shortLabel}` : "已切换模型");
-      }),
-    );
+    bindModelList(opts.root.querySelector<HTMLElement>(".cb-mlist") ?? opts.root);
     opts.root.querySelectorAll<HTMLButtonElement>("[data-pick-effort]").forEach((btn) =>
       btn.addEventListener("click", () => {
         selectedEffort = btn.dataset.pickEffort || "";

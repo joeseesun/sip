@@ -304,12 +304,25 @@ export class KnowledgeSpotlight {
       </div>
     `;
     const input = panel.querySelector<HTMLInputElement>(".search")!;
-    input.addEventListener("input", () => {
+    let composing = false;
+    const scheduleSearch = () => {
       this.query = input.value;
       if (this.debounce !== null) window.clearTimeout(this.debounce);
       this.debounce = window.setTimeout(() => void this.runSearch(), 220);
+    };
+    input.addEventListener("compositionstart", () => {
+      composing = true;
+    });
+    input.addEventListener("compositionend", () => {
+      composing = false;
+      scheduleSearch();
+    });
+    input.addEventListener("input", (ev) => {
+      if (composing || (ev as InputEvent).isComposing) return;
+      scheduleSearch();
     });
     input.addEventListener("keydown", (ev) => {
+      if (ev.isComposing || composing || ev.keyCode === 229) return;
       if (ev.key === "Escape") {
         this.close();
       } else if (ev.key === "ArrowDown") {
