@@ -1947,20 +1947,58 @@ function renderMedia(): string {
   `;
 }
 
-function renderPrompts(): string {
+function renderPromptListHtml(): string {
   const scopeLabel: Record<QuickPromptScope, string> = {
     all: "全场景",
     article: "仅文章",
     media: "仅音视频",
     book: "仅电子书",
   };
-  const cats = listQuickPromptCategories(quickPrompts);
-  if (promptCat !== "all" && !cats.includes(promptCat)) promptCat = "all";
   const visible = filterQuickPrompts(quickPrompts, {
     category: promptCat,
     query: promptQuery,
   });
   const canReorder = !promptQuery.trim() && promptCat === "all";
+  return visible.length === 0
+    ? `<div class="cfg-empty">
+        <span>${quickPrompts.length === 0 ? "还没有快捷提示词，点击右上角「新建提示词」开始添加。" : "没有匹配的快捷提示词，可换个关键词或直接新建。"}</span>
+      </div>`
+    : visible
+        .map((item, idx) => {
+          const confirming = confirmDeletePromptId === item.id;
+          return `<div class="prompt-row" data-prompt-id="${escapeHtml(item.id)}">
+            <div class="prompt-row-main">
+              <div class="prompt-row-head">
+                <span class="prompt-row-title">${escapeHtml(item.title)}</span>
+                ${item.slash ? `<span class="kbd">/${escapeHtml(item.slash)}</span>` : ""}
+                ${item.category ? `<span class="badge-soft">${escapeHtml(item.category)}</span>` : ""}
+                ${item.scope !== "all" ? `<span class="badge-soft accent">${escapeHtml(scopeLabel[item.scope])}</span>` : ""}
+              </div>
+              <div class="prompt-row-body">${escapeHtml(item.body.replace(/\s+/g, " ").trim())}</div>
+            </div>
+            <div class="prompt-row-actions">
+              ${
+                canReorder
+                  ? `<button type="button" class="qp-icon-btn" data-move-prompt="${escapeHtml(item.id)}" data-move-delta="-1" ${idx === 0 ? "disabled" : ""} data-tip="上移" aria-label="上移">${cbIcon("arrowUp", 13)}</button>
+                     <button type="button" class="qp-icon-btn" data-move-prompt="${escapeHtml(item.id)}" data-move-delta="1" ${idx === visible.length - 1 ? "disabled" : ""} data-tip="下移" aria-label="下移">${cbIcon("arrowDown", 13)}</button>`
+                  : ""
+              }
+              <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-edit-prompt="${escapeHtml(item.id)}">${cbIcon("penLine", 12)}编辑</button>
+              ${
+                confirming
+                  ? `<button type="button" class="btn btn-danger armed" style="height:28px;padding:0 9px;font-size:11.5px;" data-do-del-prompt="${escapeHtml(item.id)}">确认删除</button>
+                     <button type="button" class="btn" style="height:28px;padding:0 8px;font-size:11.5px;" data-cancel-del-prompt>取消</button>`
+                  : `<button type="button" class="qp-icon-btn del" data-ask-del-prompt="${escapeHtml(item.id)}" data-tip="删除" aria-label="删除">${cbIcon("trash", 13)}</button>`
+              }
+            </div>
+          </div>`;
+        })
+        .join("");
+}
+
+function renderPrompts(): string {
+  const cats = listQuickPromptCategories(quickPrompts);
+  if (promptCat !== "all" && !cats.includes(promptCat)) promptCat = "all";
   const syncText = quickPromptsSynced
     ? `已与本机 Sip 实时互通（共 ${quickPrompts.length} 条）`
     : `离线模式 · 暂存本机，连接 Sip 后自动同步（共 ${quickPrompts.length} 条）`;
@@ -2007,44 +2045,8 @@ function renderPrompts(): string {
       </div>
     </div>
 
-    <div class="items">
-      ${
-        visible.length === 0
-          ? `<div class="cfg-empty">
-              <span>${quickPrompts.length === 0 ? "还没有快捷提示词，点击右上角「新建提示词」开始添加。" : "没有匹配的快捷提示词，可换个关键词或直接新建。"}</span>
-            </div>`
-          : visible
-              .map((item, idx) => {
-                const confirming = confirmDeletePromptId === item.id;
-                return `<div class="prompt-row" data-prompt-id="${escapeHtml(item.id)}">
-                  <div class="prompt-row-main">
-                    <div class="prompt-row-head">
-                      <span class="prompt-row-title">${escapeHtml(item.title)}</span>
-                      ${item.slash ? `<span class="kbd">/${escapeHtml(item.slash)}</span>` : ""}
-                      ${item.category ? `<span class="badge-soft">${escapeHtml(item.category)}</span>` : ""}
-                      ${item.scope !== "all" ? `<span class="badge-soft accent">${escapeHtml(scopeLabel[item.scope])}</span>` : ""}
-                    </div>
-                    <div class="prompt-row-body">${escapeHtml(item.body.replace(/\s+/g, " ").trim())}</div>
-                  </div>
-                  <div class="prompt-row-actions">
-                    ${
-                      canReorder
-                        ? `<button type="button" class="qp-icon-btn" data-move-prompt="${escapeHtml(item.id)}" data-move-delta="-1" ${idx === 0 ? "disabled" : ""} data-tip="上移" aria-label="上移">${cbIcon("arrowUp", 13)}</button>
-                           <button type="button" class="qp-icon-btn" data-move-prompt="${escapeHtml(item.id)}" data-move-delta="1" ${idx === visible.length - 1 ? "disabled" : ""} data-tip="下移" aria-label="下移">${cbIcon("arrowDown", 13)}</button>`
-                        : ""
-                    }
-                    <button type="button" class="btn" style="height:28px;padding:0 10px;font-size:12px;" data-edit-prompt="${escapeHtml(item.id)}">${cbIcon("penLine", 12)}编辑</button>
-                    ${
-                      confirming
-                        ? `<button type="button" class="btn btn-danger armed" style="height:28px;padding:0 9px;font-size:11.5px;" data-do-del-prompt="${escapeHtml(item.id)}">确认删除</button>
-                           <button type="button" class="btn" style="height:28px;padding:0 8px;font-size:11.5px;" data-cancel-del-prompt>取消</button>`
-                        : `<button type="button" class="qp-icon-btn del" data-ask-del-prompt="${escapeHtml(item.id)}" data-tip="删除" aria-label="删除">${cbIcon("trash", 13)}</button>`
-                    }
-                  </div>
-                </div>`;
-              })
-              .join("")
-      }
+    <div class="items" id="promptList">
+      ${renderPromptListHtml()}
     </div>
   `;
 }
@@ -2183,18 +2185,79 @@ function renderAbout(): string {
   `;
 }
 
+function renderPickerResultsHtml(query: string): string {
+  const presets = standaloneState?.presets ?? [];
+  const accounts = standaloneState?.accounts ?? {};
+  const q = query.trim().toLowerCase();
+  const groups: Array<[StandalonePresetView["tier"], string]> = [
+    ["oauth", "一键授权登录（仅 Chrome）"],
+    ["api", "主流 API 服务"],
+    ["local", "本机离线模型（高级备选）"],
+  ];
+  return groups
+    .map(([tier, label]) => {
+      const items = presets.filter(
+        (p) =>
+          p.tier === tier &&
+          (tier !== "oauth" || standaloneState?.oauthSupported) &&
+          (!q || `${p.name} ${p.note} ${p.id}`.toLowerCase().includes(q)),
+      );
+      if (!items.length) return "";
+      return `<div class="picker-group-label">${escapeHtml(label)}</div>
+        <div class="picker-grid">
+          ${items
+            .map((p) => {
+              const added = Boolean(accounts[p.id]?.usable);
+              return `<button type="button" class="picker-card" data-pick-provider="${escapeHtml(p.id)}">
+                <span class="cfg-icon">${escapeHtml(providerInitial(p.name))}</span>
+                <span class="picker-card-info">
+                  <span class="picker-card-name">${escapeHtml(p.name)}</span>
+                  <span class="picker-card-sub">${escapeHtml(p.note)}</span>
+                </span>
+                ${added ? '<span class="badge-soft ok">已加</span>' : ""}
+              </button>`;
+            })
+            .join("")}
+        </div>`;
+    })
+    .join("");
+}
+
+function renderPeModelListHtml(
+  modelChoices: string[],
+  modelQuery: string,
+  modelDraft: string,
+): string {
+  const mq = modelQuery.trim().toLowerCase();
+  const visibleModels = mq ? modelChoices.filter((m) => m.toLowerCase().includes(mq)) : modelChoices;
+  return visibleModels
+    .slice(0, 80)
+    .map(
+      (m) => `<button type="button" class="fetched-model-row ${modelDraft === m ? "active" : ""}" data-pick-model="${escapeHtml(m)}">
+        <span>${escapeHtml(m)}</span>
+        ${modelDraft === m ? "<span>当前</span>" : ""}
+      </button>`,
+    )
+    .join("");
+}
+
+function getProviderEditModelChoices(m: Extract<ModalState, { kind: "provider-edit" }>): string[] {
+  const preset = presetOf(m.id);
+  if (!preset) return [];
+  const acc = standaloneState?.accounts[m.id];
+  return Array.from(
+    new Set([
+      ...m.fetchedModels,
+      ...(acc?.fetchedModels ?? []),
+      ...preset.models.map((item) => item.id),
+    ].filter(Boolean)),
+  );
+}
+
 function renderModal(): string {
   if (!modal) return "";
 
   if (modal.kind === "provider-picker") {
-    const presets = standaloneState?.presets ?? [];
-    const accounts = standaloneState?.accounts ?? {};
-    const q = modal.query.trim().toLowerCase();
-    const groups: Array<[StandalonePresetView["tier"], string]> = [
-      ["oauth", "一键授权登录（仅 Chrome）"],
-      ["api", "主流 API 服务"],
-      ["local", "本机离线模型（高级备选）"],
-    ];
     return `<div class="opt-modal-backdrop" data-modal-bg>
       <div class="opt-modal wide" role="dialog" aria-modal="true" aria-label="添加服务商">
         <div class="opt-modal-head">
@@ -2203,33 +2266,7 @@ function renderModal(): string {
         </div>
         <div class="opt-modal-body">
           <input class="input" id="pickerSearch" placeholder="搜索服务商（如 DeepSeek、Gemini、Ollama）" value="${escapeHtml(modal.query)}" />
-          ${groups
-            .map(([tier, label]) => {
-              const items = presets.filter(
-                (p) =>
-                  p.tier === tier &&
-                  (tier !== "oauth" || standaloneState?.oauthSupported) &&
-                  (!q || `${p.name} ${p.note} ${p.id}`.toLowerCase().includes(q)),
-              );
-              if (!items.length) return "";
-              return `<div class="picker-group-label">${escapeHtml(label)}</div>
-                <div class="picker-grid">
-                  ${items
-                    .map((p) => {
-                      const added = Boolean(accounts[p.id]?.usable);
-                      return `<button type="button" class="picker-card" data-pick-provider="${escapeHtml(p.id)}">
-                        <span class="cfg-icon">${escapeHtml(providerInitial(p.name))}</span>
-                        <span class="picker-card-info">
-                          <span class="picker-card-name">${escapeHtml(p.name)}</span>
-                          <span class="picker-card-sub">${escapeHtml(p.note)}</span>
-                        </span>
-                        ${added ? '<span class="badge-soft ok">已加</span>' : ""}
-                      </button>`;
-                    })
-                    .join("")}
-                </div>`;
-            })
-            .join("")}
+          <div id="pickerResults">${renderPickerResultsHtml(modal.query)}</div>
         </div>
       </div>
     </div>`;
@@ -2241,15 +2278,7 @@ function renderModal(): string {
     const acc = standaloneState?.accounts[modal.id];
     const isOAuthOnly = preset.oauthKind === "chatgpt" || preset.oauthKind === "codex";
     const isCustomOrLocal = preset.id === "custom" || preset.tier === "local";
-    const modelChoices = Array.from(
-      new Set([
-        ...modal.fetchedModels,
-        ...(acc?.fetchedModels ?? []),
-        ...preset.models.map((m) => m.id),
-      ].filter(Boolean)),
-    );
-    const mq = modal.modelQuery.trim().toLowerCase();
-    const visibleModels = mq ? modelChoices.filter((m) => m.toLowerCase().includes(mq)) : modelChoices;
+    const modelChoices = getProviderEditModelChoices(modal);
 
     return `<div class="opt-modal-backdrop" data-modal-bg>
       <div class="opt-modal" role="dialog" aria-modal="true" aria-label="配置 ${escapeHtml(preset.name)}">
@@ -2309,16 +2338,8 @@ function renderModal(): string {
             modelChoices.length > 0
               ? `<div class="opt-field">
                   ${modelChoices.length >= 6 ? `<input class="input" id="peModelQuery" placeholder="在 ${modelChoices.length} 个模型中筛选…" value="${escapeHtml(modal.modelQuery)}" />` : ""}
-                  <div class="fetched-models">
-                    ${visibleModels
-                      .slice(0, 80)
-                      .map(
-                        (m) => `<button type="button" class="fetched-model-row ${modal!.kind === "provider-edit" && modal!.modelDraft === m ? "active" : ""}" data-pick-model="${escapeHtml(m)}">
-                          <span>${escapeHtml(m)}</span>
-                          ${modal!.kind === "provider-edit" && modal!.modelDraft === m ? "<span>当前</span>" : ""}
-                        </button>`,
-                      )
-                      .join("")}
+                  <div class="fetched-models" id="peModelList">
+                    ${renderPeModelListHtml(modelChoices, modal.modelQuery, modal.modelDraft)}
                   </div>
                 </div>`
               : ""
@@ -3102,9 +3123,82 @@ function bind(): void {
     render();
     document.getElementById("qpTitle")?.focus({ preventScroll: true });
   });
-  app.querySelector<HTMLInputElement>("#promptSearch")?.addEventListener("input", (e) => {
-    promptQuery = (e.target as HTMLInputElement).value;
-    render();
+  const bindSearchInput = (input: HTMLInputElement | null, onQuery: (value: string) => void) => {
+    if (!input) return;
+    let composing = false;
+    input.addEventListener("compositionstart", () => {
+      composing = true;
+    });
+    input.addEventListener("compositionend", () => {
+      composing = false;
+      onQuery(input.value);
+    });
+    input.addEventListener("input", (e) => {
+      if (composing || (e as InputEvent).isComposing) return;
+      onQuery(input.value);
+    });
+  };
+
+  const bindPromptList = (root: ParentNode = app) => {
+    root.querySelectorAll<HTMLButtonElement>("[data-move-prompt]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.movePrompt || "";
+        const delta = Number(btn.dataset.moveDelta) === -1 ? -1 : 1;
+        const nextList = moveQuickPromptInList(quickPrompts, id, delta);
+        await persistQuickPrompts(nextList, "已调整顺序");
+        render();
+      }),
+    );
+    root.querySelectorAll<HTMLButtonElement>("[data-edit-prompt]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const item = quickPrompts.find((p) => p.id === btn.dataset.editPrompt);
+        if (!item) return;
+        modal = {
+          kind: "prompt-edit",
+          id: item.id,
+          title: item.title,
+          slash: item.slash ?? "",
+          category: item.category ?? "",
+          scope: item.scope,
+          body: item.body,
+          builtin: Boolean(item.builtin),
+          saving: false,
+          err: "",
+        };
+        render();
+        document.getElementById("qpTitle")?.focus({ preventScroll: true });
+      }),
+    );
+    root.querySelectorAll<HTMLButtonElement>("[data-ask-del-prompt]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        confirmDeletePromptId = btn.dataset.askDelPrompt || "";
+        render();
+      }),
+    );
+    root.querySelector("[data-cancel-del-prompt]")?.addEventListener("click", () => {
+      confirmDeletePromptId = "";
+      render();
+    });
+    root.querySelectorAll<HTMLButtonElement>("[data-do-del-prompt]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const id = btn.dataset.doDelPrompt || "";
+        confirmDeletePromptId = "";
+        const nextList = deleteQuickPromptFromList(quickPrompts, id);
+        await persistQuickPrompts(nextList, "已删除提示词");
+        render();
+      }),
+    );
+  };
+
+  bindSearchInput(app.querySelector<HTMLInputElement>("#promptSearch"), (value) => {
+    promptQuery = value;
+    const listEl = app.querySelector<HTMLElement>("#promptList");
+    if (listEl) {
+      listEl.innerHTML = renderPromptListHtml();
+      bindPromptList(listEl);
+    } else {
+      render();
+    }
   });
   app.querySelectorAll<HTMLButtonElement>("[data-prompt-cat]").forEach((btn) =>
     btn.addEventListener("click", () => {
@@ -3133,54 +3227,7 @@ function bind(): void {
     );
     render();
   });
-  app.querySelectorAll<HTMLButtonElement>("[data-move-prompt]").forEach((btn) =>
-    btn.addEventListener("click", async () => {
-      const id = btn.dataset.movePrompt || "";
-      const delta = Number(btn.dataset.moveDelta) === -1 ? -1 : 1;
-      const nextList = moveQuickPromptInList(quickPrompts, id, delta);
-      await persistQuickPrompts(nextList, "已调整顺序");
-      render();
-    }),
-  );
-  app.querySelectorAll<HTMLButtonElement>("[data-edit-prompt]").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      const item = quickPrompts.find((p) => p.id === btn.dataset.editPrompt);
-      if (!item) return;
-      modal = {
-        kind: "prompt-edit",
-        id: item.id,
-        title: item.title,
-        slash: item.slash ?? "",
-        category: item.category ?? "",
-        scope: item.scope,
-        body: item.body,
-        builtin: Boolean(item.builtin),
-        saving: false,
-        err: "",
-      };
-      render();
-      document.getElementById("qpTitle")?.focus({ preventScroll: true });
-    }),
-  );
-  app.querySelectorAll<HTMLButtonElement>("[data-ask-del-prompt]").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      confirmDeletePromptId = btn.dataset.askDelPrompt || "";
-      render();
-    }),
-  );
-  app.querySelector("[data-cancel-del-prompt]")?.addEventListener("click", () => {
-    confirmDeletePromptId = "";
-    render();
-  });
-  app.querySelectorAll<HTMLButtonElement>("[data-do-del-prompt]").forEach((btn) =>
-    btn.addEventListener("click", async () => {
-      const id = btn.dataset.doDelPrompt || "";
-      confirmDeletePromptId = "";
-      const nextList = deleteQuickPromptFromList(quickPrompts, id);
-      await persistQuickPrompts(nextList, "已删除提示词");
-      render();
-    }),
-  );
+  bindPromptList(app.querySelector<HTMLElement>("#promptList") ?? app);
   app.querySelector("#btnOpenProviderPicker")?.addEventListener("click", () => {
     modal = { kind: "provider-picker", query: "" };
     render();
@@ -3513,18 +3560,35 @@ function bind(): void {
   );
 
   // Provider Picker 弹窗
-  app.querySelector<HTMLInputElement>("#pickerSearch")?.addEventListener("input", (e) => {
+  const bindPickerResults = (root: ParentNode = app) => {
+    root.querySelectorAll<HTMLButtonElement>("[data-pick-provider]").forEach((btn) =>
+      btn.addEventListener("click", () => openProviderEdit(btn.dataset.pickProvider!)),
+    );
+  };
+  bindSearchInput(app.querySelector<HTMLInputElement>("#pickerSearch"), (value) => {
     if (modal?.kind !== "provider-picker") return;
-    modal.query = (e.target as HTMLInputElement).value;
-    render();
+    modal.query = value;
+    const resultsEl = app.querySelector<HTMLElement>("#pickerResults");
+    if (resultsEl) {
+      resultsEl.innerHTML = renderPickerResultsHtml(modal.query);
+      bindPickerResults(resultsEl);
+    } else {
+      render();
+    }
   });
-  app.querySelectorAll<HTMLButtonElement>("[data-pick-provider]").forEach((btn) =>
-    btn.addEventListener("click", () => openProviderEdit(btn.dataset.pickProvider!)),
-  );
+  bindPickerResults(app.querySelector<HTMLElement>("#pickerResults") ?? app);
 
   // Provider Edit 弹窗
   if (modal?.kind === "provider-edit") {
     const m = modal;
+    const bindPeModelList = (root: ParentNode = app) => {
+      root.querySelectorAll<HTMLButtonElement>("[data-pick-model]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          m.modelDraft = btn.dataset.pickModel || "";
+          render();
+        }),
+      );
+    };
     app.querySelector<HTMLInputElement>("#peApiKey")?.addEventListener("input", (e) => {
       m.apiKeyDraft = (e.target as HTMLInputElement).value;
     });
@@ -3534,20 +3598,21 @@ function bind(): void {
     app.querySelector<HTMLInputElement>("#peModel")?.addEventListener("input", (e) => {
       m.modelDraft = (e.target as HTMLInputElement).value;
     });
-    app.querySelector<HTMLInputElement>("#peModelQuery")?.addEventListener("input", (e) => {
-      m.modelQuery = (e.target as HTMLInputElement).value;
-      render();
+    bindSearchInput(app.querySelector<HTMLInputElement>("#peModelQuery"), (value) => {
+      m.modelQuery = value;
+      const listEl = app.querySelector<HTMLElement>("#peModelList");
+      if (listEl) {
+        listEl.innerHTML = renderPeModelListHtml(getProviderEditModelChoices(m), m.modelQuery, m.modelDraft);
+        bindPeModelList(listEl);
+      } else {
+        render();
+      }
     });
     app.querySelector("#peToggleKey")?.addEventListener("click", () => {
       m.showKey = !m.showKey;
       render();
     });
-    app.querySelectorAll<HTMLButtonElement>("[data-pick-model]").forEach((btn) =>
-      btn.addEventListener("click", () => {
-        m.modelDraft = btn.dataset.pickModel || "";
-        render();
-      }),
-    );
+    bindPeModelList(app.querySelector<HTMLElement>("#peModelList") ?? app);
     app.querySelector("#modalOAuthStart")?.addEventListener("click", async () => {
       const preset = presetOf(m.id);
       if (!preset?.oauthKind) return;

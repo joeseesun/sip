@@ -97,9 +97,12 @@ export function bindXTools(app: HTMLElement): void {
 }
 
 async function load(owner = state.owner): Promise<void> {
+  const prevOwner = state.owner;
+  const prevOwnersKey = state.owners.map((o) => o.handle).join(",");
+  const hadShell = Boolean(state.loaded && !state.error && mountEl?.querySelector("#xcResults"));
   state.loading = true;
   state.error = "";
-  draw();
+  if (!hadShell) draw();
   try {
     const owners = await op<Array<{ handle: string; count: number }>>({ op: "owners" });
     state.owners = owners;
@@ -110,7 +113,12 @@ async function load(owner = state.owner): Promise<void> {
     state.error = e instanceof Error ? e.message : "读取失败";
   } finally {
     state.loading = false;
-    draw();
+    const nextOwnersKey = state.owners.map((o) => o.handle).join(",");
+    if (hadShell && !state.error && state.owner && state.owner === prevOwner && nextOwnersKey === prevOwnersKey) {
+      renderResults();
+    } else {
+      draw();
+    }
   }
 }
 
@@ -138,10 +146,49 @@ function row(c: XContact): string {
     </div>`;
 }
 
+function renderResultsHtml(): string {
+  const filtered = state.contacts.filter((c) => matchesQuery(c, state.query));
+  const shown = filtered.slice(0, state.limit);
+  const followingCount = state.contacts.filter((c) => c.following).length;
+  return `
+      <div class="xc-count">${
+        state.query
+          ? `在全部 ${state.contacts.length} 位中找到 ${filtered.length} 位`
+          : `共 ${state.contacts.length} 位${followingCount ? ` · 已关注 ${followingCount} 位` : ""}${filtered.length > shown.length ? ` · 当前显示前 ${shown.length} 位（按置顶与互动排序，可直接搜索全部）` : ""}`
+      }</div>
+      <div class="xc-list">
+        ${shown.length ? shown.map(row).join("") : `<div class="xc-empty">${state.query ? "没有找到，换个关键词试试。" : "还没有联系人。去 X 关注页滑一下，或回复、点赞、转帖后会自动出现。"}</div>`}
+      </div>
+      ${
+        filtered.length > shown.length || state.limit > PAGE_SIZE
+          ? `<div class="xc-pager">
+              ${filtered.length > shown.length ? `<button type="button" class="btn btn-sm" data-xc-more>再显示 ${Math.min(PAGE_SIZE, filtered.length - shown.length)} 位（还有 ${filtered.length - shown.length} 位）</button>` : ""}
+              ${state.limit > PAGE_SIZE ? `<button type="button" class="btn btn-sm" data-xc-collapse>收起到前 ${PAGE_SIZE} 位</button>` : ""}
+            </div>`
+          : ""
+      }`;
+}
+
+function syncAddStatus(): void {
+  const statusEl = mountEl?.querySelector<HTMLElement>("#xcAdd .xc-status");
+  if (!statusEl) return;
+  statusEl.className = `xc-status ${state.addResult ? (state.addResult.ok ? "ok" : "err") : ""}`;
+  statusEl.textContent = state.addResult ? state.addResult.text : "";
+}
+
+function renderResults(): void {
+  if (!mountEl?.isConnected) return;
+  const resultsEl = mountEl.querySelector<HTMLElement>("#xcResults");
+  if (!resultsEl) {
+    draw();
+    return;
+  }
+  resultsEl.innerHTML = renderResultsHtml();
+  bindResults(resultsEl);
+}
+
 function draw(): void {
   if (!mountEl?.isConnected) return;
-  const searchFocused = document.activeElement?.id === "xcSearch";
-  const caret = (document.activeElement as HTMLInputElement | null)?.selectionStart ?? null;
   if (state.loading && !state.loaded) {
     mountEl.innerHTML = `<div class="xc-empty"><span class="xc-spin" aria-hidden="true"></span>正在读取…</div>`;
     return;
@@ -155,9 +202,6 @@ function draw(): void {
     mountEl.innerHTML = `<div class="xc-empty">打开 x.com 并登录后，这里会出现你的账号。</div>`;
     return;
   }
-  const filtered = state.contacts.filter((c) => matchesQuery(c, state.query));
-  const shown = filtered.slice(0, state.limit);
-  const followingCount = state.contacts.filter((c) => c.following).length;
   const owners = state.owners.length > 1
     ? `<div class="seg xc-owners">${state.owners.map((o) => `<button type="button" class="seg-btn ${o.handle === state.owner ? "active" : ""}" data-xc-owner="${esc(o.handle)}">@${esc(o.handle)}</button>`).join("")}</div>`
     : `<span class="xc-owner">当前账号 @${esc(state.owner)}</span>`;
@@ -174,29 +218,9 @@ function draw(): void {
         <button type="submit" class="btn btn-pri" ${state.adding ? "disabled" : ""}>${state.adding ? '<span class="xc-spin" aria-hidden="true"></span>添加中…' : "添加"}</button>
         <span class="xc-status ${state.addResult ? (state.addResult.ok ? "ok" : "err") : ""}" role="status">${state.addResult ? esc(state.addResult.text) : ""}</span>
       </form>
-      <div class="xc-count">${
-        state.query
-          ? `在全部 ${state.contacts.length} 位中找到 ${filtered.length} 位`
-          : `共 ${state.contacts.length} 位${followingCount ? ` · 已关注 ${followingCount} 位` : ""}${filtered.length > shown.length ? ` · 当前显示前 ${shown.length} 位（按置顶与互动排序，可直接搜索全部）` : ""}`
-      }</div>
-      <div class="xc-list">
-        ${shown.length ? shown.map(row).join("") : `<div class="xc-empty">${state.query ? "没有找到，换个关键词试试。" : "还没有联系人。去 X 关注页滑一下，或回复、点赞、转帖后会自动出现。"}</div>`}
-      </div>
-      ${
-        filtered.length > shown.length || state.limit > PAGE_SIZE
-          ? `<div class="xc-pager">
-              ${filtered.length > shown.length ? `<button type="button" class="btn btn-sm" data-xc-more>再显示 ${Math.min(PAGE_SIZE, filtered.length - shown.length)} 位（还有 ${filtered.length - shown.length} 位）</button>` : ""}
-              ${state.limit > PAGE_SIZE ? `<button type="button" class="btn btn-sm" data-xc-collapse>收起到前 ${PAGE_SIZE} 位</button>` : ""}
-            </div>`
-          : ""
-      }
+      <div id="xcResults">${renderResultsHtml()}</div>
     </div>`;
   bind();
-  if (searchFocused) {
-    const input = mountEl.querySelector<HTMLInputElement>("#xcSearch");
-    input?.focus();
-    if (caret !== null) input?.setSelectionRange(caret, caret);
-  }
 }
 
 function flash(handle: string, ok: boolean, text: string): void {
@@ -229,47 +253,71 @@ function bind(): void {
       state.limit = PAGE_SIZE;
       void load(b.dataset.xcOwner);
     }));
-  root.querySelector<HTMLInputElement>("#xcSearch")?.addEventListener("input", (e) => {
-    state.query = (e.target as HTMLInputElement).value;
-    state.limit = PAGE_SIZE;
-    draw();
-  });
-  root.querySelector("[data-xc-more]")?.addEventListener("click", () => {
-    state.limit += PAGE_SIZE;
-    draw();
-  });
-  root.querySelector("[data-xc-collapse]")?.addEventListener("click", () => {
-    state.limit = PAGE_SIZE;
-    draw();
-  });
+  const searchInput = root.querySelector<HTMLInputElement>("#xcSearch");
+  if (searchInput) {
+    let composing = false;
+    const applySearch = () => {
+      state.query = searchInput.value;
+      state.limit = PAGE_SIZE;
+      renderResults();
+    };
+    searchInput.addEventListener("compositionstart", () => {
+      composing = true;
+    });
+    searchInput.addEventListener("compositionend", () => {
+      composing = false;
+      applySearch();
+    });
+    searchInput.addEventListener("input", (e) => {
+      if (composing || (e as InputEvent).isComposing) return;
+      applySearch();
+    });
+  }
   root.querySelector<HTMLFormElement>("#xcAdd")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
     const data = new FormData(form);
     const handle = String(data.get("handle") ?? "");
     const note = String(data.get("note") ?? "");
+    const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
     state.adding = true;
     state.addResult = null;
-    draw();
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = '<span class="xc-spin" aria-hidden="true"></span>添加中…';
+    }
+    syncAddStatus();
     void op<{ added: boolean; contact: XContact }>({ op: "put", owner: state.owner, contact: { handle, note } })
       .then((res) => {
         replace(res.contact);
         state.addResult = { ok: true, text: res.added ? `✓ 已添加 @${res.contact.handle}` : `✓ 已更新 @${res.contact.handle}` };
+        form.reset();
       })
       .catch((err) => {
         state.addResult = { ok: false, text: err instanceof Error ? err.message : "添加失败" };
       })
       .finally(() => {
         state.adding = false;
-        draw();
-        if (!state.addResult?.ok) {
-          const again = mountEl?.querySelector<HTMLFormElement>("#xcAdd");
-          if (again) {
-            (again.elements.namedItem("handle") as HTMLInputElement).value = handle;
-            (again.elements.namedItem("note") as HTMLInputElement).value = note;
-          }
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "添加";
         }
+        syncAddStatus();
+        renderResults();
       });
+  });
+  const resultsEl = root.querySelector<HTMLElement>("#xcResults");
+  if (resultsEl) bindResults(resultsEl);
+}
+
+function bindResults(root: HTMLElement): void {
+  root.querySelector("[data-xc-more]")?.addEventListener("click", () => {
+    state.limit += PAGE_SIZE;
+    renderResults();
+  });
+  root.querySelector("[data-xc-collapse]")?.addEventListener("click", () => {
+    state.limit = PAGE_SIZE;
+    renderResults();
   });
   root.querySelectorAll<HTMLElement>(".xc-row").forEach((rowEl) => {
     const handle = rowEl.dataset.handle!;
@@ -285,7 +333,7 @@ function bind(): void {
           flash(handle, true, "✓ 已保存");
         })
         .catch((err) => flash(handle, false, err instanceof Error ? err.message : "保存失败"))
-        .finally(() => draw());
+        .finally(() => renderResults());
     };
     note.addEventListener("blur", saveNote);
     note.addEventListener("keydown", (e) => {
@@ -309,7 +357,7 @@ function bind(): void {
           flash(handle, true, res.contact.pinned ? "✓ 已置顶" : "✓ 已取消置顶");
         })
         .catch((err) => flash(handle, false, err instanceof Error ? err.message : "保存失败"))
-        .finally(() => draw());
+        .finally(() => renderResults());
     });
     rowEl.querySelector<HTMLButtonElement>("[data-xc-remove]")?.addEventListener("click", (e) => {
       const btn = e.currentTarget as HTMLButtonElement;
@@ -319,10 +367,10 @@ function bind(): void {
         armTimer = setTimeout(() => {
           if (state.armed === handle) {
             state.armed = "";
-            draw();
+            renderResults();
           }
         }, 3000);
-        draw();
+        renderResults();
         return;
       }
       state.armed = "";
@@ -332,9 +380,10 @@ function bind(): void {
         .then(() => {
           state.contacts = state.contacts.filter((c) => c.handle !== handle);
           state.addResult = { ok: true, text: `✓ 已删除 @${handle}，之后互动也不会自动收录` };
+          syncAddStatus();
         })
         .catch((err) => flash(handle, false, err instanceof Error ? err.message : "删除失败"))
-        .finally(() => draw());
+        .finally(() => renderResults());
     });
   });
 }

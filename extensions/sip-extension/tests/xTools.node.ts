@@ -233,3 +233,109 @@ test("页面钩子：只读提取浏览量，不改响应，暂停后停止", as
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(messages.length, 2, "暂停后不再解析");
 });
+
+test("设置页常用联系人搜索：中文 IME 组合期间不打断，结束后局部刷新且不重建输入框", async () => {
+  const { parseHTML } = await import("linkedom");
+  const { window, document, Event } = parseHTML("<!doctype html><html><body><div id=\"app\"></div></body></html>");
+  const contacts: XContact[] = [
+    {
+      handle: "yaojingang",
+      displayName: "姚金刚",
+      avatar: "",
+      note: "搭档",
+      search: buildSearchText({ handle: "yaojingang", displayName: "姚金刚", note: "搭档" }, toPinyin),
+      pinned: false,
+      following: true,
+      replyCount: 3,
+      likeCount: 1,
+      repostCount: 0,
+      lastInteractionAt: 1000,
+      activity: 4,
+    },
+    {
+      handle: "dotey",
+      displayName: "宝玉",
+      avatar: "",
+      note: "",
+      search: buildSearchText({ handle: "dotey", displayName: "宝玉", note: "" }, toPinyin),
+      pinned: false,
+      following: true,
+      replyCount: 0,
+      likeCount: 0,
+      repostCount: 0,
+      lastInteractionAt: 500,
+      activity: 0,
+    },
+  ];
+  const prev = {
+    document: globalThis.document,
+    window: globalThis.window,
+    location: globalThis.location,
+    chrome: (globalThis as Record<string, unknown>).chrome,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+  };
+  Object.assign(globalThis, {
+    document,
+    window,
+    location: { hash: "" },
+    requestAnimationFrame: (cb: () => void) => {
+      cb();
+      return 0;
+    },
+    chrome: {
+      runtime: {
+        lastError: null,
+        sendMessage: (payload: { type?: string; op?: string }, cb: (res: unknown) => void) => {
+          if (payload.type === "SIP_X_CONTACTS" && payload.op === "owners") {
+            cb({ ok: true, data: [{ handle: "vista8", count: contacts.length }] });
+            return;
+          }
+          if (payload.type === "SIP_X_CONTACTS" && payload.op === "list") {
+            cb({ ok: true, data: contacts });
+            return;
+          }
+          cb({ ok: true, data: null });
+        },
+      },
+    },
+  });
+  try {
+    const { renderXTools, bindXTools } = await import("../src/entrypoints/options/xToolsSettings.ts");
+    const app = document.getElementById("app") as HTMLElement;
+    app.innerHTML = renderXTools({
+      xMentionsEnabled: true,
+      xViewCountsEnabled: true,
+      xMomentumEnabled: true,
+    } as never);
+    bindXTools(app);
+    await new Promise((r) => setTimeout(r, 20));
+
+    const search = app.querySelector("#xcSearch") as HTMLInputElement;
+    const addHandle = app.querySelector('#xcAdd input[name="handle"]') as HTMLInputElement;
+    assert.ok(search, "应渲染搜索框");
+    addHandle.value = "@draft_user";
+
+    // 中文 IME 组合中：不刷新列表，也不销毁搜索框节点
+    search.dispatchEvent(new Event("compositionstart"));
+    search.value = "yaoj";
+    search.dispatchEvent(new Event("input"));
+    assert.equal(app.querySelector("#xcSearch"), search, "组合输入期间搜索框节点不能被重建");
+    assert.equal(app.querySelectorAll(".xc-row").length, 2, "组合输入期间不提前筛选");
+
+    // 选词上屏：局部刷新结果，搜索框节点和添加表单草稿保持原样
+    search.value = "姚金刚";
+    search.dispatchEvent(new Event("compositionend"));
+    assert.equal(app.querySelector("#xcSearch"), search, "组合结束后搜索框节点不能被重建");
+    assert.equal(addHandle.value, "@draft_user", "局部刷新结果不应清空添加表单草稿");
+    assert.equal(app.querySelectorAll(".xc-row").length, 1, "中文关键词应筛选出对应联系人");
+    assert.equal((app.querySelector(".xc-row") as HTMLElement).dataset.handle, "yaojingang");
+
+    // 普通清空输入：恢复全部联系人，输入框节点仍不重建
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    assert.equal(app.querySelector("#xcSearch"), search);
+    assert.equal(app.querySelectorAll(".xc-row").length, 2);
+  } finally {
+    Object.assign(globalThis, prev);
+  }
+});
