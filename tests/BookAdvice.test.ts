@@ -74,3 +74,12 @@ test('试读只接受核过目录锚点的公开书号', () => {
   expect(readingSample('205?other')).toBeUndefined()
   expect(readingSample('24264')).toBeUndefined()
 })
+
+test('带我学透入口与作答即使包含小说或书字也不误触发荐书', () => {
+  expect(
+    bookRequest('[学透作答] 阶段：probe\n题目：写小说怎么让人产生代入感？\n选择：A. 不知道怎么制造冲突\n把握度：很确定'),
+  ).toBeUndefined()
+  expect(bookRequest('带我学透写小说')).toBeUndefined()
+  expect(bookRequest('/学透 写小说')).toBeUndefined()
+  expect(bookRequest('推荐几本小说')?.count).toBe(3)
+})

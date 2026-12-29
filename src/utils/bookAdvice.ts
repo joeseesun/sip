@@ -57,6 +57,8 @@ export function bookRequest(question: string, previous = ''): BookRequest | unde
   const q = fold(question)
   if (
     !q ||
+    /^(?:\[学透作答\]|\/学透|带我学透|帮我学透|教我学透|彻底学透|一步步教我)/.test(q) ||
+    /(?:带我学透|彻底学透)/.test(q) ||
     /(?:取消|删除|清空|修改|创建|整理|导出|同步|编辑|分享|重命名).{0,5}书单|书单.{0,4}(?:怎么|如何)|书签|图书馆(?:在哪|地址|电话)|推荐.*(?:播客|视频|文章).*(?:和|或).*书/.test(
       q,
     )

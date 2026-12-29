@@ -11,6 +11,25 @@ import { gutenbergOnShelf } from "../utils/gutenbergShelf";
 import { books, weReadBooks, reloadBooks, reloadWeReadStatus, ensureShelfLinks } from "./bookStore";
 import { highlights, loadHighlights } from "./appStore";
 
+function hasActiveTeachCard(rows: AssistantMessage[]): boolean {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const m = rows[i];
+    if (m.role !== "assistant" || !m.content?.trim()) continue;
+    const fenceRe = /^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)^[ \t]{0,3}\1[ \t]*$/gm;
+    let match: RegExpExecArray | null;
+    while ((match = fenceRe.exec(m.content)) !== null) {
+      const header = match[2].trim().toLowerCase();
+      if (header !== "sip-recall" && !header.startsWith("sip-ui recall")) continue;
+      const body = match[3];
+      if (/(?:^(?:role|stage|phase)\s*[:：]\s*["']?(?:probe|predict|check|transfer)["']?\s*$|["']role["']\s*:\s*["'](?:probe|predict|check|transfer)["'])/im.test(body)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  return false;
+}
+
 export function advicePlan(
   q: string,
   rows: AssistantMessage[],
@@ -18,6 +37,9 @@ export function advicePlan(
   restricted: boolean,
   highlightId?: string,
 ) {
+  if (!highlightId && hasActiveTeachCard(rows) && !/退出学透|结束学透|不学了|荐书|推书|推荐.*书/.test(q)) {
+    return;
+  }
   const last = rows.at(-1)?.picks?.filter((b) => b.reasonCode === "book_advice") ?? [];
   // 沿着当前连续荐书轮次回溯。换书不应丢失原始范围，也不能轮流显示同两本。
   let original: string | undefined;

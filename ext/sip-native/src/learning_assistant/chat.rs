@@ -345,10 +345,13 @@ fn conversation(
         )
     };
     let messages = recall::without_saved_instructions(&messages);
+    let teach_active = super::teach_flow::is_active(question, &messages);
     let history_enabled = config.learning_history_enabled;
     let mut memory_sources = Vec::new();
     let mut ledger = refs::RefLedger::default();
-    let (picks, max_picks) = if let Some(kind_filter) = detect_recommend_intent(question) {
+    let (picks, max_picks) = if teach_active {
+        (Vec::new(), 0)
+    } else if let Some(kind_filter) = detect_recommend_intent(question) {
         let seed = chrono::Utc::now().timestamp() as u64;
         let budget = picks::time_budget(question);
         let max_picks = if budget.is_some() || !dialogue::wants_multiple_picks(question) {
@@ -385,7 +388,7 @@ fn conversation(
         String::new()
     };
     request.require_active()?;
-    if history_enabled && picks.is_empty() && continuity::reflection(question) {
+    if !teach_active && history_enabled && picks.is_empty() && continuity::reflection(question) {
         let history = [history, related]
             .into_iter()
             .filter(|p| !p.is_empty())
@@ -499,7 +502,6 @@ fn conversation(
         sys_parts.push(continuity::INVITATION.to_owned());
     }
     sys_parts.push(dialogue::CHAT.to_owned());
-    let teach_active = super::teach_flow::is_active(question, &messages);
     if teach_active {
         sys_parts.push(super::teach_flow::build_prompt(
             super::teach_flow::is_new_entry(question),
@@ -629,7 +631,14 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
-    let book_plan = payload.get("bookAdvice").filter(|p| p.is_object());
+    let book_plan = payload
+        .get("bookAdvice")
+        .filter(|p| p.is_object())
+        .filter(|_| {
+            let raw_history = load_messages(&state.data_dir);
+            let history = recall::without_saved_instructions(&raw_history);
+            !super::teach_flow::is_active(question, &history)
+        });
     if book_plan.is_some() || payload["quickRead"] == true || payload["compareRead"] == true {
         let request = begin_assistant_chat(state, stream_key);
         let messages = load_messages(&state.data_dir);
@@ -814,12 +823,13 @@ pub async fn ask_assistant(state: &Arc<SipState>, payload: &Value) -> Result<Val
                 .insert(k.to_string(), "正在整理回复…".to_string());
         }
         let req_id = format!("{stream_key_label}:r{round}");
+        let max_tokens = if teach_active { 2400 } else { 1800 };
         let answer_res = tokio::select! {
             biased;
             _ = request.cancelled() => Err(anyhow!("这次助理请求已取消")),
             outcome = ops::llm_chat(
                 &state.subcast, &req_id, &resolved.provider, &system, &llm_msgs,
-                Some(1800), None, studying.then_some(true), &sink,
+                Some(max_tokens), None, studying.then_some(true), &sink,
             ) => outcome,
         };
         request.require_active()?;
