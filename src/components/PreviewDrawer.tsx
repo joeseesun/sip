@@ -94,6 +94,7 @@ export function PreviewDrawer(props: {
   };
   const loading = signal(true);
   const refreshing = signal(false);
+  const refreshNotice = signal<string | null>(null);
   const error = signal<string | null>(null);
   const subscribing = signal(false);
   const openingEpId = signal<string | null>(null);
@@ -121,6 +122,7 @@ export function PreviewDrawer(props: {
   async function loadPreview(t: DiscoverPreviewTarget) {
     const seq = ++previewReqSeq;
     error.set(null);
+    refreshNotice.set(null);
     previewShow.set(null);
     previewEpisodes.set([]);
     rssArticles.set([]);
@@ -161,6 +163,9 @@ export function PreviewDrawer(props: {
         if (seq !== previewReqSeq) return;
         if (!hasCached) {
           error.set(String(e));
+        } else {
+          // 有缓存时保留已显示的内容，只提示这次刷新失败，避免上游故障被静默吞掉
+          refreshNotice.set("刷新失败，当前显示缓存内容");
         }
       } finally {
         if (seq === previewReqSeq) {
@@ -409,6 +414,11 @@ export function PreviewDrawer(props: {
         <View class="flex-row items-center gap-2">
           <If when={refreshing()}>
             <Text class="text-[11px] text-muted-foreground">正在同步最新期数…</Text>
+          </If>
+          <If when={!refreshing() && refreshNotice()}>
+            <Text class="text-[11px] text-amber-600 dark:text-amber-400">
+              {refreshNotice() ?? ""}
+            </Text>
           </If>
           <View
             onPress={() => {
