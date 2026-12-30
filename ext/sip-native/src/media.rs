@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 仅向已安装本机模型的 Mac 提供 M5 预设。article_vision 为本轮问题准备图片。Windows 后台扫描只读本机工具路径。TED 音频沿用当前资料目录中的工具。系统朗读兼容旧版 macos 引擎配置。episode_query 统一节目筛选、分页和预览收藏标记。study 提供时间轴与章节。transcript_history 提供上一版标识。transcription 控制转写。cohere 提供独立模型。walk_translation 提供批量标题 AI 翻译。depends on subcast_core::{ai, asr, db, llm, model, ops, settings}, state::{SipState, TaskSink}
- * [OUTPUT]: 桌面与扩展共用本机朗读下载和取消。按运行库与数据包状态提供 NeuTTS 导入、预设和试听。 自定义模型回读已存协议。朗读预设只传密钥用途与可用状态。按单集和版本读取转写中的字幕。任务退出后释放片段。公开本机待接续问答与已核验的跨端精读。仅显式创作返回本轮新图方案。阅读记忆保存后刷新推荐画像。保留 CLI 的列表入口。按发布时间分页列出订阅和独立单集，并在单集迁移后自动跟随解析规范 ID。统一字幕获取顺序（TED/B 站/YouTube/RSS 官方字幕优先 → 社区共享 → ASR），并在无本机模型或云端密钥时仍可先取已有字幕。校验 SubCast 本机模型 ID。云端服务独立读取模型。规范化 Gemini 模型 ID 并支持本地 Agent 模型拉取、真实对话级连通性测试（`test_llm_provider`）、`resolve_scenario_provider` 未就绪服务商自动降级默认引擎、`translate_titles` 支持 `titleTranslateMode`/`titleProvider` 可配置 AI 批量标题翻译、按引擎签名（`title-zh-sig`）自动失效旧缓存、`force` 强制重译及 B 站/微软/谷歌免费多引擎回退、并发池状态查询/重置与任务取消；`resolve_video_stream` 支持按流模式（`native-hls`/`proxy-hls`/`mp4`）分步容灾解析。exports SubCast media subscription, multi-engine transcription, translation, AI Guide, AI Q&A, Article AI Q&A, and settings handlers; unsubscribed YouTube channel previews fall back to `youtube::preview_channel_fallback` when the RSS feed is unavailable
+ * [OUTPUT]: 桌面与扩展共用本机朗读下载和取消。按运行库与数据包状态提供 NeuTTS 导入、预设和试听。 自定义模型回读已存协议。朗读预设只传密钥用途与可用状态。按单集和版本读取转写中的字幕。任务退出后释放片段。公开本机待接续问答与已核验的跨端精读。仅显式创作返回本轮新图方案。阅读记忆保存后刷新推荐画像。保留 CLI 的列表入口。按发布时间分页列出订阅和独立单集，并在单集迁移后自动跟随解析规范 ID。统一字幕获取顺序（TED/B 站/YouTube/RSS 官方字幕优先 → 社区共享 → ASR），并在无本机模型或云端密钥时仍可先取已有字幕。校验 SubCast 本机模型 ID。云端服务独立读取模型。规范化 Gemini 模型 ID 并支持本地 Agent 模型拉取、真实对话级连通性测试（`test_llm_provider`）、`resolve_scenario_provider` 未就绪服务商自动降级默认引擎、`translate_titles` 支持 `titleTranslateMode`/`titleProvider` 可配置 AI 批量标题翻译、按引擎签名（`title-zh-sig`）自动失效旧缓存、`force` 强制重译及 B 站/微软/谷歌免费多引擎回退、并发池状态查询/重置与任务取消；`resolve_video_stream` 支持按流模式（`native-hls`/`proxy-hls`/`mp4`）分步容灾解析。exports SubCast media subscription, multi-engine transcription, translation, AI Guide, AI Q&A, Article AI Q&A, and settings handlers; unsubscribed YouTube channel previews fall back to `youtube::preview_channel_fallback` when the RSS feed is unavailable, and a failed preview explains upstream 429/5xx separately from a missing source (`describe_preview_failure`)
  * [POS]: 浏览器本机转写禁用共享与精校。详情与列表共用 episode_favorites。ops 在收藏写事务内解析迁移 ID。Native Rust bridge unifying SubCast's video/podcast/ASR/LLM engine into Sip
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -450,7 +450,7 @@ async fn load_media_preview(state: &SipState, input: &str, cached_only: bool) ->
             }))
         }
         Err(e) => {
-            // YouTube RSS 间歇性 5xx/429 时改走频道页 / InnerTube 兜底；兜底取不到就保留原始错误。
+            // YouTube RSS 间歇性 5xx/429 时改走频道页 / InnerTube 兜底；兜底取不到就按上游状态码说明原因。
             if let Ok(Some(p)) = crate::youtube::preview_channel_fallback(state, trimmed).await {
                 return Ok(json!({
                     "show": p.show,
@@ -460,9 +460,27 @@ async fn load_media_preview(state: &SipState, input: &str, cached_only: bool) ->
                     "isSingle": false,
                 }));
             }
-            Err(e)
+            Err(describe_preview_failure(e))
         }
     }
+}
+
+/// 兜底也取不到时，把上游状态码说清楚：429 是限流、5xx 是上游暂时不可用，都与源本身无关；
+/// 其余错误（404、连接失败、超时、解析失败）已有可读提示，原样返回。
+fn describe_preview_failure(err: anyhow::Error) -> anyhow::Error {
+    let text = err.to_string();
+    match preview_upstream_status(&text) {
+        Some(429) => anyhow!("上游限流，请稍后重试：{text}"),
+        Some(500..=599) => anyhow!("上游暂时不可用，请稍后重试：{text}"),
+        _ => err,
+    }
+}
+
+/// `net::get` 的状态码错误形如「请求失败（503）：{url}」，取出全角括号里的状态码。
+fn preview_upstream_status(text: &str) -> Option<u16> {
+    let (_, rest) = text.split_once("请求失败（")?;
+    let (code, _) = rest.split_once('）')?;
+    code.parse().ok()
 }
 
 pub fn list_shows(state: &SipState) -> Result<Value> {
@@ -3244,6 +3262,24 @@ mod tests {
         db,
         model::{Episode, Segment, Show, Transcript},
     };
+
+    #[test]
+    fn preview_failure_explains_upstream_status() {
+        let raw = |status: u16| {
+            anyhow::anyhow!("请求失败（{status}）：https://www.youtube.com/feeds/videos.xml?channel_id=UC_x")
+        };
+        let limited = super::describe_preview_failure(raw(429)).to_string();
+        assert!(limited.starts_with("上游限流，请稍后重试："), "{limited}");
+        assert!(limited.contains("请求失败（429）"));
+        let down = super::describe_preview_failure(raw(503)).to_string();
+        assert!(down.starts_with("上游暂时不可用，请稍后重试："), "{down}");
+        assert!(down.contains("请求失败（503）"));
+        // 404（源不存在）与连接类错误保持原样
+        assert_eq!(super::describe_preview_failure(raw(404)).to_string(), raw(404).to_string());
+        let timeout = "连接 www.youtube.com 超时，请检查网络或代理";
+        assert_eq!(super::describe_preview_failure(anyhow::anyhow!("{timeout}")).to_string(), timeout);
+        assert_eq!(super::preview_upstream_status("请求失败：https://example.com/feed"), None);
+    }
 
     #[test]
     fn pokka_download_rejects_unknown_models_and_unrelated_cancel() {

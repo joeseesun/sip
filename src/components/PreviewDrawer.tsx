@@ -729,6 +729,13 @@ export function PreviewDrawer(props: {
               const needsYtLogin =
                 isYtMedia &&
                 (cleanErr.includes("登录") || cleanErr.includes("机器人") || cleanErr.includes("Sign in"));
+              const isYtRateLimited =
+                isYtMedia &&
+                (cleanErr.includes("429") ||
+                  cleanErr.includes("502") ||
+                  cleanErr.includes("503") ||
+                  cleanErr.includes("上游限流") ||
+                  cleanErr.includes("上游暂时不可用"));
               const authPlat = inferSocialAuthPlatform(
                 error(),
                 t.kind === "social" ? t.input : t.kind === "rss" ? t.url : null
@@ -752,6 +759,11 @@ export function PreviewDrawer(props: {
                   <Text class="text-[13px] text-rose-700 dark:text-rose-300 leading-relaxed">
                     {`加载预览失败：${cleanErr}`}
                   </Text>
+                  <If when={isYtRateLimited}>
+                    <Text class="text-[12px] text-rose-700/85 dark:text-rose-300/85 leading-relaxed">
+                      YouTube 的 RSS 服务暂时不可用或被限流，通常不是这个频道本身的问题，稍后点「重试」即可。
+                    </Text>
+                  </If>
                   <View class="flex-row flex-wrap items-center gap-2">
                     <If when={needsBiliLogin}>
                       <View
