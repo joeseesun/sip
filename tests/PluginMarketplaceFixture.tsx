@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 静态预载 firstTouch 和 briefingVideo，避免分包回引。模拟热榜延时、刷新失败与恢复。合成论文目录与插件图标。Renders PluginMarketplaceView, PluginCatalogView, and PluginSettingsModal with deterministic in-memory sipApi stubs.
+ * [INPUT]: 静态预载 firstTouch 和 briefingVideo，避免分包回引。为原生界面留出可观察的热榜等待期。模拟刷新失败与恢复。合成论文目录与插件图标。Renders PluginMarketplaceView, PluginCatalogView, and PluginSettingsModal with deterministic in-memory sipApi stubs.
  * [OUTPUT]: Isolated test fixture for PluginMarketplace.test.tsx (zero disk/network side effects).
  * [POS]: Test fixture in tests/
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
@@ -358,7 +358,8 @@ let dailyCalls = 0;
 sipApi.listPluginCatalog = async (_id, path = "/") => {
   if (_id === "arxiv-paper-catalog" && path === "hf:daily") {
     const call = ++dailyCalls;
-    const elapsedMs = call === 1 ? 1400 : 350;
+    // 原生点击会等待布局稳定。刷新状态需跨过这个等待期。
+    const elapsedMs = call === 3 ? 350 : 1400;
     await new Promise(resolve => setTimeout(resolve, elapsedMs));
     if (call === 2) throw new Error("模拟热榜更新失败");
     const rows = [

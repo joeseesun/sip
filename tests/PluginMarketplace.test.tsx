@@ -1,6 +1,6 @@
 /**
  * [INPUT]: PluginMarketplaceFixture.tsx with deterministic in-memory sipApi stubs.
- * [OUTPUT]: 验证热榜等待、复用、失败重试、插画检索、图标草稿、复制指令、市场布局和论文检索。verifies Obsidian-style Safe Mode gate, browsing/filtering/permissions audit, installing obsidian-exporter with declarative Picker-First settings, AI Agent Studio prompt generation, and custom registry management.
+ * [OUTPUT]: 验证热榜等待、迟到结果、复用、失败重试、插画检索、图标草稿、复制指令、市场布局和论文检索。verifies Obsidian-style Safe Mode gate, browsing/filtering/permissions audit, installing obsidian-exporter with declarative Picker-First settings, AI Agent Studio prompt generation, and custom registry management.
  * [POS]: Headless NSH UI test suite for Sip Desktop Plugin Marketplace (sip-plugin/v2).
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -354,6 +354,6 @@ test("插画市场论文热榜：停止等待、复用请求、保留列表刷�
   await app.waitFor("id:paper-stop");
   await app.press("id:catalog-quick-overview");
   await app.waitFor("id:paper-library");
-  await new Promise(r => setTimeout(r, 450));
+  await app.wait(1500);
   expect(app.shows("id:paper-library")).toBe(true);
 });

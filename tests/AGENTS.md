@@ -3,7 +3,7 @@
 
 ShelfPlan.test.ts: 验证跨筛选去重、撤销、重读及解除关联。
 PluginMarketplaceFixture.tsx: 模拟热榜慢请求、失败和重试。模拟论文目录与本机图标保存。桌面端社区插件市场无副作用内存夹具。
-PluginMarketplace.test.tsx: 验证停止等待、热榜复用与刷新。核对布局、图标分类、检索、图标确认、复制指令与论文检索。验证安全模式闸门、分类筛选、权限核对弹窗、安装配置、AI 写插件与自定义插件源增删流程。
+PluginMarketplace.test.tsx: 验证停止等待、热榜复用、刷新与迟到结果。核对布局、图标分类、检索、图标确认、复制指令与论文检索。验证安全模式闸门、分类筛选、权限核对弹窗、安装配置、AI 写插件与自定义插件源增删流程。
 BookNarration.test.mjs: 用合成章节核对连续朗读、末章和跳转失败。
 BookAdvice.test.ts: 检查题材、可读范围、语言、同名异作与追问。
 KnowledgeTooltips.tsx: 用合成的译图笔记切换知识本宽度。
