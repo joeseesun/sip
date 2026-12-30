@@ -1,5 +1,5 @@
 //! [INPUT]: depends on crate::model::{Segment, WordTiming}, crate::net, crate::vad, crate::wordalign, and local whisper/CrispASR binaries
-//! [OUTPUT]: provides local ASR model catalog (skipping macOS TCC-protected dirs and container symlinks), download/install helpers (reusing system yt-dlp released within 180 days with a shared probe deadline without blocking first playback while warming managed copy in background), audio decoding, whisper worker, and CrispASR streaming transcription
+//! [OUTPUT]: provides local ASR model catalog (skipping macOS TCC-protected dirs and container symlinks), download/install helpers (reusing system yt-dlp released within 180 days with a shared probe deadline without blocking first playback while warming managed copy in background), audio decoding, whisper worker, and CrispASR streaming transcription with recovery guidance for incompatible SenseVoice models
 //! [POS]: 本地语音引擎。为 video_download 提供下载器环境，保留旧接口。
 //! [PROTOCOL]: Update this header on change, then check AGENTS.md
 //!
@@ -2041,6 +2041,24 @@ fn is_crispasr_no_speech_line(line: &str) -> bool {
         || lower.contains("final speech segments after filtering: 0")
 }
 
+#[derive(Debug)]
+struct IncompatibleSenseVoiceModel;
+
+impl std::fmt::Display for IncompatibleSenseVoiceModel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("当前 SenseVoice 模型缺少必要张量。请打开「设置 → 语音与朗读 → 语音识别（转写）」，在本机模型库下载并选用「SenseVoice Small（超快中英）」后重试。无需删除原文件。")
+    }
+}
+
+impl std::error::Error for IncompatibleSenseVoiceModel {}
+
+fn missing_sensevoice_tensor(backend: &str, line: &str) -> bool {
+    backend == "sensevoice"
+        && line.trim().strip_prefix("sensevoice: required tensor 'sensevoice.")
+            .and_then(|name| name.strip_suffix("' not found in GGUF"))
+            .is_some_and(|name| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_'))
+}
+
 fn system_ram_gb() -> u64 {
     static RAM_GB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *RAM_GB.get_or_init(|| {
@@ -2186,6 +2204,11 @@ async fn crispasr_json_with_threads(bin: &Path, model: &Path, wav: &Path, langua
         tokio::select! {
             line = lines.next_line() => {
                 let Some(line) = line? else { break };
+                // The loader can print many more warnings before exiting. Stop at the first missing weight.
+                if missing_sensevoice_tensor(backend, &line) {
+                    let _ = child.kill().await;
+                    return Err(IncompatibleSenseVoiceModel.into());
+                }
                 if is_crispasr_no_speech_line(&line) { no_speech = true; }
                 if let Some(c) = RE_PROG.captures(&line) { on_progress(c[1].parse::<f64>().unwrap_or(0.0) / 100.0); }
                 else if !line.starts_with("ggml_") { tail.push(line); if tail.len() > 6 { tail.remove(0); } }
@@ -2307,6 +2330,10 @@ where
             Err(e) => {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(anyhow!("已取消"));
+                }
+                // All chunks share the same weights. Fail the entire job, even if another chunk returned text.
+                if e.is::<IncompatibleSenseVoiceModel>() {
+                    return Err(e);
                 }
                 if depth < CRISP_MAX_SPLIT_DEPTH && sub_len >= CRISP_MIN_SPLIT_SAMPLES {
                     let split = crate::vad::find_silence_midpoint(sub_slice, 16_000);
@@ -3462,6 +3489,44 @@ mod crisp_stream_tests {
             "whisper_vad_segments_from_probs: Final speech segments after filtering: 3"
         ));
         assert!(!is_crispasr_no_speech_line("error: failed to load model"));
+    }
+
+    #[test]
+    fn sensevoice_missing_weight_is_backend_specific() {
+        use super::missing_sensevoice_tensor;
+        let error = "sensevoice: required tensor 'sensevoice.ctc.w' not found in GGUF";
+        assert!(missing_sensevoice_tensor("sensevoice", error));
+        assert!(missing_sensevoice_tensor("sensevoice",
+            "sensevoice: required tensor 'sensevoice.enc.blk.69.norm1.w' not found in GGUF"));
+        assert!(!missing_sensevoice_tensor("paraformer", error));
+        assert!(!missing_sensevoice_tensor("qwen3", error));
+        assert!(!missing_sensevoice_tensor("sensevoice", "sensevoice: this GGUF has no CMVN (am.mvn) tensors"));
+        assert!(!missing_sensevoice_tensor("sensevoice", "sensevoice: required tensor 'other.ctc.w' not found in GGUF"));
+    }
+
+    #[tokio::test]
+    async fn sensevoice_model_error_stops_before_bisection_and_respects_cancellation() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let pcm = vec![0.0; super::CRISP_MIN_SPLIT_SAMPLES];
+        for cancelling in [false, true] {
+            let cancel = AtomicBool::new(false);
+            let mut calls = 0;
+            let err = super::run_crispasr_slice_resilient(
+                0, &pcm, 0.0, &cancel, |_| {},
+                |_, _, _, _, _, _| {
+                    calls += 1;
+                    cancel.store(cancelling, Ordering::Relaxed);
+                    std::future::ready(Err(super::IncompatibleSenseVoiceModel.into()))
+                },
+            ).await.expect_err("a model error must not become a skipped leaf");
+            assert_eq!(calls, 1);
+            if cancelling {
+                assert_eq!(err.to_string(), "已取消");
+            } else {
+                assert!(err.is::<super::IncompatibleSenseVoiceModel>());
+                assert!(err.to_string().contains("SenseVoice Small"));
+            }
+        }
     }
 
     #[test]
