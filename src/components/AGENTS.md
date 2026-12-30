@@ -8,7 +8,7 @@ SettingsMcpClientsCard.tsx: 克制的外部远程 MCP 客户端卡片（HTTP/SSE
 SettingsPluginsPanel.tsx: 与设置导航共用 PluginPortrait。设置 › 插件独立管理页（安全模式开关、打开市场/AI 写插件/本地导入/链接安装、已安装插件管理含一键同步划线与插件源）。
 PluginGallery.tsx: 按内容宽度排列发现页。安装与配置交给市场宿主。
 PluginArtwork.tsx: 展示天文台和黑猫封面。按主题与关键词检索 WebP 插画和 Lucide 线稿。图标选择器隔离草稿与确认值。
-PaperJournal.tsx: 热榜日出封面、双语条目与纸飞机等待动画。
+PaperJournal.tsx: 无衬线热榜刊头、双语条目与纸飞机等待动画。
 PaperLibrary.tsx: 用插件返回的集合绘制论文首页。复用宿主的检索与目录历史。
 PluginMarketplaceView.tsx: 把图标设计方法与确认值写入开发指令。桌面端 4 标签社区插件市场（发现市场 + Obsidian 式安全模式闸门 + 浏览量/安装量 + 快捷导入、已安装含一键同步划线、AI 写插件向导、去中心化插件源）。
 PluginSettingsForm.tsx: 通过 PluginIconPicker 修改本机图标。保存时写入插件设置。Apple HIG 风格分组插件设置表单（侧栏显隐与自定义短名称、SipSwitch 开关、分段控件与自定义下拉选择器、Obsidian 仓库自动识别芯片），同时驱动每个已安装插件在 SettingsView 里的独立设置页与首次安装弹窗。

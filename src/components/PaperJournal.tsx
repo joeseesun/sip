@@ -1,6 +1,6 @@
 /**
  * [INPUT]: PluginCatalogView 提供检索状态、论文和书架匹配。NSH 绘制图集与轨道。
- * [OUTPUT]: DailyCover、PaperList、PaperWait 绘制热榜、双语论文与可退出的等待视图。
+ * [OUTPUT]: DailyCover、PaperList、PaperWait 绘制无衬线热榜刊头、双语论文与可退出的等待视图。
  * [POS]: 只读插件返回的顺序和指标。目录请求、导入与详情由宿主执行。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -16,7 +16,7 @@ import { SipButton } from "./SipButton";
 
 export function DailyCover() {
   return (
-    <View testID="paper-daily" class="relative rounded-xl overflow-hidden justify-center gap-1 px-6"
+    <View testID="paper-daily" class="relative rounded-xl overflow-hidden justify-center gap-1.5 px-6"
       style={{ height: 106, backgroundColor: "#081539" }}>
       <Canvas class="absolute inset-0" draw={(c, bounds) => {
         const width = bounds.width;
@@ -29,10 +29,13 @@ export function DailyCover() {
         c.fillStyle = fade;
         c.fillRect(x, 0, w * 0.55, 106);
       }} />
-      <Text class="text-[10.5px] font-semibold tracking-widest" style={{ color: "#FFB568" }}>HUGGING FACE   /   DAILY PAPERS</Text>
-      <Text class="text-white font-bold text-[25px]" style={{ fontFamily: resolveFontFamily("Noto Serif SC") }}>
+      <Text class="text-white font-bold text-[30px] leading-[36px] line-clamp-1" style={{ letterSpacing: -0.5 }}>
         {t("plugins.paperDaily")}
       </Text>
+      <View class="flex-row items-center gap-2">
+        <View class="w-4 h-0.5 rounded-full" style={{ backgroundColor: "#FF933E" }} />
+        <Text class="text-[12px] font-medium leading-[16px]" style={{ color: "#CDD7EC" }}>Hugging Face Daily Papers</Text>
+      </View>
     </View>
   );
 }
