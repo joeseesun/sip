@@ -1,6 +1,6 @@
 /**
  * [INPUT]: desktopPlatform 统一系统识别。uiTypography 提供界面中英混排字体栈与缩放。depends on colorScheme, setColorScheme, setFontScale, setTheme, signal, type Theme from "nsh"
- * [OUTPUT]: article 区分文章纸色和界面底色。 exports 4 built-in 4-char UI themes (SIP_THEMES, default 霜银琥珀 frost-amber), SipThemeId, SipColorMode, applySipAppearance, reactive currentThemeId/currentColorMode/currentUiTypography/activeThemePalette, reactive SIP_ACCENT, `sip-companion` whisper-faint companion surface token, SIP_LAYOUT geometry tokens (including COLLAPSED_RAIL_W: 80), and SIP_BACKDROP vibrancy presets
+ * [OUTPUT]: article 区分文章纸色和界面底色。 exports 6 built-in 4-char UI themes (SIP_THEMES, default 霜银琥珀 frost-amber), SipThemeId, SipColorMode, applySipAppearance, reactive currentThemeId/currentColorMode/currentUiTypography/activeThemePalette, reactive SIP_ACCENT, `sip-companion` whisper-faint companion surface token, SIP_LAYOUT geometry tokens (including COLLAPSED_RAIL_W: 80), and SIP_BACKDROP vibrancy presets
  * [POS]: Single source of truth for Sip's multi-theme color system, Light/Dark appearance switching, cross-column baseline geometry, and macOS vibrancy
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -23,7 +23,9 @@ export type SipThemeId =
   | "frost-amber"
   | "pure-ink"
   | "cloud-indigo"
-  | "bone-seal";
+  | "bone-seal"
+  | "cool-film"
+  | "mist-blue";
 
 export type SipColorMode = "system" | "light" | "dark";
 
@@ -253,6 +255,74 @@ export const SIP_THEMES: readonly SipThemePreset[] = [
       accentDot: "#F4728A",
       btnBg: "#F5F3EE",
       btnFg: "#131211",
+    },
+  }),
+  definePreset({
+    id: "cool-film",
+    name: "冷灰胶片",
+    subtitle: "Cold Grey · Film Stock",
+    description: "冷灰相纸，石墨黑字，胶片青灰标记。",
+    light: {
+      paper: "#FFFFFF",
+      article: "#F4F5F6",
+      companion: "#F8F9FA",
+      list: "#F2F4F5",
+      card: "#E8EBED",
+      border: "#E4E8EB",
+      ink: "#16191C",
+      muted: "#505860",
+      accentText: "#2F5D62",
+      accentDot: "#4F7C8A",
+      btnBg: "#181B1E",
+      btnFg: "#FFFFFF",
+    },
+    dark: {
+      paper: "#111416",
+      article: "#111416",
+      companion: "#14181A",
+      list: "#161A1D",
+      card: "#1F2529",
+      border: "#283035",
+      ink: "#F0F3F5",
+      muted: "#98A4AC",
+      accentText: "#9CC7D1",
+      accentDot: "#9CC7D1",
+      btnBg: "#F0F3F5",
+      btnFg: "#111416",
+    },
+  }),
+  definePreset({
+    id: "mist-blue",
+    name: "雾蓝报刊",
+    subtitle: "Mist Blue · Broadsheet",
+    description: "浅雾蓝纸面，深靛文字，低饱和蓝标记。",
+    light: {
+      paper: "#FFFFFF",
+      article: "#F2F6FA",
+      companion: "#F8FAFC",
+      list: "#F1F5F9",
+      card: "#E6EEF5",
+      border: "#E3EBF3",
+      ink: "#111A24",
+      muted: "#4E5E6E",
+      accentText: "#1E4E79",
+      accentDot: "#2F6396",
+      btnBg: "#111A24",
+      btnFg: "#FFFFFF",
+    },
+    dark: {
+      paper: "#0E1319",
+      article: "#0E1319",
+      companion: "#11171E",
+      list: "#141A22",
+      card: "#1D2530",
+      border: "#26313F",
+      ink: "#EDF3F9",
+      muted: "#94A4B5",
+      accentText: "#7FB6E8",
+      accentDot: "#7FB6E8",
+      btnBg: "#EDF3F9",
+      btnFg: "#0E1319",
     },
   }),
 ] as const;

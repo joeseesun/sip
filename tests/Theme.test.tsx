@@ -1,31 +1,33 @@
 /**
  * [INPUT]: depends on expect, open, test from "nsh/test", SIP_THEMES/DEFAULT_SIP_THEME_ID from ../src/utils/tokens
- * [OUTPUT]: verifies the 4 four-character UI themes (default 霜银琥珀), Settings appearance/theme switching, and Sidebar Light/Dark quick toggle
+ * [OUTPUT]: verifies the 6 four-character UI themes (default 霜银琥珀), Settings appearance/theme switching, and Sidebar Light/Dark quick toggle
  * [POS]: Automated regression suite for Sip multi-theme & Light/Dark appearance system
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { expect, open, test } from "nsh/test";
 import { DEFAULT_SIP_THEME_ID, normalizeSipThemeId, SIP_THEMES } from "../src/utils/tokens";
 
-test("4 套四字界面主题命名互异，默认启用霜银琥珀", () => {
+test("6 套四字界面主题命名互异，默认启用霜银琥珀", () => {
   expect(DEFAULT_SIP_THEME_ID).toBe("frost-amber");
-  expect(SIP_THEMES.length).toBe(4);
+  expect(SIP_THEMES.length).toBe(6);
   expect(SIP_THEMES.map((t) => t.name)).toEqual([
     "霜银琥珀",
     "素纸纯墨",
     "云石深靛",
     "骨瓷朱印",
+    "冷灰胶片",
+    "雾蓝报刊",
   ]);
   for (const t of SIP_THEMES) {
     expect(Array.from(t.name).length).toBe(4);
   }
   const allChars = SIP_THEMES.flatMap((t) => Array.from(t.name));
-  expect(new Set(allChars).size).toBe(16);
+  expect(new Set(allChars).size).toBe(24);
 });
 
 test("旧配色回退到琥珀，文章纸色独立于界面与深色模式", () => {
   expect(normalizeSipThemeId("celadon-rain")).toBe("frost-amber");
-  expect(SIP_THEMES.map(t => t.light.article)).toEqual(["#FAF9F6", "#FFFFFF", "#F4F6FB", "#F8F3EA"]);
+  expect(SIP_THEMES.map(t => t.light.article)).toEqual(["#FAF9F6", "#FFFFFF", "#F4F6FB", "#F8F3EA", "#F4F5F6", "#F2F6FA"]);
   expect(SIP_THEMES[0].light.paper).toBe("#FFFFFF");
   for (const t of SIP_THEMES) {
     expect(t.dark.article).toBe(t.dark.paper);
@@ -61,7 +63,7 @@ test("每套主题都提供独立于正文与侧栏的极淡伴读底色 sip-com
   }
 });
 
-test("设置页支持切换 4 套界面主题与浅色/深色/跟随系统，侧栏支持一键切换明暗", async () => {
+test("设置页支持切换 6 套界面主题与浅色/深色/跟随系统，侧栏支持一键切换明暗", async () => {
   using app = await open("./Subscriptions.tsx", { locale: "zh-CN" });
   await app.setViewport(1380, 860);
 

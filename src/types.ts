@@ -70,7 +70,7 @@ export interface WordMemoryTipsResult {
   engineLabel?: string;
   cached?: boolean;
 }
-export type SipThemeId = "frost-amber" | "pure-ink" | "cloud-indigo" | "bone-seal";
+export type SipThemeId = "frost-amber" | "pure-ink" | "cloud-indigo" | "bone-seal" | "cool-film" | "mist-blue";
 export type SipColorMode = "system" | "light" | "dark";
 export type SipUiLanguage = "system" | "zh-CN" | "en" | "zh-TW" | "ja";
 export type SidebarSortMode = "manual" | "unread" | "name" | "recent";

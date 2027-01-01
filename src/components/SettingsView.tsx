@@ -106,8 +106,8 @@ const SETTINGS_SEARCH_INDEX: SearchEntry[] = [
     section: "appearance",
     subTab: "theme",
     title: "外观与主题",
-    desc: "4 套主题与浅色 / 深色 / 跟随系统",
-    keywords: "theme dark light appearance 主题 浅色 深色 皮肤 霜银 素纸",
+    desc: "6 套主题与浅色 / 深色 / 跟随系统",
+    keywords: "theme dark light appearance 主题 浅色 深色 皮肤 霜银 素纸 冷灰 胶片 雾蓝 报刊",
   },
   {
     section: "appearance",
