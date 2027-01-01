@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 读取 model 的节目、单集和字幕。SQLite 保存媒体库与同步记录。
- * [OUTPUT]: open 建立连接和临时收藏视图。退订保留收藏单集与频道快照。收藏数据不可读时保留全部单集。
+ * [OUTPUT]: open 建立连接和临时收藏视图。退订保留收藏单集与频道快照，并清除历史分页状态。收藏数据不可读时保留全部单集。
  * [POS]: ops 与 Sip 共用此存储层。收藏视图随原有 JSON 记录更新。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -438,6 +438,8 @@ pub fn delete_show(conn: &Connection, id: &str, keep_episode_id: Option<&str>) -
         }
     }
     tx.execute("DELETE FROM shows WHERE id=?1", [id])?;
+    // 各平台的历史分页状态随订阅结束，重新订阅后从头拉取。
+    tx.execute("DELETE FROM blobs WHERE episode_id=?1 AND kind LIKE '%-history-state'", [id])?;
     if let Some((kind, feed_url)) = meta {
         let feed = feed_url.trim();
         if kind != "single" && !feed.is_empty() {
@@ -1623,6 +1625,27 @@ mod tests {
         assert!(episode_exists(&conn, "e")?);
         assert_eq!(get_blob(&conn, "_app", "favorites")?.as_deref(), Some("[{"));
         Ok(())
+    }
+
+    #[test]
+    fn delete_show_forgets_history_paging_state() {
+        let conn = open(Path::new(":memory:")).unwrap();
+        let shows = ["s-gone", "s-kept"].map(|id| Show {
+            id: id.into(),
+            kind: "xiaoyuzhou".into(),
+            title: id.into(),
+            feed_url: format!("https://www.xiaoyuzhoufm.com/podcast/{id}"),
+            ..Default::default()
+        });
+        for show in &shows {
+            upsert_show(&conn, show).unwrap();
+            set_blob(&conn, &show.id, "xyz-history-state", r#"{"exhausted":true}"#).unwrap();
+        }
+
+        delete_show(&conn, "s-gone", None).unwrap();
+
+        assert!(get_blob(&conn, "s-gone", "xyz-history-state").unwrap().is_none());
+        assert!(get_blob(&conn, "s-kept", "xyz-history-state").unwrap().is_some());
     }
 
     #[test]

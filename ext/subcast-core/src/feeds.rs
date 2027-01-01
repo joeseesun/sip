@@ -926,14 +926,16 @@ async fn find_apple_for_xyz(pid: &str, title: &str, web_eps: &[Episode]) -> Resu
     }).collect();
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
     candidates.dedup_by_key(|c| c.1);
+    let mut failed = None;
     for (_, cid) in candidates.into_iter().take(2) {
-        if let Ok((rows, _)) = fetch_apple_lookup_in(cid, Some("cn"), 200, 6).await {
-            if apple_matches_xyz_pid(pid, web_eps, &rows) {
-                return Ok(Some((cid, rows)));
-            }
+        match fetch_apple_lookup_in(cid, Some("cn"), 200, 6).await {
+            Ok((rows, _)) if apple_matches_xyz_pid(pid, web_eps, &rows) => return Ok(Some((cid, rows))),
+            Ok(_) => {}
+            Err(err) => failed = Some(err),
         }
     }
-    Ok(None)
+    // 查询失败不等于没有对应节目，不能让调用方记成「没有」。
+    failed.map_or(Ok(None), Err)
 }
 
 fn apple_show_from_results(
@@ -1077,15 +1079,18 @@ async fn xiaoyuzhou_show_limit(url: &str, limit: usize) -> Result<(Show, Vec<Epi
 
 /// Fetches the full available history for a Xiaoyuzhou podcast, combining the web page,
 /// Apple Podcasts lookup (up to 200), and the official upstream RSS feed if exposed by Apple.
-pub async fn xiaoyuzhou_all_history(url: &str) -> Result<(Show, Vec<Episode>)> {
+/// The flag is false when Apple could not be reached, so older episodes may be missing.
+pub async fn xiaoyuzhou_all_history(url: &str) -> Result<(Show, Vec<Episode>, bool)> {
     let (show, web_eps) = xiaoyuzhou_web_show(url).await?;
     let Some(pid) = extract_xyz_pid(&show.feed_url) else {
-        return Ok((show, web_eps));
+        return Ok((show, web_eps, true));
     };
+    let mut reached = true;
     let cached = XYZ_APPLE_ID.lock().ok().and_then(|m| m.get(&pid).copied());
     let apple_rows = match cached {
         Some(Some(aid)) => fetch_apple_lookup_in(aid, Some("cn"), 200, 8)
             .await
+            .inspect_err(|_| reached = false)
             .ok()
             .map(|(rows, _)| rows)
             .filter(|rows| apple_matches_xyz_pid(&pid, &web_eps, rows)),
@@ -1103,11 +1108,14 @@ pub async fn xiaoyuzhou_all_history(url: &str) -> Result<(Show, Vec<Episode>)> {
                 }
                 None
             }
-            Err(_) => None,
+            Err(_) => {
+                reached = false;
+                None
+            }
         },
     };
     let Some(rows) = apple_rows else {
-        return Ok((show, merge_episodes_limit(web_eps, Vec::new(), usize::MAX)));
+        return Ok((show, merge_episodes_limit(web_eps, Vec::new(), usize::MAX), reached));
     };
     let mut combined = parse_apple_episodes(&show.id, &rows);
     if let Some(rss_url) = rows
@@ -1129,7 +1137,7 @@ pub async fn xiaoyuzhou_all_history(url: &str) -> Result<(Show, Vec<Episode>)> {
         }
     }
     let episodes = merge_episodes_limit(web_eps, combined, usize::MAX);
-    Ok((show, episodes))
+    Ok((show, episodes, true))
 }
 
 async fn apple_podcast_by_id_in(id: i64, country_hint: Option<&str>) -> Result<(Show, Vec<Episode>)> {
