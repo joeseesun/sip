@@ -6493,6 +6493,16 @@ export async function subscribeSmart(
     return undefined;
   } else {
     try {
+      if (!preferredKind && /^https?:\/\//i.test(trimmed)) {
+        try {
+          const preview = await sipApi.previewRss(trimmed);
+          if (preview.isPodcast) {
+            return await subscribeSmart(trimmed, "media", group, navigateAfter, silentNotify);
+          }
+        } catch {
+          // Fall through to RSS subscribe and its usual login/error handling.
+        }
+      }
       const res = await sipApi.subscribeRss(trimmed, undefined, group);
       personalFeeds.set(res.personalFeeds);
       const isActualSocial = res.feed.feedKind === "social";

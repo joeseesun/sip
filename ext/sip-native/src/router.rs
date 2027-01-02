@@ -838,11 +838,13 @@ pub fn dispatch(route: &str, body: &str) -> Result<String> {
             let (feed_url, resolved_title, site_url, articles) = state
                 .rt
                 .block_on(rss_api::preview_rss_feed(&state, url, title))?;
+            let is_podcast = rss_api::looks_like_podcast_articles(&articles);
             json!({
                 "feedUrl": feed_url,
                 "title": resolved_title,
                 "siteUrl": site_url,
                 "articles": articles,
+                "isPodcast": is_podcast,
             })
         }
         "/rss/article-fulltext" => {

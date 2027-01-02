@@ -87,10 +87,11 @@ export function PreviewDrawer(props: {
   let cachedTarget: DiscoverPreviewTarget = normalizePreviewTarget(
     props.target() ?? { kind: "rss", url: "", title: "" }
   );
+  const promotedMedia = signal<Extract<DiscoverPreviewTarget, { kind: "media" }> | null>(null);
   const target = (): DiscoverPreviewTarget => {
     const cur = props.target();
     if (cur) cachedTarget = normalizePreviewTarget(cur);
-    return cachedTarget;
+    return promotedMedia() ?? cachedTarget;
   };
   const loading = signal(true);
   const refreshing = signal(false);
@@ -123,6 +124,7 @@ export function PreviewDrawer(props: {
     const seq = ++previewReqSeq;
     error.set(null);
     refreshNotice.set(null);
+    promotedMedia.set(null);
     previewShow.set(null);
     previewEpisodes.set([]);
     rssArticles.set([]);
@@ -249,6 +251,26 @@ export function PreviewDrawer(props: {
       try {
         const res = await sipApi.previewRss(t.url, t.title);
         if (seq !== previewReqSeq) return;
+        if (res.isPodcast) {
+          try {
+            const media = await sipApi.previewMedia(res.feedUrl || t.url, false);
+            if (seq !== previewReqSeq) return;
+            if (media.show && media.episodes.length > 0) {
+              previewShow.set(media.show);
+              previewEpisodes.set(media.episodes);
+              ensureBilingualTitles(media.episodes.map((e) => ({ id: e.id, text: e.title })));
+              promotedMedia.set({
+                kind: "media",
+                input: res.feedUrl || t.url,
+                title: res.title || t.title,
+                isVideo: false,
+              });
+              return;
+            }
+          } catch {
+            // Keep the RSS preview when the media parser cannot handle this feed.
+          }
+        }
         rssTitle.set(res.title || t.title);
         rssFeedUrl.set(res.feedUrl || t.url);
         rssSiteUrl.set(res.siteUrl ?? null);

@@ -1031,6 +1031,16 @@ pub fn parse_feed_xml(
     Ok((feed_title, site_url, articles))
 }
 
+/// True when at least half of the parsed items carry an audio enclosure. Podcast RSS
+/// feeds hosted on arbitrary domains should be routed to the media module by callers.
+pub fn looks_like_podcast_articles(articles: &[RssArticle]) -> bool {
+    let audio = articles
+        .iter()
+        .filter(|a| a.audio_url.as_deref().is_some_and(|u| !u.trim().is_empty()))
+        .count();
+    audio > 0 && audio * 2 >= articles.len()
+}
+
 /// Extracts readable article body HTML from a source URL via the unified 3-layer readability engine
 /// (site-specific extractors -> pure-Rust HTML5 dom_smoothie -> macOS WKWebView + Defuddle fallback).
 pub async fn fetch_readable_article_html(state: &SipState, url: &str) -> Result<String> {
@@ -1959,6 +1969,26 @@ mod tests {
             assert_eq!(article.audio_url.as_deref(), Some(url));
         }
         assert!(qiaomu_audio_url(&serde_json::json!({"audio":{"url":"javascript:void(0)"}})).is_none());
+    }
+
+    #[test]
+    fn podcast_articles_with_majority_audio_enclosures_are_detected() -> Result<()> {
+        let xml = r#"<?xml version="1.0"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+<channel><title>Custom Domain Podcast</title>
+<item><title>Episode 1</title><enclosure url="https://example.org/ep1.mp3" type="audio/mpeg" length="1"/><guid>ep1</guid></item>
+<item><title>Episode 2</title><enclosure url="https://example.org/ep2.mp3" type="audio/mpeg" length="1"/><guid>ep2</guid></item>
+</channel></rss>"#;
+        let (_, _, articles) = parse_feed_xml("feed:p", "https://example.org/feed.xml", "Podcast", xml)?;
+        assert!(looks_like_podcast_articles(&articles));
+
+        let blog = r#"<?xml version="1.0"?><rss version="2.0"><channel><title>Blog</title>
+<item><title>Post 1</title><link>https://example.org/1</link><description>Hello</description></item>
+<item><title>Post 2</title><link>https://example.org/2</link><description>World</description></item>
+</channel></rss>"#;
+        let (_, _, posts) = parse_feed_xml("feed:b", "https://example.org/rss.xml", "Blog", blog)?;
+        assert!(!looks_like_podcast_articles(&posts));
+        Ok(())
     }
 
     #[test]

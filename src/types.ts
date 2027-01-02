@@ -1143,6 +1143,7 @@ export interface RssPreviewResult {
   title: string;
   siteUrl?: string | null;
   articles: RssArticle[];
+  isPodcast?: boolean;
 }
 
 export type DiscoverPreviewTarget =

@@ -995,11 +995,35 @@ async fn xiaoyuzhou_web_show(url: &str) -> Result<(Show, Vec<Episode>)> {
     Ok((show, episodes))
 }
 
+/// Keeps Xiaoyuzhou's own CDN artwork when Apple's lookup filled episodes with mzstatic URLs.
+fn prefer_xyz_covers(show: &Show, episodes: &mut [Episode]) {
+    let Some(cover) = show
+        .cover
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty() && !c.to_ascii_lowercase().contains("mzstatic.com"))
+    else {
+        return;
+    };
+    for ep in episodes {
+        let current = ep.cover.as_deref().map(str::trim).unwrap_or("");
+        if current.is_empty() || current.to_ascii_lowercase().contains("mzstatic.com") {
+            ep.cover = Some(cover.to_string());
+        }
+    }
+}
+
 pub async fn xiaoyuzhou_show(url: &str) -> Result<(Show, Vec<Episode>)> {
     xiaoyuzhou_show_limit(url, INITIAL_EPISODES).await
 }
 
 async fn xiaoyuzhou_show_limit(url: &str, limit: usize) -> Result<(Show, Vec<Episode>)> {
+    let (show, mut episodes) = xiaoyuzhou_show_limit_raw(url, limit).await?;
+    prefer_xyz_covers(&show, &mut episodes);
+    Ok((show, episodes))
+}
+
+async fn xiaoyuzhou_show_limit_raw(url: &str, limit: usize) -> Result<(Show, Vec<Episode>)> {
     let pid_hint = extract_xyz_pid(url);
     let cached = pid_hint.as_ref().and_then(|p| XYZ_APPLE_ID.lock().ok().and_then(|m| m.get(p).copied()));
     match cached {
@@ -1907,6 +1931,25 @@ mod tests {
         let web_ep = Episode { guid: "custom-guid-1".into(), ..Episode::default() };
         assert!(apple_matches_xyz_pid("ffffffffffffffffffffffff", &[web_ep], &custom_rows));
         assert!(!apple_matches_xyz_pid("ffffffffffffffffffffffff", &[Episode { guid: "other".into(), ..Episode::default() }], &custom_rows));
+    }
+
+    #[test]
+    fn xiaoyuzhou_episode_covers_prefer_xyzcdn_over_mzstatic() {
+        let show = Show { cover: Some("https://image.xyzcdn.net/show.jpg".into()), ..Default::default() };
+        let mut episodes = vec![
+            Episode { cover: Some("https://is1-ssl.mzstatic.com/ep1.jpg".into()), ..Default::default() },
+            Episode { cover: Some("https://image.xyzcdn.net/ep2.jpg".into()), ..Default::default() },
+            Episode { cover: None, ..Default::default() },
+        ];
+        prefer_xyz_covers(&show, &mut episodes);
+        assert_eq!(episodes[0].cover.as_deref(), Some("https://image.xyzcdn.net/show.jpg"));
+        assert_eq!(episodes[1].cover.as_deref(), Some("https://image.xyzcdn.net/ep2.jpg"));
+        assert_eq!(episodes[2].cover.as_deref(), Some("https://image.xyzcdn.net/show.jpg"));
+
+        let apple_only = Show { cover: Some("https://is1-ssl.mzstatic.com/show.jpg".into()), ..Default::default() };
+        let mut unchanged = vec![Episode { cover: Some("https://is1-ssl.mzstatic.com/ep.jpg".into()), ..Default::default() }];
+        prefer_xyz_covers(&apple_only, &mut unchanged);
+        assert_eq!(unchanged[0].cover.as_deref(), Some("https://is1-ssl.mzstatic.com/ep.jpg"));
     }
 
     #[test]
