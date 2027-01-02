@@ -1,6 +1,6 @@
 /**
- * [INPUT]: Popup 在根层显示菜单。SIP_ACCENT 提供品牌橙。depends on nsh primitives (Animated, AnimatedValue, cleanup, effect, signal, Text, View), appStore (escapeDismissTick), Icons, SipPixelFriend, aiArtifacts
- * [OUTPUT]: exports PromptStarter, ARTICLE_PROMPTS, MEDIA_PROMPTS, BOOK_PROMPTS, AiStreamCaret, AiChatEmptyIntro (4-pill default + ↻ 换一批 second page across article/media/book with native video generation trigger), and AiQuickPromptMenu
+ * [INPUT]: Popup 在根层显示菜单。SIP_ACCENT 提供品牌橙。depends on nsh primitives (Animated, AnimatedValue, cleanup, effect, signal, Text, View), appStore (escapeDismissTick), Icons, SipPixelFriend, aiArtifacts, quickPrompts (readQuickPrompts, QuickPromptItem)
+ * [OUTPUT]: exports PromptStarter, ARTICLE_PROMPTS, MEDIA_PROMPTS, BOOK_PROMPTS, AiStreamCaret, AiChatEmptyIntro (4-pill default + custom quick-prompts first when present + ↻ 换一批 rotation across article/media/book with native video generation trigger), and AiQuickPromptMenu
  * [POS]: Shared Q&A visual design layer used by ArticleReader, MediaCompanionPanel, and BookReaderInspector
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -14,6 +14,7 @@ import {
   buildMindMapPrompt,
   buildVisualArtifactPrompt,
 } from "../utils/aiArtifacts";
+import { readQuickPrompts, type QuickPromptItem } from "../utils/quickPrompts";
 import {
   BookOpen,
   Clapperboard,
@@ -25,6 +26,7 @@ import {
   Layers,
   MessageSquare,
   RefreshCw,
+  Zap,
 } from "./Icons";
 
 export interface PromptStarter {
@@ -230,10 +232,36 @@ export const BOOK_PROMPTS: readonly PromptStarter[] = [
   },
 ];
 
-export function getPromptStarters(kind: "article" | "media" | "book"): readonly PromptStarter[] {
-  if (kind === "media") return MEDIA_PROMPTS;
-  if (kind === "book") return BOOK_PROMPTS;
-  return ARTICLE_PROMPTS;
+function customPromptStarters(kind: "article" | "media" | "book", items: readonly QuickPromptItem[]): PromptStarter[] {
+  return items
+    .filter(
+      (item) =>
+        !item.builtin &&
+        (item.scope === "all" || item.scope === kind) &&
+        Boolean(item.title.trim() && item.body.trim())
+    )
+    .map((item) => ({
+      id: `quick-prompt:${item.id}`,
+      title: item.title,
+      sub: item.body.replace(/\s+/g, " ").trim().slice(0, 80),
+      prompt: item.body,
+      icon: Zap,
+    }));
+}
+
+export function getPromptStarters(
+  kind: "article" | "media" | "book",
+  customPrompts: readonly QuickPromptItem[] = [],
+  allowVideo = true
+): readonly PromptStarter[] {
+  let base: readonly PromptStarter[] =
+    kind === "media" ? MEDIA_PROMPTS : kind === "book" ? BOOK_PROMPTS : ARTICLE_PROMPTS;
+  if (!allowVideo) base = base.filter((item) => item.action !== "video");
+  const custom = customPromptStarters(kind, customPrompts);
+  if (custom.length === 0) return base;
+  // Custom prompts keep the user's order from quick-prompt settings and take
+  // priority on the first page; the built-in templates follow.
+  return [...custom, ...base];
 }
 
 /**
@@ -285,10 +313,8 @@ export function AiChatEmptyIntro(props: {
   onGenerateVideo?: () => void;
 }) {
   const page = signal(0);
-  const allStarters = () => {
-    const base = getPromptStarters(props.kind);
-    return props.onGenerateVideo ? base : base.filter((item) => item.action !== "video");
-  };
+  const allStarters = () =>
+    getPromptStarters(props.kind, readQuickPrompts(), Boolean(props.onGenerateVideo));
   const pageCount = () => Math.max(1, Math.ceil(allStarters().length / 4));
   const visibleStarters = () => {
     const list = allStarters();
@@ -405,11 +431,8 @@ export function AiQuickPromptMenu(props: {
     }
   });
 
-  const list = () => {
-    const base = getPromptStarters(props.kind);
-    return props.onGenerateVideo ? base : base.filter((item) => item.action !== "video");
-  };
-
+  const list = () =>
+    getPromptStarters(props.kind, readQuickPrompts(), Boolean(props.onGenerateVideo));
   return (
     <View class="relative">
       <View

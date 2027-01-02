@@ -1,12 +1,13 @@
 /**
  * [INPUT]: AssistantStudyChecks 保存图鉴与奖励截图。用旧版自动检查偏好验证新版本只接受手动操作。depends on expect, open, test from "nsh/test"
- * [OUTPUT]: 检查扩展排序、商店、配对与搜索展开。检查 Safari 搜索、用户授权和返回刷新。区分前台补查与手动刷新。在 macOS 和 Windows 验证原生窗口并截图。核对四种挑战进度、前后台切换、新图标提示队列、稍后、选用与重试。校验窄窗设置搜索和双击查词的键盘路径与落点。验证侧栏就地编辑。verifies collapsible searchable AgentModelSelector, searchable ScenarioPicker, and left-rail instant Settings Search navigation
+ * [OUTPUT]: 检查扩展排序、商店、配对与搜索展开。检查 Safari 搜索、用户授权和返回刷新。区分前台补查与手动刷新。在 macOS 和 Windows 验证原生窗口并截图。核对四种挑战进度、前后台切换、新图标提示队列、稍后、选用与重试。校验窄窗设置搜索和双击查词的键盘路径与落点。验证侧栏就地编辑。验证空状态快速开始按设置顺序优先展示自定义指令并随换一批轮换。verifies collapsible searchable AgentModelSelector, searchable ScenarioPicker, and left-rail instant Settings Search navigation
  * [POS]: Regression suite for redesigned Sip Settings architecture & large model catalog UX
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { shot } from "./AssistantStudyChecks";
 import { expect, open, test } from "nsh/test";
 import { detectImageIntent } from "../src/components/AiChatPrimitives";
+import { ARTICLE_PROMPTS, getPromptStarters } from "../src/components/AiChatEmptyIntro";
 import { resolveProviderEfforts } from "../src/components/BrandIcon";
 import {
   DEFAULT_QUICK_PROMPTS,
@@ -15,6 +16,7 @@ import {
   filterQuickPrompts,
   filterSlashMenuItems,
   listQuickPromptCategories,
+  type QuickPromptItem,
 } from "../src/utils/quickPrompts";
 
 test("resolveProviderEfforts 确保 Codex CLI 即使未拉取远端模型或使用自定义模型也始终可设推理强度", () => {
@@ -53,6 +55,34 @@ test("quickPrompts 默认不强制分类，支持用户自定义分类筛选与 
       )
     ).toBe(false);
   }
+});
+
+test("空状态快速开始按设置顺序优先展示自定义指令，按场景过滤并参与换一批", () => {
+  const custom: QuickPromptItem[] = [
+    { id: "custom-a", title: "我的自定义指令", slash: "mine", scope: "all", body: "按我的框架分析", builtin: false },
+    { id: "custom-book", title: "只给电子书的指令", scope: "book", body: "按书本章节分析" },
+    { id: "custom-b", title: "第二个自定义指令", scope: "article", body: "按第二步核对", builtin: false },
+    { id: "builtin-outline", title: "内置指令不重复", scope: "all", body: "内置指令", builtin: true },
+  ];
+  const article = getPromptStarters("article", custom);
+  expect(article.slice(0, 2).map((item) => item.id)).toEqual(["quick-prompt:custom-a", "quick-prompt:custom-b"]);
+  expect(article[0]?.title).toBe("我的自定义指令");
+  expect(article[0]?.prompt).toBe("按我的框架分析");
+  expect(article.slice(2).map((item) => item.id)).toEqual(ARTICLE_PROMPTS.map((item) => item.id));
+  expect(article.some((item) => item.title === "只给电子书的指令")).toBe(false);
+  expect(article.some((item) => item.title === "内置指令不重复")).toBe(false);
+  expect(Math.ceil(article.length / 4)).toBe(3);
+
+  const swapped = getPromptStarters("article", [custom[2]!, custom[0]!]);
+  expect(swapped.slice(0, 2).map((item) => item.id)).toEqual(["quick-prompt:custom-b", "quick-prompt:custom-a"]);
+
+  const book = getPromptStarters("book", custom);
+  expect(book.slice(0, 2).map((item) => item.id)).toEqual(["quick-prompt:custom-a", "quick-prompt:custom-book"]);
+
+  const withoutVideo = getPromptStarters("article", custom, false);
+  expect(withoutVideo.slice(0, 2).map((item) => item.id)).toEqual(["quick-prompt:custom-a", "quick-prompt:custom-b"]);
+  expect(withoutVideo.some((item) => item.action === "video")).toBe(false);
+  expect(getPromptStarters("media", []).length).toBe(8);
 });
 
 test("detectImageIntent 精准识别自然语言生图、图文并茂配图，并排除文本总结与原理提问", () => {
