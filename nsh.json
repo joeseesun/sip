@@ -6,8 +6,8 @@
     "windows": "assets/app-icon-desktop.png",
     "linux": "assets/app-icon-desktop.png"
   },
-  "version": "0.5.18",
-  "build": 49,
+  "version": "0.5.19",
+  "build": 50,
   "schemes": [
     "sip"
   ],
