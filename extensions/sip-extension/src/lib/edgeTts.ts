@@ -6,6 +6,7 @@
  */
 import { azureVoiceFor, binaryAudio, type AudioClip } from "./cloudTts.ts";
 import { EDGE_CLIENT_TOKEN, edgeToken } from "./edgeToken.ts";
+import { ensureOffscreenDocument } from "./offscreenHost.ts";
 
 // 与桌面端 src/utils/ttsCatalog.ts 的 edge 音色一致。
 export const edgeVoices: [id: string, name: string][] = [
@@ -29,10 +30,6 @@ const RULE_ID = 1;
 interface EdgeApi {
   runtime: { id: string; sendMessage(message: unknown): Promise<{ clip?: AudioClip; error?: string } | undefined> };
   declarativeNetRequest: { updateSessionRules(rules: object): Promise<void> };
-  offscreen: {
-    hasDocument(): Promise<boolean>;
-    createDocument(options: { url: string; reasons: string[]; justification: string }): Promise<void>;
-  };
 }
 const api = () => (globalThis as unknown as { chrome: EdgeApi }).chrome;
 
@@ -48,20 +45,10 @@ export function allowEdge() {
   });
 }
 
-let opening: Promise<void> | undefined;
-async function openPage() {
-  if (opening) return opening;
-  if (await api().offscreen.hasDocument()) return;
-  opening = api().offscreen.createDocument({
-    url: "offscreen.html", reasons: ["BLOBS"], justification: "合成朗读音频",
-  }).finally(() => { opening = undefined; });
-  await opening;
-}
-
 /** 仅后台调用。 */
 export async function edgeSpeech(text: string, voice: string, rate: number): Promise<AudioClip> {
   await allowEdge();
-  await openPage();
+  await ensureOffscreenDocument();
   const reply = await api().runtime.sendMessage({ type: "EDGE_SPEAK", text, voice, rate });
   if (!reply?.clip) throw new Error(reply?.error || "微软在线语音合成失败，请重试");
   return reply.clip;

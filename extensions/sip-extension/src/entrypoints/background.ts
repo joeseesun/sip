@@ -6,6 +6,7 @@
  */
 import { activeSource, createCompanionWindows, safariExtension } from "../lib/companionWindow.ts";
 import { cloudSpeechMessage } from "../lib/cloudTtsStore.ts";
+import { ensureOffscreenDocument, hasOffscreenDocument } from "../lib/offscreenHost.ts";
 import {
   hasInstalledWasmModel,
   installWasmModel,
@@ -13,7 +14,10 @@ import {
   listWasmModels,
   recognizeWithWasm,
   removeWasmModel,
+  type WasmModelId,
 } from "../lib/tinyasrWasm.ts";
+import { transcribeMediaUrlWithWasm } from "../lib/wasmMediaTranscriber.ts";
+import { resolveWebMediaAsrRoute } from "../lib/webMediaAsrRouter.ts";
 import { registerPinGuide, recordPinMilestone } from "../lib/toolbarPin.ts";
 import {
   localVoice,
@@ -151,6 +155,224 @@ function invalidateBgWordLookup(word?: string): void {
 let micPermWindowId: number | null = null;
 let micPermTabId: number | null = null;
 let wasmInstallState: { model: string; busy: boolean; progress: number; message: string; error: string } | null = null;
+interface WasmMediaJobState {
+  jobId: string;
+  updatedAt: number;
+  done: boolean;
+  stage: string;
+  progress: number;
+  message: string;
+  segments?: Array<{ start: number; end: number; text: string }>;
+  error?: string;
+  model?: WasmModelId;
+  controller?: AbortController;
+}
+const WASM_MEDIA_STALE_MS = 180_000;
+const wasmMediaJobs = new Map<string, WasmMediaJobState>();
+const wasmMediaWaiters = new Map<string, Array<(state: WasmMediaJobState) => void>>();
+
+function notifyWasmMediaJob(state: WasmMediaJobState): void {
+  wasmMediaJobs.set(state.jobId, state);
+  if (state.done) {
+    const waiters = wasmMediaWaiters.get(state.jobId);
+    if (waiters) {
+      wasmMediaWaiters.delete(state.jobId);
+      for (const resolve of waiters) resolve(state);
+    }
+    setTimeout(() => {
+      if (wasmMediaJobs.get(state.jobId)?.done) {
+        wasmMediaJobs.delete(state.jobId);
+      }
+    }, 60_000);
+  }
+}
+
+function waitForWasmMediaJob(jobId: string, timeoutMs = WASM_MEDIA_STALE_MS): Promise<WasmMediaJobState> {
+  const existing = wasmMediaJobs.get(jobId);
+  if (existing?.done) return Promise.resolve(existing);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      const list = wasmMediaWaiters.get(jobId);
+      if (list) {
+        const next = list.filter((fn) => fn !== onDone);
+        if (next.length) wasmMediaWaiters.set(jobId, next);
+        else wasmMediaWaiters.delete(jobId);
+      }
+      resolve({
+        jobId,
+        updatedAt: Date.now(),
+        done: true,
+        stage: "error",
+        progress: 0,
+        message: "",
+        error: "离线转写超时，请重试",
+      });
+    }, timeoutMs);
+    const onDone = (state: WasmMediaJobState) => {
+      clearTimeout(timer);
+      resolve(state);
+    };
+    const list = wasmMediaWaiters.get(jobId) ?? [];
+    list.push(onDone);
+    wasmMediaWaiters.set(jobId, list);
+  });
+}
+
+async function resolveWasmModelForMedia(preferred?: string): Promise<WasmModelId | null> {
+  const settings = await loadSettings();
+  const def = (settings.asrDefault ?? "").trim();
+  const candidate =
+    preferred && isWasmModelId(preferred)
+      ? preferred
+      : def.startsWith("wasm:") && isWasmModelId(def.slice(5))
+        ? def.slice(5)
+        : settings.wasmAsrModel;
+  return await hasInstalledWasmModel(candidate);
+}
+
+async function startWasmMediaJob(
+  mediaUrl: string,
+  preferredModel?: string,
+  requestedJobId?: string,
+): Promise<{ ok: boolean; jobId?: string; model?: WasmModelId; error?: string }> {
+  if (!mediaUrl || isPrivateOrSensitiveUrl(mediaUrl)) {
+    return {
+      ok: false,
+      error: "此媒体地址无法直接读取，请连接 Sip 桌面端转写。",
+    };
+  }
+  const modelId = await resolveWasmModelForMedia(preferredModel);
+  if (!modelId) {
+    return {
+      ok: false,
+      error: "请先在扩展「视频字幕与语音」下载浏览器离线 TinyASR 模型",
+    };
+  }
+  const jobId =
+    requestedJobId && /^[a-zA-Z0-9_-]{4,80}$/.test(requestedJobId)
+      ? requestedJobId
+      : crypto.randomUUID();
+  const initial: WasmMediaJobState = {
+    jobId,
+    updatedAt: Date.now(),
+    done: false,
+    stage: "downloading",
+    progress: 0.01,
+    message: "正在准备离线转写…",
+    model: modelId,
+  };
+  wasmMediaJobs.set(jobId, initial);
+
+  if (safariExtension()) {
+    const controller = new AbortController();
+    initial.controller = controller;
+    void transcribeMediaUrlWithWasm({
+      mediaUrl,
+      modelId,
+      signal: controller.signal,
+      onProgress: (p) => {
+        if (controller.signal.aborted) return;
+        wasmMediaJobs.set(jobId, {
+          jobId,
+          updatedAt: Date.now(),
+          done: false,
+          stage: p.stage,
+          progress: p.progress,
+          message: p.message,
+          model: modelId,
+          controller,
+        });
+      },
+    })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        notifyWasmMediaJob({
+          jobId,
+          updatedAt: Date.now(),
+          done: true,
+          stage: "done",
+          progress: 1,
+          message: "识别完成",
+          segments: res.cues,
+          model: res.model,
+        });
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
+        notifyWasmMediaJob({
+          jobId,
+          updatedAt: Date.now(),
+          done: true,
+          stage: "error",
+          progress: 0,
+          message: "",
+          error: err instanceof Error ? err.message : "浏览器离线识别失败",
+          model: modelId,
+        });
+      });
+    return { ok: true, jobId, model: modelId };
+  }
+
+  try {
+    await ensureOffscreenDocument();
+    const reply = (await getChromeExtApi().chrome?.runtime?.sendMessage?.({
+      type: "WASM_MEDIA_START",
+      jobId,
+      mediaUrl,
+      modelId,
+    })) as { ok?: boolean; error?: string } | undefined;
+    if (!reply?.ok) {
+      const error = reply?.error || "未能启动浏览器离线转写任务";
+      notifyWasmMediaJob({
+        jobId,
+        updatedAt: Date.now(),
+        done: true,
+        stage: "error",
+        progress: 0,
+        message: "",
+        error,
+        model: modelId,
+      });
+      return { ok: false, error };
+    }
+    return { ok: true, jobId, model: modelId };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : "未能启动浏览器离线转写环境";
+    notifyWasmMediaJob({
+      jobId,
+      updatedAt: Date.now(),
+      done: true,
+      stage: "error",
+      progress: 0,
+      message: "",
+      error,
+      model: modelId,
+    });
+    return { ok: false, error };
+  }
+}
+
+async function stopWasmMediaJob(jobId: string): Promise<void> {
+  const existing = wasmMediaJobs.get(jobId);
+  if (existing?.controller) {
+    existing.controller.abort();
+  }
+  wasmMediaJobs.delete(jobId);
+  wasmMediaWaiters.delete(jobId);
+  if (!safariExtension() && jobId) {
+    try {
+      if (await hasOffscreenDocument()) {
+        await getChromeExtApi().chrome?.runtime?.sendMessage?.({
+          type: "WASM_MEDIA_STOP",
+          jobId,
+        });
+      }
+    } catch {
+      // 忽略离屏页面已销毁
+    }
+  }
+}
+
 let micPermOpenerWindowId: number | null = null;
 
 function getChromeExtApi() {
@@ -851,7 +1073,41 @@ async function handleMessage(
         const modelId = String(payload.model ?? "");
         if (!isWasmModelId(modelId)) return { ok: false, error: "未知离线模型" };
         await removeWasmModel(modelId);
+        if (!safariExtension()) {
+          try {
+            if (await hasOffscreenDocument()) {
+              await getChromeExtApi().chrome?.runtime?.sendMessage?.({
+                type: "WASM_MEDIA_UNLOAD",
+                model: modelId,
+              });
+            }
+          } catch {
+            // 忽略离屏页面未就绪
+          }
+        }
         return { ok: true, models: await listWasmModels() };
+      }
+      if (action === "media-start") {
+        const mediaUrl = String(payload.mediaUrl ?? "").trim();
+        const preferred = typeof payload.model === "string" ? payload.model : undefined;
+        const jobId = typeof payload.jobId === "string" ? payload.jobId : undefined;
+        return await startWasmMediaJob(mediaUrl, preferred, jobId);
+      }
+      if (action === "media-progress") {
+        const jobId = String(payload.jobId ?? "").trim();
+        const job = wasmMediaJobs.get(jobId);
+        if (!job) return { ok: false, error: "转写任务已结束或不存在" };
+        if (!job.done && Date.now() - job.updatedAt > WASM_MEDIA_STALE_MS) {
+          await stopWasmMediaJob(jobId);
+          return { ok: false, error: "离线转写超时，请重试" };
+        }
+        const { controller: _controller, ...snapshot } = job;
+        return { ok: true, ...snapshot };
+      }
+      if (action === "media-stop") {
+        const jobId = String(payload.jobId ?? "").trim();
+        if (jobId) await stopWasmMediaJob(jobId);
+        return { ok: true };
       }
       if (action === "recognize") {
         const b64 = String(payload.pcm ?? "");
@@ -1123,11 +1379,40 @@ const selectionEngineOnly =
     case "SIP_CLOUD_ASR_TRANSCRIBE": {
       const mediaUrl = String(msg.mediaUrl ?? "").trim();
       if (!mediaUrl || isPrivateOrSensitiveUrl(mediaUrl)) {
-        return { ok: false, error: "此媒体地址无法由云端转写直接读取，请安装 Sip 桌面版使用本机模型与下载器。", suggestInstallSip: true };
+        return { ok: false, error: "此媒体地址无法由网页转写直接读取，请安装 Sip 桌面版使用本机模型与下载器。", suggestInstallSip: true };
       }
-      const settings = await loadSettings();
-      const asrDef = settings.asrDefault || "";
-      const profileId = asrDef.startsWith("cloud:") ? asrDef.slice(6) : undefined;
+      const [settings, wasmList, asrStore] = await Promise.all([
+        loadSettings(),
+        listWasmModels().catch(() => []),
+        loadCloudAsrStore().catch(() => ({ activeProfileId: "", profiles: [] as CloudAsrProfile[] })),
+      ]);
+      const installedWasmModels = wasmList.filter((m) => m.installed).map((m) => m.id);
+      const hasCloudKey = asrStore.profiles.some(
+        (p) => Boolean(p.apiKey?.trim()) || /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?/i.test(p.baseUrl || ""),
+      );
+      const route = resolveWebMediaAsrRoute({
+        asrDefault: settings.asrDefault,
+        wasmAsrModel: settings.wasmAsrModel,
+        connected: false,
+        installedWasmModels,
+        hasCloudKey,
+        hasDirectMediaUrl: true,
+      });
+      if (route.engine === "wasm") {
+        const started = await startWasmMediaJob(mediaUrl, route.modelId);
+        if (!started.ok || !started.jobId) {
+          return { ok: false, error: started.error || "浏览器离线转写启动失败", suggestInstallSip: true };
+        }
+        const finished = await waitForWasmMediaJob(started.jobId);
+        if (finished.stage === "done" && finished.segments?.length) {
+          return { ok: true, cues: finished.segments, engine: "wasm", model: finished.model ?? route.modelId };
+        }
+        return { ok: false, error: finished.error || "浏览器离线识别失败", suggestInstallSip: true };
+      }
+      if (route.engine === "unavailable") {
+        return { ok: false, error: route.reason, suggestInstallSip: true };
+      }
+      const profileId = route.engine === "cloud" ? route.profileId : undefined;
       const profile = await loadCloudAsrProfile(profileId);
       const effective = { ...profile, useContext: settings.cloudAsrUseContext !== false && profile.useContext };
       const audioRes = await fetch(mediaUrl, { signal: AbortSignal.timeout(45_000) });
@@ -1569,6 +1854,30 @@ export default defineBackground(() => {
     typeof (globalThis as { browser?: { runtime?: unknown } }).browser?.runtime !== "undefined";
   api?.runtime?.onMessage.addListener((rawMsg, sender, sendResponse) => {
     const msg = (rawMsg ?? {}) as Record<string, unknown>;
+    if (msg?.type === "WASM_MEDIA_EVENT") {
+      const runtimeId =
+        getChromeExtApi().chrome?.runtime?.id ??
+        (api?.runtime as { id?: string } | undefined)?.id;
+      const from = sender as { id?: string; tab?: SourceTab };
+      if (!runtimeId || from?.id !== runtimeId || from?.tab) return undefined;
+      const jobId = String(msg.jobId ?? "").trim();
+      if (!jobId) return undefined;
+      const modelRaw = String(msg.model ?? "");
+      notifyWasmMediaJob({
+        jobId,
+        updatedAt: Date.now(),
+        done: Boolean(msg.done),
+        stage: String(msg.stage ?? "transcribing"),
+        progress: Number(msg.progress ?? 0),
+        message: String(msg.message ?? ""),
+        segments: Array.isArray(msg.segments)
+          ? (msg.segments as Array<{ start: number; end: number; text: string }>)
+          : undefined,
+        error: typeof msg.error === "string" ? msg.error : undefined,
+        model: isWasmModelId(modelRaw) ? modelRaw : undefined,
+      });
+      return undefined;
+    }
     if (!msg?.type || !String(msg.type).startsWith("SIP_")) {
       return undefined;
     }

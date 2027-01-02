@@ -20,6 +20,8 @@ import {
   type JobReply,
 } from "./voiceClient.ts";
 import { extractReadingContext } from "./bilingualExporter.ts";
+import { probePageMedia, type MediaProbeResult } from "./mediaProbe.ts";
+import { loadSettings, sendBgMessage } from "./storage.ts";
 import type { CaptionCue } from "./types.ts";
 
 function panel(title: string, full = false) {
@@ -321,27 +323,148 @@ function playTrack(kind: string, lines: string[], allowOnline: boolean, highligh
   })().catch(failed);
 }
 
+interface WasmModelListReply {
+  ok?: boolean;
+  models?: Array<{ id: string; installed: boolean }>;
+}
+
+interface WasmMediaProgressReply {
+  ok?: boolean;
+  jobId?: string;
+  done?: boolean;
+  stage?: string;
+  progress?: number;
+  message?: string;
+  segments?: CaptionCue[];
+  error?: string;
+  model?: string;
+}
+
+function pickInstalledWasm(
+  models: Array<{ id: string; installed: boolean }> | undefined,
+  preferred?: string,
+): string | null {
+  if (!Array.isArray(models)) return null;
+  if (preferred) {
+    const exact = models.find((m) => m.id === preferred && m.installed);
+    if (exact) return exact.id;
+  }
+  return models.find((m) => m.installed)?.id ?? null;
+}
+
+async function runWasmWebMedia(
+  ui: ReturnType<typeof panel>,
+  mediaUrl: string,
+  modelId: string,
+  apply: (rows: CaptionCue[]) => void,
+  jobState: { stopped: boolean; cancelFn: (() => Promise<void>) | null },
+): Promise<void> {
+  ui.note.textContent = "正在启动浏览器离线转写（TinyASR）…";
+  ui.meter.value = 0.02;
+  const started = await sendBgMessage<WasmMediaProgressReply>({
+    type: "SIP_WASM_VOICE",
+    action: "media-start",
+    data: { mediaUrl, model: modelId },
+  });
+  if (!started?.ok || !started.jobId) {
+    throw new Error(started?.error || "未能启动浏览器离线转写");
+  }
+  const jobId = started.jobId;
+  jobState.cancelFn = async () => {
+    await sendBgMessage({ type: "SIP_WASM_VOICE", action: "media-stop", data: { jobId } }).catch(() => {});
+  };
+  if (!ui.active() || jobState.stopped) {
+    await jobState.cancelFn();
+    return;
+  }
+  while (ui.active() && !jobState.stopped) {
+    const status = await sendBgMessage<WasmMediaProgressReply>({
+      type: "SIP_WASM_VOICE",
+      action: "media-progress",
+      data: { jobId },
+    });
+    if (!ui.active() || jobState.stopped) return;
+    if (!status?.ok) throw new Error(status?.error || "离线转写任务异常中断");
+    if (status.message) ui.note.textContent = status.message;
+    if (typeof status.progress === "number" && Number.isFinite(status.progress)) {
+      ui.meter.value = Math.max(0, Math.min(1, status.progress));
+    }
+    if (status.done) {
+      jobState.stopped = true;
+      jobState.cancelFn = null;
+      if (status.stage !== "done" || !status.segments?.length) {
+        throw new Error(status.error || status.message || "未识别到语音内容");
+      }
+      ui.result(status.segments, document.title, document.querySelector<HTMLMediaElement>("video,audio"));
+      apply(status.segments);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 600));
+  }
+}
+
+async function runCloudWebMedia(
+  ui: ReturnType<typeof panel>,
+  media: MediaProbeResult,
+  apply: (rows: CaptionCue[]) => void,
+  jobState: { stopped: boolean },
+): Promise<void> {
+  ui.note.textContent = "正在云端转写网页音频…";
+  ui.meter.removeAttribute("value");
+  const res = await sendBgMessage<{ ok?: boolean; cues?: CaptionCue[]; error?: string }>({
+    type: "SIP_CLOUD_ASR_TRANSCRIBE",
+    mediaUrl: media.mediaUrl,
+    language: "auto",
+    contextMeta: { title: media.title, author: media.author, description: media.description },
+  });
+  if (!ui.active() || jobState.stopped) return;
+  jobState.stopped = true;
+  if (!res?.ok || !res.cues?.length) {
+    throw new Error(res?.error || "云端转写失败，请检查 ASR Key 或连接 Sip");
+  }
+  ui.result(res.cues, document.title, document.querySelector<HTMLMediaElement>("video,audio"));
+  apply(res.cues);
+}
+
 let media: ReturnType<typeof panel> | undefined;
 export function transcribePage(apply: (rows: CaptionCue[]) => void, replace = false) {
   if (media?.active()) return;
   const ui = (media = panel("视频转字幕"));
   const url = location.href;
   const run = { ticket: ticket(), episodeId: "" };
-  let stopped = false;
+  const jobState: { stopped: boolean; cancelFn: (() => Promise<void>) | null } = {
+    stopped: false,
+    cancelFn: null,
+  };
   const stop = () => {
-    if (stopped) return;
-    stopped = true;
+    if (jobState.stopped) return;
+    jobState.stopped = true;
+    if (jobState.cancelFn) {
+      const fn = jobState.cancelFn;
+      jobState.cancelFn = null;
+      void fn();
+      return;
+    }
     if (run.episodeId) void voice("stop", run).catch(() => {});
   };
   ui.cleanup(stop);
   ui.note.textContent = "正在读取视频链接…";
   const cancel = ui.button("取消", () => {
-    if (!run.episodeId || stopped) return ui.close();
+    if (jobState.cancelFn && !jobState.stopped) {
+      cancel.disabled = true;
+      jobState.stopped = true;
+      const fn = jobState.cancelFn;
+      jobState.cancelFn = null;
+      ui.note.textContent = "正在停止识别…";
+      void fn().finally(() => ui.close());
+      return;
+    }
+    if (!run.episodeId || jobState.stopped) return ui.close();
     cancel.disabled = true;
     ui.note.textContent = "正在停止识别…";
     void voice<JobReply>("stop", run)
       .then(() => {
-        stopped = true;
+        jobState.stopped = true;
         ui.close();
       })
       .catch((e) => {
@@ -353,9 +476,8 @@ export function transcribePage(apply: (rows: CaptionCue[]) => void, replace = fa
     ui.close();
     transcribePage(apply);
   };
-  void (async () => {
-    const { model } = await voiceOptions("asr");
-    if (!ui.active()) return;
+  const runDesktop = async (model: string) => {
+    if (!ui.active() || jobState.stopped) return;
     const start = await voice<JobReply>("start", { url, model, ticket: run.ticket, replace });
     if (start.existing) {
       ui.note.textContent = "Sip 里已有字幕，重新识别将更新原字幕。";
@@ -372,17 +494,17 @@ export function transcribePage(apply: (rows: CaptionCue[]) => void, replace = fa
     }
     if (!start.episodeId || !start.transcribing) throw new Error("识别任务未启动");
     run.episodeId = start.episodeId;
-    if (!ui.active()) {
+    if (!ui.active() || jobState.stopped) {
       await voice("stop", run);
       return;
     }
-    while (ui.active()) {
+    while (ui.active() && !jobState.stopped) {
       const status = await voice<JobReply>("progress", run);
-      if (!ui.active()) return;
+      if (!ui.active() || jobState.stopped) return;
       ui.note.textContent = status.message || "正在转写…";
       ui.meter.value = status.progress ?? 0;
       if (status.done) {
-        stopped = true;
+        jobState.stopped = true;
         if (status.stage !== "done" || !status.segments?.length)
           throw new Error(status.message || "未生成字幕");
         ui.result(status.segments, document.title, document.querySelector<HTMLMediaElement>("video,audio"));
@@ -391,31 +513,124 @@ export function transcribePage(apply: (rows: CaptionCue[]) => void, replace = fa
       }
       await new Promise((r) => setTimeout(r, 1000));
     }
-  })().catch((e) => ui.problem(e, retry));
+  };
+  void (async () => {
+    const settings = await loadSettings().catch(() => null);
+    if (!ui.active() || jobState.stopped) return;
+    const asrDefault = (settings?.asrDefault ?? "").trim();
+    const probed = probePageMedia(document, location.href);
+    const directUrl = probed?.mediaUrl;
+
+    if (asrDefault.startsWith("wasm:")) {
+      if (directUrl) {
+        const list = await sendBgMessage<WasmModelListReply>({ type: "SIP_WASM_VOICE", action: "models" }).catch(() => null);
+        const modelId = pickInstalledWasm(list?.models, asrDefault.slice(5) || settings?.wasmAsrModel);
+        if (!modelId) throw new Error("请先在扩展「视频字幕与语音」下载浏览器离线 TinyASR 模型");
+        await runWasmWebMedia(ui, directUrl, modelId, apply, jobState);
+        return;
+      }
+      try {
+        const { model } = await voiceOptions("asr");
+        await runDesktop(model);
+        return;
+      } catch {
+        throw new Error("当前视频为加密流，浏览器离线 TinyASR 无法直接读取。请连接 Sip 桌面端转写，或下载音视频后在「本地文件转字幕」离线识别。");
+      }
+    }
+
+    if (asrDefault.startsWith("cloud:")) {
+      if (directUrl && probed) {
+        await runCloudWebMedia(ui, probed, apply, jobState);
+        return;
+      }
+      try {
+        const { model } = await voiceOptions("asr");
+        await runDesktop(model);
+        return;
+      } catch {
+        throw new Error("当前视频为加密流，需连接 Sip 桌面端转写。");
+      }
+    }
+
+    let desktopModel: string | null = null;
+    let desktopError: unknown = null;
+    try {
+      const opts = await voiceOptions("asr");
+      desktopModel = opts.model;
+    } catch (err) {
+      desktopError = err;
+    }
+    if (!ui.active() || jobState.stopped) return;
+
+    if (desktopModel) {
+      await runDesktop(desktopModel);
+      return;
+    }
+
+    if (directUrl && probed) {
+      const wasmList = await sendBgMessage<WasmModelListReply>({ type: "SIP_WASM_VOICE", action: "models" }).catch(() => null);
+      const fallbackWasm = pickInstalledWasm(wasmList?.models, settings?.wasmAsrModel);
+      if (fallbackWasm) {
+        await runWasmWebMedia(ui, directUrl, fallbackWasm, apply, jobState);
+        return;
+      }
+      const cloudCfg = await sendBgMessage<{ profiles?: Array<{ hasApiKey?: boolean }> }>({
+        type: "SIP_CLOUD_ASR_CONFIG_GET",
+      }).catch(() => null);
+      if (cloudCfg?.profiles?.some((p) => p.hasApiKey)) {
+        await runCloudWebMedia(ui, probed, apply, jobState);
+        return;
+      }
+      throw new Error("未连接本机 Sip。可在扩展「视频字幕与语音」下载 32–36 MB 浏览器离线 TinyASR 模型免费转写，或配置云端 ASR Key。");
+    }
+
+    throw desktopError instanceof Error ? desktopError : new Error("请先更新并连接本机 Sip");
+  })().catch((e) => {
+    if (!jobState.stopped) ui.problem(e, retry);
+  });
 }
 
-export function filePage() {
+export interface FilePageWasmBackend {
+  listModels: () => Promise<Array<{ id: string; installed: boolean }>>;
+  recognize: (
+    pcm: Float32Array,
+    modelId: string,
+    opts?: { onProgress?: (fraction: number, cueCount: number) => void; signal?: AbortSignal },
+  ) => Promise<CaptionCue[]>;
+  decode?: (file: Blob) => Promise<Float32Array>;
+}
+
+export function filePage(wasm?: FilePageWasmBackend) {
   document.title = "本地文件转字幕 · Sip";
   document.body.style.width = "auto";
   const ui = panel("本地音视频转字幕", true);
   ui.meter.hidden = true;
-  ui.note.textContent = "选择浏览器可解码的音视频。录音仅传给本机 Sip，不写入书库。";
+  ui.note.textContent = "选择浏览器可解码的音视频，可用本机 Sip 或浏览器离线 TinyASR 生成字幕，不写入书库。";
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "audio/*,video/*";
   ui.actions.before(input);
   let epoch = 0;
+  let activeAbort: AbortController | null = null;
   const run = async () => {
     const file = input.files?.[0];
     if (!file) return;
+    if (activeAbort) {
+      activeAbort.abort();
+      activeAbort = null;
+    }
     const turn = ++epoch;
     const active = () => turn === epoch && ui.active();
+    const controller = new AbortController();
+    activeAbort = controller;
     ui.meter.hidden = false;
     ui.meter.value = 0;
     ui.actions.replaceChildren();
     ui.body.replaceChildren();
     ui.button("取消", () => {
       epoch++;
+      controller.abort();
+      if (activeAbort === controller) activeAbort = null;
       ui.meter.hidden = true;
       ui.note.textContent = "已取消";
       ui.actions.replaceChildren();
@@ -424,16 +639,65 @@ export function filePage() {
     ui.note.textContent = "正在解码 " + file.name;
     try {
       if (file.size > 256 * 1024 * 1024) throw new Error("超过 256 MB 的文件请在 Sip 桌面端打开");
-      const { model } = await voiceOptions("asr");
+      const settings = await loadSettings().catch(() => null);
+      const asrDefault = (settings?.asrDefault ?? "").trim();
+
+      let mode: "desktop" | "wasm" = "desktop";
+      let model = "";
+      if (asrDefault.startsWith("wasm:")) {
+        if (!wasm) throw new Error("当前页面未加载浏览器离线识别引擎");
+        const models = await wasm.listModels().catch(() => []);
+        const chosen = pickInstalledWasm(models, asrDefault.slice(5) || settings?.wasmAsrModel);
+        if (!chosen) throw new Error("请先在扩展「视频字幕与语音」下载浏览器离线 TinyASR 模型");
+        mode = "wasm";
+        model = chosen;
+      } else {
+        try {
+          const opts = await voiceOptions("asr");
+          model = opts.model;
+          mode = "desktop";
+        } catch (desktopErr) {
+          if (wasm) {
+            const models = await wasm.listModels().catch(() => []);
+            const fallback = pickInstalledWasm(models, settings?.wasmAsrModel);
+            if (fallback) {
+              mode = "wasm";
+              model = fallback;
+            } else {
+              throw desktopErr;
+            }
+          } else {
+            throw desktopErr;
+          }
+        }
+      }
       if (!active()) return;
-      const audio = await decode(file);
-      const rows = await recognize(audio, model, active, (p) => {
-        ui.meter.value = p;
-        ui.note.textContent = "本机识别 · " + Math.round(100 * p) + "%";
-      });
-      if (active()) ui.result(rows, file.name.replace(/\.[^.]+$/, ""));
+      const audio = mode === "wasm" && wasm?.decode ? await wasm.decode(file) : await decode(file);
+      if (!active()) return;
+      const rows =
+        mode === "wasm" && wasm
+          ? await wasm.recognize(audio, model, {
+              signal: controller.signal,
+              onProgress: (p, cueCount) => {
+                if (!active()) return;
+                ui.meter.value = p;
+                const countSuffix = cueCount > 0 ? `（已出 ${cueCount} 句）` : "";
+                ui.note.textContent = `浏览器离线识别 · ${Math.round(100 * p)}%${countSuffix}`;
+              },
+            })
+          : await recognize(audio, model, active, (p) => {
+              ui.meter.value = p;
+              ui.note.textContent = "本机识别 · " + Math.round(100 * p) + "%";
+            });
+      if (active()) {
+        if (!rows.length) throw new Error("未识别到语音内容，可切换中/英文 TinyASR 模型后重试");
+        ui.result(rows, file.name.replace(/\.[^.]+$/, ""));
+      }
     } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return;
       if (active()) ui.problem(e, run);
+    } finally {
+      if (activeAbort === controller) activeAbort = null;
     }
   };
   input.onchange = run;

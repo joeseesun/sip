@@ -283,13 +283,37 @@ export async function installWasmModel(
   onProgress?.(1, `${spec.name} 已就绪`);
 }
 
-export async function removeWasmModel(id: WasmModelId): Promise<void> {
-  await idbDelete(id);
-  if (loadedModelId === id && loadedModelPtr && wasmExports) {
-    wasmExports.tinyasr_free(loadedModelPtr);
-    loadedModelPtr = 0;
-    loadedModelId = null;
-  }
+let wasmLock: Promise<void> = Promise.resolve();
+
+function withWasmLock<T>(fn: () => Promise<T>): Promise<T> {
+  const next = wasmLock.then(fn, fn);
+  wasmLock = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+function freeLoadedModelLocked(id?: WasmModelId): void {
+  if (!loadedModelPtr || !wasmExports) return;
+  if (id && loadedModelId !== id) return;
+  wasmExports.tinyasr_free(loadedModelPtr);
+  loadedModelPtr = 0;
+  loadedModelId = null;
+}
+
+/** 仅释放内存中的模型指针，不删除 IndexedDB 缓存。 */
+export function unloadWasmModel(id?: WasmModelId): Promise<void> {
+  return withWasmLock(async () => {
+    freeLoadedModelLocked(id);
+  });
+}
+
+export function removeWasmModel(id: WasmModelId): Promise<void> {
+  return withWasmLock(async () => {
+    await idbDelete(id);
+    freeLoadedModelLocked(id);
+  });
 }
 
 interface TinyAsrExports {
@@ -414,38 +438,71 @@ async function ensureModelLoaded(id: WasmModelId): Promise<{ x: TinyAsrExports; 
   }
 }
 
-export async function recognizeWithWasm(pcm: Float32Array, modelId: WasmModelId): Promise<CaptionCue[]> {
-  if (pcm.length < 1600) return [];
-  const { x, modelPtr, lang } = await ensureModelLoaded(modelId);
-  const { audio, offsetSec } = trimLeadingSilence(pcm);
-  const errPtr = x.tinyasr_alloc(256);
-  let filePtr = 0;
-  try {
-    filePtr = withCString(x, lang, (lPtr) => x.tinyasr_file_new(modelPtr, lPtr, 4, errPtr, 256));
-    if (!filePtr) {
-      throw new Error(readCString(x.memory, errPtr) || "初始化离线识别失败");
-    }
-    const cues: CaptionCue[] = [];
-    const drain = () => {
-      for (;;) {
-        const resPtr = x.tinyasr_file_next(filePtr);
-        if (!resPtr) break;
-        const raw = readCString(x.memory, resPtr);
-        if (!raw) continue;
-        const words = JSON.parse(raw) as RawWord[];
-        cues.push(...wordsToCues(words, offsetSec));
-      }
-    };
-    for (let off = 0; off < audio.length; off += CHUNK_SAMPLES) {
-      const chunk = audio.subarray(off, Math.min(off + CHUNK_SAMPLES, audio.length));
-      withPcm(x, chunk, (pPtr) => x.tinyasr_file_push(filePtr, pPtr, chunk.length));
-      drain();
-    }
-    x.tinyasr_file_finish(filePtr);
-    drain();
-    return cues;
-  } finally {
-    if (filePtr) x.tinyasr_file_free(filePtr);
-    x.tinyasr_dealloc(errPtr, 256);
+export interface WasmRecognizeOptions {
+  onProgress?: (fraction: number, cueCount: number) => void;
+  signal?: AbortSignal;
+}
+
+function createAbortError(): Error {
+  if (typeof DOMException === "function") {
+    return new DOMException("已取消离线识别", "AbortError");
   }
+  const err = new Error("已取消离线识别");
+  err.name = "AbortError";
+  return err;
+}
+
+export function recognizeWithWasm(
+  pcm: Float32Array,
+  modelId: WasmModelId,
+  options?: WasmRecognizeOptions,
+): Promise<CaptionCue[]> {
+  return withWasmLock(async () => {
+    if (options?.signal?.aborted) throw createAbortError();
+    if (pcm.length < 1600) {
+      options?.onProgress?.(1, 0);
+      return [];
+    }
+    const { x, modelPtr, lang } = await ensureModelLoaded(modelId);
+    if (options?.signal?.aborted) throw createAbortError();
+    const { audio, offsetSec } = trimLeadingSilence(pcm);
+    const errPtr = x.tinyasr_alloc(256);
+    let filePtr = 0;
+    try {
+      filePtr = withCString(x, lang, (lPtr) => x.tinyasr_file_new(modelPtr, lPtr, 4, errPtr, 256));
+      if (!filePtr) {
+        throw new Error(readCString(x.memory, errPtr) || "初始化离线识别失败");
+      }
+      const cues: CaptionCue[] = [];
+      const drain = () => {
+        for (;;) {
+          const resPtr = x.tinyasr_file_next(filePtr);
+          if (!resPtr) break;
+          const raw = readCString(x.memory, resPtr);
+          if (!raw) continue;
+          const words = JSON.parse(raw) as RawWord[];
+          cues.push(...wordsToCues(words, offsetSec));
+        }
+      };
+      const yieldBetweenChunks = audio.length > CHUNK_SAMPLES;
+      for (let off = 0; off < audio.length; off += CHUNK_SAMPLES) {
+        if (options?.signal?.aborted) throw createAbortError();
+        const chunk = audio.subarray(off, Math.min(off + CHUNK_SAMPLES, audio.length));
+        withPcm(x, chunk, (pPtr) => x.tinyasr_file_push(filePtr, pPtr, chunk.length));
+        drain();
+        options?.onProgress?.(Math.min(0.99, (off + chunk.length) / audio.length), cues.length);
+        if (yieldBetweenChunks && off + chunk.length < audio.length) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
+      }
+      if (options?.signal?.aborted) throw createAbortError();
+      x.tinyasr_file_finish(filePtr);
+      drain();
+      options?.onProgress?.(1, cues.length);
+      return cues;
+    } finally {
+      if (filePtr) x.tinyasr_file_free(filePtr);
+      x.tinyasr_dealloc(errPtr, 256);
+    }
+  });
 }

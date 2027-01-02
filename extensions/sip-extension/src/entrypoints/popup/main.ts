@@ -40,6 +40,8 @@ import {
 } from "../../lib/types";
 import { voiceOptions, type TtsStatus } from "../../lib/voiceClient.ts";
 import { videoPlatformFor } from "../../lib/videoPlayerMount.ts";
+import type { WasmModelId } from "../../lib/tinyasrWasm.ts";
+import { resolveWebMediaAsrRoute } from "../../lib/webMediaAsrRouter.ts";
 
 interface TabState {
   host: string;
@@ -99,6 +101,8 @@ let clipFailed = false;
 let busyPair = false;
 let busyPdf = false;
 let busyCloudAsr = false;
+let installedWasmModels: WasmModelId[] = [];
+let wasmModelsLoaded = false;
 let sourceTabId: number | undefined;
 let activeWindowId: number | undefined;
 let commandsApiAvailable = false;
@@ -549,6 +553,37 @@ function render(): void {
       <span class="mr-meta">${escapeHtml(cloudReader || (useBrowser ? "浏览器" : "本机"))}</span>
     </button>` : "";
 
+  const renderWebMediaAsrRow = (isVideoScene: boolean): string => {
+    const hasDirectMediaUrl = Boolean(tabState.probedMedia?.mediaUrl);
+    if (!hasDirectMediaUrl) return "";
+    if (checkingConnection && !settings.asrDefault?.startsWith("wasm:") && !settings.asrDefault?.startsWith("cloud:")) {
+      return "";
+    }
+    const route = resolveWebMediaAsrRoute({
+      asrDefault: settings.asrDefault,
+      wasmAsrModel: settings.wasmAsrModel,
+      connected: status.connected,
+      installedWasmModels,
+      hasCloudKey: true,
+      hasDirectMediaUrl: true,
+    });
+    if (route.engine === "wasm") {
+      return `<button type="button" id="btn-web-asr" class="menu-row" ${busyCloudAsr ? "disabled" : ""}>
+        <span class="mr-icon">${ICONS.captions}</span>
+        <span class="mr-label">${busyCloudAsr ? "正在离线转写…" : isVideoScene ? "离线生成视频字幕" : "离线转写本页音频"}</span>
+        <span class="mr-meta">TinyASR</span>
+      </button>`;
+    }
+    if (route.engine === "cloud") {
+      return `<button type="button" id="btn-web-asr" class="menu-row" ${busyCloudAsr ? "disabled" : ""}>
+        <span class="mr-icon">${ICONS.captions}</span>
+        <span class="mr-label">${busyCloudAsr ? "正在云端转写…" : isVideoScene ? "云端转写当前音频" : "云端转写本页音频"}</span>
+        <span class="mr-meta">云端</span>
+      </button>`;
+    }
+    return "";
+  };
+
   if (scene === "disabled") {
     heroHtml = `
       <div class="disabled-card">
@@ -571,7 +606,7 @@ function render(): void {
     `;
   } else if (scene === "video") {
     const subOn = Boolean(settings.youtubeDualSubEnabled);
-    const hasCloudMedia = !checkingConnection && !status.connected && Boolean(tabState.probedMedia?.mediaUrl);
+    const webAsrRow = renderWebMediaAsrRow(true);
     heroHtml = `
       <button type="button" id="btn-video-sub" class="${subOn ? "btn-pri-soft" : "btn-pri"}" aria-pressed="${subOn}">
         <span>${subOn ? "关闭视频双语字幕" : "开启视频双语字幕"}</span>
@@ -580,16 +615,12 @@ function render(): void {
     menuHtml = `
       <div class="menu-list">
         ${
-          hasCloudMedia
-            ? `<button type="button" id="btn-cloud-asr" class="menu-row" ${busyCloudAsr ? "disabled" : ""}>
-                <span class="mr-icon">${ICONS.captions}</span>
-                <span class="mr-label">${busyCloudAsr ? "正在云端转写…" : "云端转写当前音频"}</span>
-              </button>`
-            : `<button type="button" id="btn-video-asr" class="menu-row" data-voice-action="media" ${status.connected ? "" : "disabled"}>
-                <span class="mr-icon">${ICONS.captions}</span>
-                <span class="mr-label">生成视频字幕</span>
-                ${checkingConnection || status.connected ? "" : `<span class="mr-meta">需连接 Sip</span>`}
-              </button>`
+          webAsrRow ||
+          `<button type="button" id="btn-video-asr" class="menu-row" data-voice-action="media" ${status.connected ? "" : "disabled"}>
+              <span class="mr-icon">${ICONS.captions}</span>
+              <span class="mr-label">生成视频字幕</span>
+              ${checkingConnection || status.connected ? "" : `<span class="mr-meta">需连接 Sip</span>`}
+            </button>`
         }
         ${renderClipRow("收藏视频到 Sip")}
         ${renderCompanionRow()}
@@ -608,6 +639,7 @@ function render(): void {
       <div class="menu-list">
         ${renderCompanionRow()}
         ${readRow}
+        ${renderWebMediaAsrRow(false)}
         ${
           tabState.bilingualActive
             ? `<div class="inline-mode-wrap">${renderModeControl()}${renderTranslateTrigger()}</div>`
@@ -637,14 +669,7 @@ function render(): void {
         ${renderClipRow("收藏到 Sip")}
         ${renderCompanionRow()}
         ${readRow}
-        ${
-          !checkingConnection && !status.connected && tabState.probedMedia?.mediaUrl
-            ? `<button type="button" id="btn-cloud-asr" class="menu-row" ${busyCloudAsr ? "disabled" : ""}>
-                <span class="mr-icon">${ICONS.captions}</span>
-                <span class="mr-label">${busyCloudAsr ? "正在云端转写…" : "云端转写本页音频"}</span>
-              </button>`
-            : ""
-        }
+        ${renderWebMediaAsrRow(false)}
       </div>
     `;
   }
@@ -1121,9 +1146,19 @@ function bindEvents(hiddenRules: string[]): void {
     });
   });
 
-  document.getElementById("btn-cloud-asr")?.addEventListener("click", async () => {
+  document.getElementById("btn-web-asr")?.addEventListener("click", async () => {
     const media = tabState.probedMedia;
     if (!media?.mediaUrl || busyCloudAsr) return;
+    const tabs = getBrowserRuntime()?.tabs;
+    if (tabs && sourceTabId !== undefined) {
+      const response = (await tabs
+        .sendMessage(sourceTabId, { type: "LOCAL_VOICE", action: "media", url: tabState.url })
+        .catch(() => null)) as { ok?: boolean } | null;
+      if (response?.ok) {
+        window.close();
+        return;
+      }
+    }
     busyCloudAsr = true;
     feedbackMsg = "";
     render();
@@ -1143,7 +1178,7 @@ function bindEvents(hiddenRules: string[]): void {
         await navigator.clipboard?.writeText(text).catch(() => {});
         showMsg(`转写完成（${res.cues.length} 句），已复制文字稿`);
       } else {
-        showMsg(res?.error || "转写失败，请检查云端 ASR Key 或连接 Sip", true);
+        showMsg(res?.error || "转写失败，请检查离线模型或云端 ASR Key", true);
       }
     } catch (err) {
       showMsg(err instanceof Error ? err.message : "转写失败", true);
@@ -1304,13 +1339,28 @@ async function init(): Promise<void> {
   }).finally(() => {
     checkingConnection = false;
     refresh();
-    // 媒体地址只用于未连接时的云端转写。
-    if (!status.connected && typeof sourceTabId === "number" && api?.tabs?.sendMessage) {
+    // 媒体地址用于未连接时的离线/云端转写，或用户显式选择浏览器离线/云端 ASR。
+    const preferWebAsr = Boolean(
+      settings.asrDefault?.startsWith("wasm:") || settings.asrDefault?.startsWith("cloud:"),
+    );
+    if ((!status.connected || preferWebAsr) && typeof sourceTabId === "number" && api?.tabs?.sendMessage) {
       void api.tabs.sendMessage(sourceTabId, { type: "PROBE_PAGE_MEDIA" }).then(result => {
         const media = (result as { media?: TabState["probedMedia"] } | null)?.media;
-        if (!media?.mediaUrl || status.connected) return;
+        if (!media?.mediaUrl) return;
         tabState.probedMedia = media;
         refresh();
+        if (!wasmModelsLoaded) {
+          wasmModelsLoaded = true;
+          void sendBgMessage<{ ok?: boolean; models?: Array<{ id: WasmModelId; installed: boolean }> }>({
+            type: "SIP_WASM_VOICE",
+            action: "models",
+          }).then(reply => {
+            if (reply?.ok && Array.isArray(reply.models)) {
+              installedWasmModels = reply.models.filter(m => m.installed).map(m => m.id);
+              refresh();
+            }
+          }).catch(() => {});
+        }
       }).catch(() => {});
     }
   });
@@ -1329,5 +1379,17 @@ async function init(): Promise<void> {
   }).catch(() => {});
 }
 
-if (location.search === "?files") void import("../../lib/voicePanel").then(({ filePage }) => filePage());
-else void init();
+if (location.search === "?files") {
+  void Promise.all([
+    import("../../lib/voicePanel"),
+    import("../../lib/tinyasrWasm"),
+    import("../../lib/wasmMediaTranscriber"),
+  ]).then(([{ filePage }, wasm, transcriber]) => {
+    filePage({
+      listModels: () => wasm.listWasmModels(),
+      recognize: (pcm, modelId, opts) =>
+        wasm.recognizeWithWasm(pcm, modelId as WasmModelId, opts),
+      decode: async (file) => transcriber.decodeArrayBufferTo16kMono(await file.arrayBuffer()),
+    });
+  });
+} else void init();

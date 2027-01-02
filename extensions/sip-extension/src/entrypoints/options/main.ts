@@ -1762,7 +1762,7 @@ function renderMedia(): string {
                   ? `${escapeHtml(wasmVoiceProgress.message || "下载中")} ${Math.round(wasmVoiceProgress.progress * 100)}%`
                   : installedWasm.length
                     ? `已缓存 ${installedWasm.length} 个模型 · 无需桌面端`
-                    : "32–36 MB 缓存于浏览器，零桌面端离线听写"
+                    : "32–36 MB 缓存于浏览器，离线听写与网页音视频转写"
               }</span>
             </div>
             <button type="button" class="btn ${installedWasm.length ? "" : "btn-pri"}" id="btnOpenWasmAsr">${installedWasm.length ? "管理" : "下载"}</button>
@@ -2013,7 +2013,7 @@ function renderMedia(): string {
         <div class="item">
           <div class="item-info">
             <span class="item-label">本地音视频转字幕</span>
-            <span class="item-desc">打开独立页选择本机音频或视频文件，调用本机模型生成 SRT。</span>
+            <span class="item-desc">打开独立页选择本机音频或视频文件，可用本机 Sip 或浏览器离线 TinyASR 生成 SRT。</span>
           </div>
           <button type="button" class="btn" id="btnOpenLocalVoiceFiles">打开本地文件转写页</button>
         </div>

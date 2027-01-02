@@ -7,13 +7,17 @@ readingHighlights.ts: 选区和正文共用临时高亮。按节点映射当前�
 pageUrl.ts: 朗读核对来源页时共用。忽略「跳到文字」片段和目录锚点，保留井号路由。
 browserSpeech.ts: 被单词发音打断时停在当前句。可限定为系统离线音色。处理词位和指定起点。逐句选择 Web Speech 语言，控制语速、暂停、恢复和取消，处理自动播放受限。
 cloudTts.ts: Azure 单语音色遇到其他语言的句子时换用预设音色。按服务生成单段请求，支持 Azure 区域端点和 SSML。校验音频与下载地址。清除错误正文。
-edgeTts.ts: 微软在线语音的音色清单、请求头规则、离屏页面调度与 WebSocket 合成。断线重试一次。
+edgeTts.ts: 微软在线语音的音色清单、请求头规则、经 offscreenHost.ts 的离屏调度与 WebSocket 合成。断线重试一次。
+offscreenHost.ts: 仅 Chrome MV3。共享 offscreen.html 的单飞创建与存在检测。
+tinyasrWasm.ts: 单线程 SIMD128 TinyASR 离线模型管理、并发互斥锁、卸载释放与支持进度/取消的 16 kHz PCM 识别。
+wasmMediaTranscriber.ts: 限流下载直链网页音视频、16 kHz 单声道混音重采样并调用 TinyASR WASM 生成字幕。禁止被内容脚本静态引入。
+webMediaAsrRouter.ts: 零 DOM 依赖纯函数，统一判定网页音视频转写走 TinyASR WASM、云端 ASR、Sip 桌面端或不可用提示。
 edgeToken.ts: 微软在线语音的握手令牌，与桌面端 edge_tts.rs 同算法。
 clipPlayer.ts: 播放一句合成音频。网页策略拦截音频元素时改用 Web Audio。
 cloudTtsStore.ts: 在扩展源 IndexedDB 保存各服务配置。后台逐段核对版本。
 voiceClient.ts: 未选过服务时优先已安装的本机模型。选定本机但未连接时只用离线音色。过滤未下载的旧模型。NeuTTS 安装后生效，桌面合成，浏览器调速。 为每次朗读固定服务和语速。读取模型偏好，按静音切分采样，维护字幕绝对时间并导出 SRT。
 popupModel.ts: 判定缺失的核心快捷键，同一批缺失只提示一次，Sip 内自定义过的不算缺失。纯逻辑页面中/外文判定、方案 1 弹窗场景推导与人话文案映射。
-voicePanel.ts: 选区无法朗读时说明原因。锚点变化不中断。连续跳句只合成停下的一句。控制跳句和跟随滚动。停止或换页时清理。 在来源页控制浏览器、本机与云端朗读和本机转写。独立扩展页读取用户选取的文件。
+voicePanel.ts: 选区无法朗读时说明原因。锚点变化不中断。连续跳句只合成停下的一句。控制跳句和跟随滚动。停止或换页时清理。在来源页控制浏览器、本机与云端朗读，以及桌面/TinyASR WASM/云端网页音视频转写（不静态引入 tinyasrWasm.ts）。独立扩展页读取用户选取的文件并支持注入 TinyASR WASM 离线识别。
 localMic.ts: 录音结束后交给本机识别，支持实时音量电平与原始 DOMException 回调。取消或切页时释放设备与音频节点。
 micPermission.ts: Safari 指向网站和系统权限。统一检测浏览器与系统级麦克风权限状态，分类错误并给出侧栏授权弹窗、Chrome 设置或系统隐私页等就近修复动作。
 selectionHint.ts: 划词操作条关闭时，新装用户首次拖选外文显示一次 Shift 与双击用法，可一键开启操作条。不抢焦点。
