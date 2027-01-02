@@ -6,11 +6,10 @@
  */
 import { t } from "../utils/i18n";
 import { desktopFiles } from "../utils/desktopFiles";
-import { isMacPlatform } from "../utils/desktopPlatform";
 import { shouldPromptMacosInstall } from "../utils/macosInstall";
 import { settingAnchor } from "./SettingsJump";
 import { SIP_ACCENT } from "../utils/tokens";
-import { Clipboard, effect, Image, openUrl, signal, Text, View } from "nsh";
+import { Clipboard, effect, Image, openUrl, platform, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import rewardQr from "../../assets/about-reward-qr.png";
 import wechatQr from "../../assets/about-wechat-qr.jpg";
@@ -694,7 +693,7 @@ export function SettingsAboutSection() {
         </View>
 
         {/* macOS Disk Image / Read-Only Install Notice */}
-        <If when={shouldPromptMacosInstall(macosInstallStatus(), isMacPlatform()) ? macosInstallStatus() : null}>
+        <If when={shouldPromptMacosInstall(macosInstallStatus(), platform.os === "macos") ? macosInstallStatus() : null}>
           {(status) => (
             <View
               testID="about-macos-install-banner"
