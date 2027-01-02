@@ -6,6 +6,8 @@
  */
 import { t } from "../utils/i18n";
 import { desktopFiles } from "../utils/desktopFiles";
+import { isMacPlatform } from "../utils/desktopPlatform";
+import { shouldPromptMacosInstall } from "../utils/macosInstall";
 import { settingAnchor } from "./SettingsJump";
 import { SIP_ACCENT } from "../utils/tokens";
 import { Clipboard, effect, Image, openUrl, signal, Text, View } from "nsh";
@@ -692,7 +694,7 @@ export function SettingsAboutSection() {
         </View>
 
         {/* macOS Disk Image / Read-Only Install Notice */}
-        <If when={!windows && macosInstallStatus()?.needsMove ? macosInstallStatus() : null}>
+        <If when={shouldPromptMacosInstall(macosInstallStatus(), isMacPlatform()) ? macosInstallStatus() : null}>
           {(status) => (
             <View
               testID="about-macos-install-banner"
