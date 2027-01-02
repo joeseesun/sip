@@ -127,6 +127,7 @@ fn persist_next_slice(
     blob_kind: &str,
     engine: &str,
     full_list: &[Episode],
+    complete: bool,
     count: usize,
 ) -> Result<Value> {
     let existing_ids: HashSet<String> = db::list_show_episode_ids(&state.subcast.db.lock(), show_id)
@@ -155,7 +156,10 @@ fn persist_next_slice(
             db::upsert_episodes(&mut state.subcast.db.lock(), std::slice::from_ref(&ep))?;
         }
     }
-    let exhausted = remaining == 0;
+    if !complete && added == 0 {
+        return Err(anyhow!("暂时连不上 Apple 播客目录，更早的节目没有取到，请检查网络后重试"));
+    }
+    let exhausted = complete && remaining == 0;
     save_paged_state(
         state,
         show_id,
@@ -250,7 +254,7 @@ pub async fn load_more_show_history(state: &SipState, show_id: &str, count: usiz
                     eps
                 }
             };
-            persist_next_slice(state, show_id, RSS_HISTORY_BLOB_KIND, "rss", &full, count)
+            persist_next_slice(state, show_id, RSS_HISTORY_BLOB_KIND, "rss", &full, true, count)
         }
         "qiaomu" => {
             if let Some(rss_id) = qiaomu::rss_source_id(&show.feed_url) {
@@ -269,21 +273,23 @@ pub async fn load_more_show_history(state: &SipState, show_id: &str, count: usiz
                     eps
                 }
             };
-            persist_next_slice(state, show_id, QIAOMU_HISTORY_BLOB_KIND, "qiaomu", &full, count)
+            persist_next_slice(state, show_id, QIAOMU_HISTORY_BLOB_KIND, "qiaomu", &full, true, count)
         }
         "xiaoyuzhou" => {
-            let full = match get_cached_full_list(show_id) {
-                Some(eps) => eps,
+            let (full, complete) = match get_cached_full_list(show_id) {
+                Some(eps) => (eps, true),
                 None => {
-                    let (_, mut eps) = feeds::xiaoyuzhou_all_history(&show.feed_url).await?;
+                    let (_, mut eps, complete) = feeds::xiaoyuzhou_all_history(&show.feed_url).await?;
                     for ep in &mut eps {
                         ep.show_id = show_id.to_string();
                     }
-                    put_cached_full_list(show_id, eps.clone());
-                    eps
+                    if complete {
+                        put_cached_full_list(show_id, eps.clone());
+                    }
+                    (eps, complete)
                 }
             };
-            persist_next_slice(state, show_id, XYZ_HISTORY_BLOB_KIND, "xiaoyuzhou", &full, count)
+            persist_next_slice(state, show_id, XYZ_HISTORY_BLOB_KIND, "xiaoyuzhou", &full, complete, count)
         }
         _ => Err(anyhow!("当前订阅暂不支持加载更多历史内容")),
     }
@@ -523,16 +529,60 @@ mod tests {
             db::upsert_episodes(&mut conn, &full[..20]).unwrap();
         }
 
-        let r1 = persist_next_slice(&state, &show.id, RSS_HISTORY_BLOB_KIND, "rss", &full, 50).unwrap();
+        let r1 = persist_next_slice(&state, &show.id, RSS_HISTORY_BLOB_KIND, "rss", &full, true, 50).unwrap();
         assert_eq!(r1["added"], 50);
         assert_eq!(r1["total"], 70);
         assert_eq!(r1["exhausted"], false);
         assert_eq!(show_history_status(&state, &show.id).1, false);
 
-        let r2 = persist_next_slice(&state, &show.id, RSS_HISTORY_BLOB_KIND, "rss", &full, 50).unwrap();
+        let r2 = persist_next_slice(&state, &show.id, RSS_HISTORY_BLOB_KIND, "rss", &full, true, 50).unwrap();
         assert_eq!(r2["added"], 15);
         assert_eq!(r2["total"], 85);
         assert_eq!(r2["exhausted"], true);
         assert_eq!(show_history_status(&state, &show.id).1, true);
+    }
+
+    #[test]
+    fn incomplete_xiaoyuzhou_history_can_be_retried() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = make_test_state(dir.path());
+        let show = Show {
+            id: "s-xyz-partial".into(),
+            kind: "xiaoyuzhou".into(),
+            title: "XYZ".into(),
+            feed_url: "https://www.xiaoyuzhoufm.com/podcast/626b46ea9cbbf0451cf5a962".into(),
+            ..Default::default()
+        };
+        let full: Vec<Episode> = (0..60)
+            .map(|i| Episode {
+                id: format!("ep-{i:03}"),
+                show_id: show.id.clone(),
+                guid: format!("g-{i:03}"),
+                title: format!("Episode {i}"),
+                published: Some(1_000_000 - i as i64 * 1_000),
+                ..Default::default()
+            })
+            .collect();
+        {
+            let mut conn = state.subcast.db.lock();
+            db::upsert_show(&conn, &show).unwrap();
+            db::upsert_episodes(&mut conn, &full[..15]).unwrap();
+        }
+        let load = |list: &[Episode], complete| {
+            persist_next_slice(&state, &show.id, XYZ_HISTORY_BLOB_KIND, "xiaoyuzhou", list, complete, 50)
+        };
+
+        // 网页的新单集照常入库，不算拉完。
+        let partial = load(&full[..20], false).unwrap();
+        assert_eq!(partial["added"], 5);
+        assert_eq!(partial["exhausted"], false);
+        // 没有新内容时报错，仍可重试。
+        assert!(load(&full[..20], false).is_err());
+        assert!(!show_history_status(&state, &show.id).1);
+
+        let complete = load(&full, true).unwrap();
+        assert_eq!(complete["added"], 40);
+        assert_eq!(complete["exhausted"], true);
+        assert!(show_history_status(&state, &show.id).1);
     }
 }
