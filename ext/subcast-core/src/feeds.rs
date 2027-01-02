@@ -1139,7 +1139,9 @@ pub async fn xiaoyuzhou_all_history(url: &str) -> Result<(Show, Vec<Episode>, bo
         },
     };
     let Some(rows) = apple_rows else {
-        return Ok((show, merge_episodes_limit(web_eps, Vec::new(), usize::MAX), reached));
+        let mut episodes = merge_episodes_limit(web_eps, Vec::new(), usize::MAX);
+        prefer_xyz_covers(&show, &mut episodes);
+        return Ok((show, episodes, reached));
     };
     let mut combined = parse_apple_episodes(&show.id, &rows);
     if let Some(rss_url) = rows
@@ -1160,7 +1162,8 @@ pub async fn xiaoyuzhou_all_history(url: &str) -> Result<(Show, Vec<Episode>, bo
             }
         }
     }
-    let episodes = merge_episodes_limit(web_eps, combined, usize::MAX);
+    let mut episodes = merge_episodes_limit(web_eps, combined, usize::MAX);
+    prefer_xyz_covers(&show, &mut episodes);
     Ok((show, episodes, true))
 }
 

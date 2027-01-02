@@ -6497,7 +6497,7 @@ export async function subscribeSmart(
         try {
           const preview = await sipApi.previewRss(trimmed);
           if (preview.isPodcast) {
-            return await subscribeSmart(trimmed, "media", group, navigateAfter, silentNotify);
+            return await subscribeSmart(preview.feedUrl || trimmed, "media", group, navigateAfter, silentNotify);
           }
         } catch {
           // Fall through to RSS subscribe and its usual login/error handling.
