@@ -167,6 +167,13 @@
     "detail": "Checks at startup and every 6 hours. Downloads a patch when available, or the full app if needed. Keep personal files outside the app folder.",
     "folder": "Extract Sip to its own writable folder. Keep personal files outside the app folder."
   },
+  "release0519": {
+    "podcastHistory": "Upgraded podcast history: retryable Xiaoyuzhou fetches with cover fallback, Apple Podcasts and upstream RSS full-history backfill, one-click full-history search with source limit hints, and custom-domain podcast RSS detection.",
+    "markAllRead": "Added customizable Mark Current Unread as Read shortcut (default Shift+A) across Settings, Stream menu, and Cmd+K, clearing the full group or feed even under the Unread filter.",
+    "quickPrompts": "Custom quick prompts now appear first in empty-state chat starters following your configured settings order.",
+    "extensionAsr": "Integrated local TinyASR WASM speech recognition into the browser extension for offline web media and local file transcription.",
+    "linuxAndPolish": "Added Linux ARM64 (aarch64) build support and UOS 20 runtime guidance, alongside cross-platform UI hint fixes, book hero tab polish, and macOS install banner guards."
+  },
   "release0518": {
     "discover": "Redesigned Discover home with editorial artwork, WeRead/Hacker Books/public-domain shelves (500 HD book covers and detail dialogs with cross-library search), full interview archives, and cached blog favicons.",
     "memory": "Added local dual-track Memory & Index vector engine for semantic search across articles, highlights, and books with contrast radar, real download progress, resume support, and lower memory usage.",
