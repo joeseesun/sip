@@ -5,6 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { allocateThinkingSeed } from "../utils/assistantThinking";
+import { isMacPlatform } from "../utils/desktopPlatform";
 import { sipButtonTransition, sipPressStyle } from "../utils/motion";
 import { SIP_ACCENT } from "../utils/tokens";
 import {
@@ -3841,7 +3842,7 @@ export function AiUnifiedComposer(props: {
             pasteBehavior="report"
             placeholder={
               voice.active() ? "" : props.busy() && props.onQueueSubmit
-                ? "正在回复… 输入可排队，⌘Enter 立即改问"
+                ? `正在回复… 输入可排队，${isMacPlatform() ? "⌘Enter" : "Ctrl+Enter"} 立即改问`
                 : props.mode() === "draw"
                   ? "描述想生成的图解、概念图或配图…"
                   : props.mode() === "video"
@@ -4096,7 +4097,7 @@ export function AiUnifiedComposer(props: {
                             class="flex-row items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-accent active:opacity-75"
                           >
                             <Ico icon={Search} size={13} class="text-muted-foreground" />
-                            <Text class="text-[12px] text-foreground">搜索对话内容（⌘⇧F）</Text>
+                            <Text class="text-[12px] text-foreground">{`搜索对话内容（${isMacPlatform() ? "⌘⇧F" : "Ctrl+Shift+F"}）`}</Text>
                           </View>
                         </If>
                         <If when={Boolean(props.onEnterMultiSelect)}>
@@ -4185,7 +4186,12 @@ export function AiUnifiedComposer(props: {
                 accessibilityLabel={steerModHeld() && props.onSteerSubmit ? "立即打断并改问" : "加入待发送队列"}
                 tooltip={
                   <SipTooltip
-                    label={steerModHeld() && props.onSteerSubmit ? "立即打断并改问（⌘Enter）" : "加入待发送队列（Enter · ⌘Enter 打断改问）"}
+                    label={() => {
+                      const modEnter = isMacPlatform() ? "⌘Enter" : "Ctrl+Enter";
+                      return steerModHeld() && props.onSteerSubmit
+                        ? `立即打断并改问（${modEnter}）`
+                        : `加入待发送队列（Enter · ${modEnter} 打断改问）`;
+                    }}
                   />
                 }
                 onPress={() => {

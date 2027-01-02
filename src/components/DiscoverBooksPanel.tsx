@@ -535,15 +535,19 @@ export function DiscoverBooksPanel(p:{origin?:Volume}={}) {
   const qmDownloadingId = signal<string | null>(null);
   const qmImportedMap = signal<Record<string, string>>({});
 
+  let qmChecking = false;
   async function ensureQiaomuStatus() {
-    if (!qiaomuVisible() || qmChecked()) return;
-    qmChecked.set(true);
+    if (!qiaomuVisible() || qmChecked() || qmChecking) return;
+    qmChecking = true;
     try {
       const st = await sipApi.qiaomuEbookStatus();
+      qmChecked.set(true);
       qmActivated.set(st.activated);
       qmProfile.set(st.profile ?? null);
     } catch {
       qmActivated.set(false);
+    } finally {
+      qmChecking = false;
     }
   }
 

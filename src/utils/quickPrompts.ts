@@ -7,6 +7,7 @@
 import promptDefaults from "../../ext/sip-native/src/prompt_defaults.json";
 import { getSettingsWriteEpoch, sipApi } from "../api/client";
 import { unifiedSettings } from "../store/appStore";
+import { isMacPlatform } from "./desktopPlatform";
 import type { ImageAspectRatio } from "./imageArtifacts";
 
 export type QuickPromptScope = "all" | "assistant" | "article" | "media" | "book";
@@ -341,26 +342,29 @@ const BUILTIN_MODE_SLASH_ITEMS: readonly Extract<SlashMenuItem, { kind: "mode" }
   },
 ];
 
-const BUILTIN_ACTION_SLASH_ITEMS: readonly Extract<SlashMenuItem, { kind: "action" }>[] = [
-  {
-    kind: "action",
-    id: "action-save-notes",
-    slash: "笔记",
-    title: "多选对话存为笔记",
-    description: "进入多选模式，自由勾选提问与回答合并或 AI 提炼存为笔记",
-    action: "multi_select_notes",
-    keywords: "note notes save 存笔记 整理笔记 合并 多选 转为笔记",
-  },
-  {
-    kind: "action",
-    id: "action-find-chat",
-    slash: "搜索",
-    title: "搜索当前对话",
-    description: "在当前 AI 对话记录中快速查找并跳转关键词（⌘⇧F）",
-    action: "find_in_chat",
-    keywords: "find search grep 查找 搜索 定位 检索",
-  },
-];
+function builtinActionSlashItems(): readonly Extract<SlashMenuItem, { kind: "action" }>[] {
+  const findShortcut = isMacPlatform() ? "⌘⇧F" : "Ctrl+Shift+F";
+  return [
+    {
+      kind: "action",
+      id: "action-save-notes",
+      slash: "笔记",
+      title: "多选对话存为笔记",
+      description: "进入多选模式，自由勾选提问与回答合并或 AI 提炼存为笔记",
+      action: "multi_select_notes",
+      keywords: "note notes save 存笔记 整理笔记 合并 多选 转为笔记",
+    },
+    {
+      kind: "action",
+      id: "action-find-chat",
+      slash: "搜索",
+      title: "搜索当前对话",
+      description: `在当前 AI 对话记录中快速查找并跳转关键词（${findShortcut}）`,
+      action: "find_in_chat",
+      keywords: "find search grep 查找 搜索 定位 检索",
+    },
+  ];
+}
 
 export function filterSlashMenuItems(
   query: string,
@@ -379,7 +383,7 @@ export function filterSlashMenuItems(
       (m.mode !== "video" || (opts.hasVideoMode !== false && !opts.hideVideoModes)) &&
       (m.mode !== "draw" || !opts.hideDrawModes)
   );
-  const actionCandidates = opts.hasTurns ? BUILTIN_ACTION_SLASH_ITEMS : [];
+  const actionCandidates = opts.hasTurns ? builtinActionSlashItems() : [];
 
   const prompts = filterQuickPrompts(opts.itemsOverride ?? readQuickPrompts(), {
     scope: opts.scope ?? "all",
