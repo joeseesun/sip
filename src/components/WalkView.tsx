@@ -28,7 +28,7 @@ import {
   resolveFontFamily,
 } from "../utils/fonts";
 import { activeThemePalette, SIP_ACCENT, SIP_LAYOUT } from "../utils/tokens";
-import { ArrowLeft, Ico, PanelLeftClose, PanelLeftOpen, Shuffle } from "./Icons";
+import { ArrowLeft, Ico, PanelLeftOpen, Shuffle } from "./Icons";
 import { SipButton } from "./SipButton";
 import { SipIconButton } from "./SipChrome";
 import { SipEmptyState } from "./SipEmptyState";
@@ -499,11 +499,13 @@ export function WalkView() {
         )}
       </If>
       <View desktop={{ windowDrag: true }} style={barStyle()} class={bar}>
-        <SipIconButton
-          icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-          tooltip={sidebarVisible() ? t("common.collapseSidebar") : t("common.expandSidebar")}
-          onPress={() => sidebarVisible.update((v) => !v)}
-        />
+        <If when={!sidebarVisible()}>
+          <SipIconButton
+            icon={PanelLeftOpen}
+            tooltip={t("common.expandSidebar")}
+            onPress={() => sidebarVisible.set(true)}
+          />
+        </If>
         <Text class="text-[14.5px] font-semibold flex-1 text-foreground">{t("walk.title")}</Text>
         <View class="flex-row p-0.5 rounded-lg bg-muted">
           {modes.map((mode) => (

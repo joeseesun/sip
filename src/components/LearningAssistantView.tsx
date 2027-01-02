@@ -105,7 +105,6 @@ import {
   Highlighter,
   Ico,
   MessageSquare,
-  PanelLeftClose,
   PanelLeftOpen,
   X,
 } from "./Icons";
@@ -928,20 +927,22 @@ export function LearningAssistantView() {
         }}
       >
         <View class="flex-row items-center gap-2 min-w-0">
-          <View
-            onPress={() => sidebarVisible.update((v) => !v)}
-            role="button"
-            accessibilityLabel={sidebarVisible() ? t("common.collapseSidebar") : t("common.expandSidebar")}
-            tooltip={<SipTooltip label={() => (sidebarVisible() ? t("common.collapseSidebar") : t("common.expandSidebar"))} />}
-            style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, width: SIP_LAYOUT.TOOLBAR_BTN_H }}
-            class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
-          >
-            <Ico
-              icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-              size={15}
-              class="text-muted-foreground"
-            />
-          </View>
+          <If when={!sidebarVisible()}>
+            <View
+              onPress={() => sidebarVisible.set(true)}
+              role="button"
+              accessibilityLabel={t("common.expandSidebar")}
+              tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+              style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, width: SIP_LAYOUT.TOOLBAR_BTN_H }}
+              class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
+            >
+              <Ico
+                icon={PanelLeftOpen}
+                size={15}
+                class="text-muted-foreground"
+              />
+            </View>
+          </If>
 
           <View
             testID="assistant-header-persona-btn"

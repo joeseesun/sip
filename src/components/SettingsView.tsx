@@ -38,7 +38,6 @@ import {
   MessageCircle,
   Mic,
   Palette,
-  PanelLeftClose,
   PanelLeftOpen,
   Rss,
   Search,
@@ -605,21 +604,23 @@ export function SettingsView(props: {
         }}
       >
         <View class="flex-row items-center gap-2.5">
-          <View
-            testID="settings-navigation"
-            onPress={props.toggleNavigation}
-            role="button"
-            accessibilityLabel={props.navigationVisible ? t("common.collapseSidebar") : t("common.expandSidebar")}
-            tooltip={<SipTooltip label={() => (props.navigationVisible ? t("common.collapseSidebar") : t("common.expandSidebar"))} />}
-            style={{ cursor: "pointer" }}
-            class="p-2 rounded-md hover:bg-accent active:opacity-75"
-          >
-            <Ico
-              icon={props.navigationVisible ? PanelLeftClose : PanelLeftOpen}
-              size={15}
-              class="text-muted-foreground"
-            />
-          </View>
+          <If when={!props.navigationVisible}>
+            <View
+              testID="settings-navigation"
+              onPress={props.toggleNavigation}
+              role="button"
+              accessibilityLabel={t("common.expandSidebar")}
+              tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+              style={{ cursor: "pointer" }}
+              class="p-2 rounded-md hover:bg-accent active:opacity-75"
+            >
+              <Ico
+                icon={PanelLeftOpen}
+                size={15}
+                class="text-muted-foreground"
+              />
+            </View>
+          </If>
           <Text class="text-[13px] text-muted-foreground">{t("settings.title")}</Text>
           <Ico icon={ChevronRight} size={13} class="text-muted-foreground" />
           <If

@@ -32,7 +32,6 @@ import {
   GraduationCap,
   Ico,
   Keyboard,
-  PanelLeftClose,
   PanelLeftOpen,
   Plus,
   RefreshCw,
@@ -382,20 +381,22 @@ export function VocabView(props: { embedded?: boolean } = {}) {
           }}
         >
           <View class="flex-row items-center gap-2.5">
-            <View
-              onPress={() => sidebarVisible.update((v) => !v)}
-              role="button"
-              accessibilityLabel={sidebarVisible() ? t("common.collapseSidebar") : t("common.expandSidebar")}
-              tooltip={<SipTooltip label={() => (sidebarVisible() ? t("common.collapseSidebar") : t("common.expandSidebar"))} />}
-              style={{ cursor: "pointer" }}
-              class="p-1.5 rounded-md hover:bg-accent active:opacity-75"
-            >
-              <Ico
-                icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-                size={15}
-                class="text-muted-foreground"
-              />
-            </View>
+            <If when={!sidebarVisible()}>
+              <View
+                onPress={() => sidebarVisible.set(true)}
+                role="button"
+                accessibilityLabel={t("common.expandSidebar")}
+                tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+                style={{ cursor: "pointer" }}
+                class="p-1.5 rounded-md hover:bg-accent active:opacity-75"
+              >
+                <Ico
+                  icon={PanelLeftOpen}
+                  size={15}
+                  class="text-muted-foreground"
+                />
+              </View>
+            </If>
             <Ico icon={GraduationCap} size={15} class={SIP_ACCENT.icon} />
             <Text class="text-[14.5px] font-semibold text-foreground">{t("vocab.title")}</Text>
           </View>

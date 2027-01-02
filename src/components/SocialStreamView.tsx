@@ -45,6 +45,7 @@ import {
 import type { BilingualDisplayMode, RssArticle, SocialPostMeta } from "../types";
 import { resolveFontFamily } from "../utils/fonts";
 import { formatRelativeTime } from "../utils/format";
+import { t } from "../utils/i18n";
 import { bilingualToggleTick, isNonChineseText } from "../utils/bilingual";
 import {
   extractArticleSocialPlainText,
@@ -74,7 +75,6 @@ import {
   Languages,
   Link2,
   MessageCircle,
-  PanelLeftClose,
   PanelLeftOpen,
   Plus,
   RefreshCw,
@@ -348,25 +348,27 @@ export function SocialStreamView() {
         }}
       >
         <View class="flex-row items-center gap-2.5 flex-1 min-w-0">
-          <View
-            onPress={() => sidebarVisible.update((v) => !v)}
-            role="button"
-            accessibilityLabel={sidebarVisible() ? "收起左侧栏" : "展开左侧栏"}
-            tooltip={<SipTooltip label={() => (sidebarVisible() ? "收起左侧栏" : "展开左侧栏")} shortcut="[" />}
-            style={{
-              cursor: "pointer",
-              height: SIP_LAYOUT.TOOLBAR_BTN_H,
-              width: SIP_LAYOUT.TOOLBAR_BTN_H,
-              flexShrink: 0,
-            }}
-            class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
-          >
-            <Ico
-              icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-              size={15}
-              class="text-muted-foreground"
-            />
-          </View>
+          <If when={!sidebarVisible()}>
+            <View
+              onPress={() => sidebarVisible.set(true)}
+              role="button"
+              accessibilityLabel={t("common.expandSidebar")}
+              tooltip={<SipTooltip label={() => t("common.expandSidebar")} shortcut="[" />}
+              style={{
+                cursor: "pointer",
+                height: SIP_LAYOUT.TOOLBAR_BTN_H,
+                width: SIP_LAYOUT.TOOLBAR_BTN_H,
+                flexShrink: 0,
+              }}
+              class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
+            >
+              <Ico
+                icon={PanelLeftOpen}
+                size={15}
+                class="text-muted-foreground"
+              />
+            </View>
+          </If>
           <Ico icon={MessageCircle} size={15} class={SIP_ACCENT.icon} />
           <Text class="line-clamp-1 text-[14.5px] font-semibold text-foreground">
             {activeChannel().label || "全部动态"}

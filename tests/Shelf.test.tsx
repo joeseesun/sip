@@ -706,6 +706,42 @@ test("Windows 书架透传文件地址，部分失败仍定位首本，侧栏单
   expect(app.storage()["audit.drop.paths"]).toBe(JSON.stringify([...paths, ...more, solo]));
 });
 
+test("侧栏可见时不重复显示书架与阅读器侧栏开关，侧栏隐藏后仅显示展开按钮", async () => {
+  using app = await open("./ReaderScale.tsx", {
+    platform: "macos", locale: "zh-CN", width: 1380, height: 860,
+    storage: { "audit.books": "1", "audit.size": "12" },
+  });
+  await app.waitFor("id:sidebar-expanded");
+  await app.press("id:sidebar-bookshelf-btn");
+  await app.waitFor("id:bookshelf-view");
+  expect(app.shows("id:shelf-sidebar-toggle")).toBe(false);
+
+  await app.press("id:shelf-open-b1");
+  await app.waitFor("id:book-return-shelf");
+  expect(app.shows("id:book-sidebar-toggle")).toBe(false);
+
+  // 回到文章页隐藏侧栏，再用前进快捷键切回电子书架与阅读器，应显示展开按钮并可恢复侧栏
+  await app.press("id:book-return-shelf");
+  await app.waitFor("id:bookshelf-view");
+  await app.press("id:sidebar-back");
+  await app.waitFor("id:article-navigation");
+  await app.press("id:article-navigation");
+  expect(app.shows("id:sidebar-expanded")).toBe(false);
+
+  await app.keyboard.press("mod+]");
+  await app.waitFor("id:bookshelf-view");
+  await app.waitFor("id:shelf-sidebar-toggle");
+  await app.press("id:shelf-open-b1");
+  await app.waitFor("id:book-return-shelf");
+  await app.waitFor("id:book-sidebar-toggle");
+  await app.press("id:book-sidebar-toggle");
+  await app.waitFor("id:sidebar-expanded");
+  expect(app.shows("id:book-sidebar-toggle")).toBe(false);
+  await app.press("id:book-return-shelf");
+  await app.waitFor("id:bookshelf-view");
+  expect(app.shows("id:shelf-sidebar-toggle")).toBe(false);
+});
+
 test("自定义网络书源受 Labs 与口令控制，关闭实验功能后隐藏入口", () => {
   setLabEnabled("netBookSources", false);
   lockLabs();

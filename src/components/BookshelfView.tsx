@@ -66,7 +66,6 @@ import {
   FolderOpen,
   Ico,
   Layers,
-  PanelLeftClose,
   PanelLeftOpen,
   Server,
   Upload,
@@ -122,6 +121,19 @@ export function BookshelfView(p: { register?: (finder: ShelfFinder | null) => vo
             class="flex-row items-center gap-4 border-b border-border"
             style={{ height: SIP_LAYOUT.TOP_BAR_H, paddingLeft: sidebarVisible() ? 16 : SIP_LAYOUT.TRAFFIC_LIGHT_SAFE_LEFT }}
           >
+            <If when={!sidebarVisible()}>
+              <View
+                testID="shelf-discovery-sidebar-toggle"
+                onPress={() => sidebarVisible.set(true)}
+                role="button"
+                accessibilityLabel={t("common.expandSidebar")}
+                tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+                style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, width: SIP_LAYOUT.TOOLBAR_BTN_H }}
+                class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
+              >
+                <Ico icon={PanelLeftOpen} size={15} class="text-muted-foreground" />
+              </View>
+            </If>
             <SipButton testID="shelf-discovery-back" icon={ArrowLeft} label="返回书架"
               size="sm" variant="ghost" onPress={() => discovering.set(false)} />
             <View class="h-4 w-px bg-border" />
@@ -381,21 +393,23 @@ function ShelfContent(props: { onDiscover: () => void; register: (f: ShelfFinder
         }}
       >
         <View class="flex-row items-center gap-2.5">
-          <View
-            testID="shelf-sidebar-toggle"
-            onPress={() => sidebarVisible.update((v) => !v)}
-            role="button"
-            accessibilityLabel={sidebarVisible() ? "收起侧栏" : "展开侧栏"}
-            tooltip={<SipTooltip label={() => (sidebarVisible() ? "收起侧栏" : "展开侧栏")} />}
-            style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, width: SIP_LAYOUT.TOOLBAR_BTN_H }}
-            class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
-          >
-            <Ico
-              icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-              size={15}
-              class="text-muted-foreground"
-            />
-          </View>
+          <If when={!sidebarVisible()}>
+            <View
+              testID="shelf-sidebar-toggle"
+              onPress={() => sidebarVisible.set(true)}
+              role="button"
+              accessibilityLabel={t("common.expandSidebar")}
+              tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+              style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, width: SIP_LAYOUT.TOOLBAR_BTN_H }}
+              class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
+            >
+              <Ico
+                icon={PanelLeftOpen}
+                size={15}
+                class="text-muted-foreground"
+              />
+            </View>
+          </If>
           <ShelfTabs cloud={hasWeReadShelf} source={shelfTab} compact={compact} />
         </View>
 

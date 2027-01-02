@@ -37,7 +37,7 @@ import {
 } from "../store/comicStore";
 import { t } from "../utils/i18n";
 import { sipColorTransition, sipIconPressStyle } from "../utils/motion";
-import { SIP_ACCENT } from "../utils/tokens";
+import { SIP_ACCENT, SIP_LAYOUT } from "../utils/tokens";
 import {
   AlertCircle,
   ArrowLeft,
@@ -48,7 +48,6 @@ import {
   Download,
   Ico,
   ImageIcon,
-  PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
   Search,
@@ -409,28 +408,32 @@ export function ComicBrowserView() {
   return (
     <View testID="comic-browser-view" class="flex-1 bg-background">
       {/* Header Bar */}
-      <View class="h-[46px] px-4 border-b border-border flex-row items-center justify-between gap-3">
+      <View
+        desktop={{ windowDrag: true }}
+        class="pr-4 border-b border-border flex-row items-center justify-between gap-3"
+        style={{
+          height: SIP_LAYOUT.TOP_BAR_H,
+          paddingLeft: sidebarVisible() ? 16 : SIP_LAYOUT.TRAFFIC_LIGHT_SAFE_LEFT,
+        }}
+      >
         <View class="flex-row items-center gap-2.5 min-w-0">
-          <View
-            role="button"
-            onPress={() => sidebarVisible.update((v) => !v)}
-            activeStyle={sipIconPressStyle(false)}
-            tooltip={
-              <SipTooltip
-                label={() =>
-                  sidebarVisible() ? t("common.collapseSidebar") : t("common.expandSidebar")
-                }
+          <If when={!sidebarVisible()}>
+            <View
+              role="button"
+              onPress={() => sidebarVisible.set(true)}
+              accessibilityLabel={t("common.expandSidebar")}
+              activeStyle={sipIconPressStyle(false)}
+              tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+              style={{ cursor: "pointer" }}
+              class="p-1.5 rounded-md hover:bg-accent"
+            >
+              <Ico
+                icon={PanelLeftOpen}
+                size={15}
+                class="text-muted-foreground"
               />
-            }
-            style={{ cursor: "pointer" }}
-            class="p-1.5 rounded-md hover:bg-accent"
-          >
-            <Ico
-              icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-              size={15}
-              class="text-muted-foreground"
-            />
-          </View>
+            </View>
+          </If>
 
           <View class="flex-row items-center gap-1.5">
             <Ico icon={ImageIcon} size={15} class={SIP_ACCENT.icon} />

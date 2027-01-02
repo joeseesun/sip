@@ -27,7 +27,6 @@ import {
   ChevronRight,
   Feather,
   Ico,
-  PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
   Sun,
@@ -153,20 +152,22 @@ export function ForYouView(props: {
               }}
             >
               <View class="flex-row items-center gap-2 min-w-0 flex-1">
-                <View
-                  onPress={() => sidebarVisible.update((v) => !v)}
-                  role="button"
-                  accessibilityLabel={sidebarVisible() ? "收起边栏" : "展开边栏"}
-                  tooltip={<SipTooltip label={() => (sidebarVisible() ? "收起边栏" : "展开边栏")} />}
-                  style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, width: SIP_LAYOUT.TOOLBAR_BTN_H }}
-                  class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
-                >
-                  <Ico
-                    icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-                    size={15}
-                    class="text-muted-foreground"
-                  />
-                </View>
+                <If when={!sidebarVisible()}>
+                  <View
+                    onPress={() => sidebarVisible.set(true)}
+                    role="button"
+                    accessibilityLabel={t("common.expandSidebar")}
+                    tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+                    style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, width: SIP_LAYOUT.TOOLBAR_BTN_H }}
+                    class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
+                  >
+                    <Ico
+                      icon={PanelLeftOpen}
+                      size={15}
+                      class="text-muted-foreground"
+                    />
+                  </View>
+                </If>
 
                 <View
                   testID="briefing-reader-back-btn"
@@ -252,20 +253,22 @@ export function ForYouView(props: {
             }}
           >
             <View class="flex-row items-center gap-2.5">
-              <View
-                onPress={() => sidebarVisible.update((v) => !v)}
-                role="button"
-                accessibilityLabel={sidebarVisible() ? t("common.collapseSidebar") : t("common.expandSidebar")}
-                tooltip={<SipTooltip label={() => (sidebarVisible() ? t("common.collapseSidebar") : t("common.expandSidebar"))} />}
-                style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, width: SIP_LAYOUT.TOOLBAR_BTN_H }}
-                class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
-              >
-                <Ico
-                  icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-                  size={15}
-                  class="text-muted-foreground"
-                />
-              </View>
+              <If when={!sidebarVisible()}>
+                <View
+                  onPress={() => sidebarVisible.set(true)}
+                  role="button"
+                  accessibilityLabel={t("common.expandSidebar")}
+                  tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+                  style={{ cursor: "pointer", height: SIP_LAYOUT.TOOLBAR_BTN_H, width: SIP_LAYOUT.TOOLBAR_BTN_H }}
+                  class="items-center justify-center rounded-md hover:bg-accent active:opacity-75"
+                >
+                  <Ico
+                    icon={PanelLeftOpen}
+                    size={15}
+                    class="text-muted-foreground"
+                  />
+                </View>
+              </If>
               <Ico icon={Sun} size={15} class={SIP_ACCENT.icon} />
               <Text class="text-[14.5px] font-semibold text-foreground">
                 {t("foryou.title")}
