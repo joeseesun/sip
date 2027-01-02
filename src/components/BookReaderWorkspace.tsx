@@ -154,7 +154,6 @@ import {
   ImageIcon,
   Languages,
   LayoutList,
-  PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
@@ -2256,9 +2255,27 @@ export function BookReaderWorkspace(props: { canvasComponent?: (props: WebViewPr
               borderColor: activeTheme().border,
             }}
           >
-            {/* Left: Back + Sidebar + Short Title */}
+            {/* Left: Sidebar (when hidden) + Back + Short Title */}
             <View class="flex-row items-center gap-2 min-w-0"
               style={{ maxWidth: "100%", paddingLeft: sidebarVisible() ? 0 : Math.max(0, SIP_LAYOUT.TRAFFIC_LIGHT_SAFE_LEFT - 14) }}>
+              <If when={!sidebarVisible()}>
+                <View
+                  testID="book-sidebar-toggle"
+                  onPress={() => sidebarVisible.set(true)}
+                  role="button"
+                  accessibilityLabel={t("common.expandSidebar")}
+                  tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+                  activeStyle={sipIconPressStyle(false)}
+                  style={{ cursor: "pointer", ...sipButtonTransition() }}
+                  class={`p-1.5 rounded-lg ${hudHoverClass()}`}
+                >
+                  <Ico
+                    icon={PanelLeftOpen}
+                    size={14}
+                    class={hudMutedClass()}
+                  />
+                </View>
+              </If>
               <View
                 testID="book-return-shelf"
                 onPress={() => {
@@ -2289,21 +2306,6 @@ export function BookReaderWorkspace(props: { canvasComponent?: (props: WebViewPr
                   }}
                 />
               </If>
-              <View
-                onPress={() => sidebarVisible.update((v) => !v)}
-                role="button"
-                accessibilityLabel={sidebarVisible() ? "收起侧栏" : "展开侧栏"}
-                tooltip={<SipTooltip label={() => (sidebarVisible() ? "收起侧栏" : "展开侧栏")} />}
-                activeStyle={sipIconPressStyle(false)}
-                style={{ cursor: "pointer", ...sipButtonTransition() }}
-                class={`p-1.5 rounded-lg ${hudHoverClass()}`}
-              >
-                <Ico
-                  icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-                  size={14}
-                  class={hudMutedClass()}
-                />
-              </View>
               <Text
                 class="text-[13.5px] font-semibold line-clamp-1 min-w-0"
                 style={{ color: activeTheme().text, flexShrink: 1 }}

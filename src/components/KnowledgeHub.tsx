@@ -21,7 +21,6 @@ import { HighlightsView } from "./HighlightsView";
 import {
   BookMarked,
   Ico,
-  PanelLeftClose,
   PanelLeftOpen,
 } from "./Icons";
 import { StatsView } from "./StatsView";
@@ -67,20 +66,22 @@ export function KnowledgeHub() {
           }}
         >
           <View class="flex-row items-center gap-3 min-w-0">
-            <View
-              onPress={() => sidebarVisible.update((v) => !v)}
-              role="button"
-              accessibilityLabel={sidebarVisible() ? t("common.collapseSidebar") : t("common.expandSidebar")}
-              tooltip={<SipTooltip label={() => (sidebarVisible() ? t("common.collapseSidebar") : t("common.expandSidebar"))} />}
-              style={{ cursor: "pointer" }}
-              class="p-1.5 rounded-md hover:bg-accent active:opacity-75"
-            >
-              <Ico
-                icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-                size={15}
-                class="text-muted-foreground"
-              />
-            </View>
+            <If when={!sidebarVisible()}>
+              <View
+                onPress={() => sidebarVisible.set(true)}
+                role="button"
+                accessibilityLabel={t("common.expandSidebar")}
+                tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+                style={{ cursor: "pointer" }}
+                class="p-1.5 rounded-md hover:bg-accent active:opacity-75"
+              >
+                <Ico
+                  icon={PanelLeftOpen}
+                  size={15}
+                  class="text-muted-foreground"
+                />
+              </View>
+            </If>
             <If when={readerReturnStack().length > 0}>
               <ReaderReturnButton
                 title={() => {

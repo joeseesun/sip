@@ -377,7 +377,8 @@ test("Sip (细品) E2E 3: Ebook Bookshelf (6 Starter Books), BookReader HUD/Insp
   // 3. Return to Bookshelf via BookReader back button and verify Discover › 发现图书
   await app.press("text:电子书架 >> nth=1");
   await app.waitFor("text:发现好书");
-  await app.press("id:shelf-sidebar-toggle");
+  expect(app.shows("id:shelf-sidebar-toggle")).toBe(false);
+  await app.press("id:sidebar-collapse-btn");
   await app.press("id:shelf-discover");
   await app.waitFor("id:discover-books-panel");
   await app.waitFor("text:精选书单");
@@ -400,7 +401,7 @@ test("Sip (细品) E2E 3: Ebook Bookshelf (6 Starter Books), BookReader HUD/Insp
   await app.keyboard.press("escape");
   await app.waitFor("id:bookshelf-view");
   expect(app.shows("id:shelf-discovery")).toBe(false);
-  await app.press("id:shelf-sidebar-toggle");
+  await app.press("id:sidebar-expand-btn");
 
   // 4. Verify Settings › 书库与同步 (Storage copy/link, Calibre, Kindle, WeRead tab)
   await app.press("text:设置");

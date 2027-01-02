@@ -33,7 +33,6 @@ import {
   Highlighter,
   Ico,
   MessageCircle,
-  PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
   Rss,
@@ -414,20 +413,22 @@ export function StatsView(props: { embedded?: boolean } = {}) {
           }}
         >
           <View class="flex-row items-center gap-2.5">
-            <View
-              onPress={() => sidebarVisible.update((v) => !v)}
-              role="button"
-              accessibilityLabel={sidebarVisible() ? "收起边栏" : "展开边栏"}
-              tooltip={<SipTooltip label={() => (sidebarVisible() ? "收起边栏" : "展开边栏")} />}
-              style={{ cursor: "pointer" }}
-              class="p-1.5 rounded-md hover:bg-accent active:opacity-75"
-            >
-              <Ico
-                icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-                size={15}
-                class="text-muted-foreground"
-              />
-            </View>
+            <If when={!sidebarVisible()}>
+              <View
+                onPress={() => sidebarVisible.set(true)}
+                role="button"
+                accessibilityLabel={t("common.expandSidebar")}
+                tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+                style={{ cursor: "pointer" }}
+                class="p-1.5 rounded-md hover:bg-accent active:opacity-75"
+              >
+                <Ico
+                  icon={PanelLeftOpen}
+                  size={15}
+                  class="text-muted-foreground"
+                />
+              </View>
+            </If>
             <Ico icon={BarChart3} size={15} class={SIP_ACCENT.icon} />
             <Text class="text-[14px] font-semibold text-foreground">学习统计</Text>
           </View>

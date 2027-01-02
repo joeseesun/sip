@@ -2656,19 +2656,22 @@ export function MediaWorkspace(props: { sidebarInline?: boolean; onToggleNavigat
                   paddingLeft: !sidebarVisible() ? SIP_LAYOUT.TRAFFIC_LIGHT_SAFE_LEFT : 16,
                 }}
               >
-                <View
-                  onPress={() => sidebarVisible.update((v) => !v)}
-                  role="button"
-                  tooltip={<SipTooltip label={() => (sidebarVisible() ? "收起侧栏" : "展开侧栏")} />}
-                  style={{ cursor: "pointer", flexShrink: 0 }}
-                  class="p-1.5 rounded-md hover:bg-muted active:opacity-75"
-                >
-                  <Ico
-                    icon={sidebarVisible() ? PanelLeftClose : PanelLeftOpen}
-                    size={15}
-                    class="text-muted-foreground"
-                  />
-                </View>
+                <If when={!sidebarVisible()}>
+                  <View
+                    onPress={() => sidebarVisible.set(true)}
+                    role="button"
+                    accessibilityLabel={t("common.expandSidebar")}
+                    tooltip={<SipTooltip label={() => t("common.expandSidebar")} />}
+                    style={{ cursor: "pointer", flexShrink: 0 }}
+                    class="p-1.5 rounded-md hover:bg-muted active:opacity-75"
+                  >
+                    <Ico
+                      icon={PanelLeftOpen}
+                      size={15}
+                      class="text-muted-foreground"
+                    />
+                  </View>
+                </If>
                 <WalkReturn />
                 <If when={readerReturnStack().length > 0}>
                   <ReaderReturnButton
