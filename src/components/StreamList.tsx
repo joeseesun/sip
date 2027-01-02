@@ -53,7 +53,7 @@ import {
   openClipMixedItem,
   openDiscoverPage,
   openEpisode, loadOlderEpisodes, moreEpisodes, pagingArticles, pagingEpisodes,
-  canLoadRemoteHistory, remoteHistoryExhausted, loadingRemoteHistory,
+  canLoadRemoteHistory, remoteHistoryExhausted, remoteHistoryLimit, loadingRemoteHistory,
   loadingAllHistoryShowId, loadMoreRemoteHistory, startLoadAllShowHistory,
   cancelLoadAllShowHistory,
   openSettingsPage,
@@ -103,7 +103,7 @@ import {
   translatedTitles,
   updateSipTypography,
 } from "../store/appStore";
-import type { ClipsMixedItem, MediaEpisode, RssArticle, StreamModality } from "../types";
+import type { ClipsMixedItem, MediaEpisode, RemoteHistoryLimit, RssArticle, StreamModality } from "../types";
 import { formatDuration, formatRelativeTime, isEpisodeWatched } from "../utils/format";
 import {
   dedupeSocialSummary,
@@ -119,6 +119,8 @@ import { PlatformIcon } from "./PlatformIcon";
 import { SocialAvatar } from "./SocialAvatar";
 import { SipTooltip, isMacPlatform } from "./SipTooltip";
 import { buildArticleContextMenu } from "../utils/articleContextMenu";
+import { resolveAppShortcuts } from "../utils/appShortcuts";
+import { formatGlobalShortcutLabel } from "../utils/globalShortcuts";
 import { sipApi } from "../api/client";
 import { EpubMakerDialog } from "./EpubMakerDialog";
 import {
@@ -184,6 +186,21 @@ import {
   isWebClipperFolder,
 } from "../utils/clipsHub";
 import { showFolderDialog } from "./SettingsObsidianPanel";
+
+function formatExhaustedHistoryText(total: number, limit: RemoteHistoryLimit | null): string {
+  switch (limit) {
+    case "rss_feed":
+      return t("stream.historyLimitRss", { n: total });
+    case "apple_directory_200":
+      return t("stream.historyLimitApple", { n: total });
+    case "xiaoyuzhou_apple_200":
+      return t("stream.historyLimitXyzApple", { n: total });
+    case "xiaoyuzhou_web_only":
+      return t("stream.historyLimitXyzWeb", { n: total });
+    default:
+      return t("stream.allHistoryLoaded", { n: total });
+  }
+}
 
 function SavedTabButton(props: { id: SavedTab; label: () => string; count: () => number }) {
   const testID = "saved-tab-" + props.id.replace("_", "-");
@@ -1873,14 +1890,21 @@ export function StreamList(props: { width?: number; sidebarInline?: boolean; hid
                     style={{ cursor: unreadArticleCount() === 0 ? "not-allowed" : "pointer" }}
                     class={
                       unreadArticleCount() === 0
-                        ? "flex-row items-center gap-2 rounded-md px-2 py-1.5 opacity-45"
-                        : "flex-row items-center gap-2 rounded-md px-2 py-1.5 hover:bg-accent active:opacity-75"
+                        ? "flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 opacity-45"
+                        : "flex-row items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-accent active:opacity-75"
                     }
                   >
-                    <Ico icon={CheckCircle2} size={13} class="text-muted-foreground" />
-                    <Text class="text-[12px] text-foreground">
-                      {t("stream.markUnreadRead", { n: unreadArticleCount() })}
-                    </Text>
+                    <View class="flex-1 flex-row items-center gap-2 min-w-0">
+                      <Ico icon={CheckCircle2} size={13} class="text-muted-foreground" />
+                      <Text class="text-[12px] text-foreground truncate">
+                        {t("stream.markUnreadRead", { n: unreadArticleCount() })}
+                      </Text>
+                    </View>
+                    <If when={Boolean(resolveAppShortcuts(sipSettings()).markAllRead)}>
+                      <Text class="text-[10.5px] text-muted-foreground shrink-0">
+                        {formatGlobalShortcutLabel(resolveAppShortcuts(sipSettings()).markAllRead)}
+                      </Text>
+                    </If>
                   </View>
                 </If>
                 <If when={isMedia() && !isClipsAll() && activeChannel().mode !== "bookmarks"}>
@@ -2407,6 +2431,74 @@ export function StreamList(props: { width?: number; sidebarInline?: boolean; hid
                 </View>
               </If>
             </View>
+            <If
+              when={(() => {
+                const ch = activeChannel();
+                return (
+                  isMedia() &&
+                  ch.mode === "media" &&
+                  Boolean(ch.showId) &&
+                  searchQuery().trim().length > 0 &&
+                  canLoadRemoteHistory() &&
+                  (!remoteHistoryExhausted() || Boolean(remoteHistoryLimit()))
+                );
+              })()}
+            >
+              {(() => {
+                const curShowId = () => {
+                  const ch = activeChannel();
+                  return ch.mode === "media" ? ch.showId ?? "" : "";
+                };
+                const total = () => mediaShowTotalEpisodes() ?? episodes().length;
+                const isBulkRunning = () =>
+                  Boolean(curShowId()) && loadingAllHistoryShowId() === curShowId();
+                return (
+                  <If
+                    when={!remoteHistoryExhausted()}
+                    else={
+                      <View class="rounded-md bg-muted/55 px-2.5 py-1.5">
+                        <Text class="text-[11px] leading-[15.5px] text-muted-foreground">
+                          {formatExhaustedHistoryText(total(), remoteHistoryLimit())}
+                        </Text>
+                      </View>
+                    }
+                  >
+                    <View
+                      testID="stream-search-remote-history-bar"
+                      class="rounded-md bg-muted/55 px-2.5 py-1.5 flex-row items-center justify-between gap-2"
+                    >
+                      <Text class="flex-1 min-w-0 text-[11px] leading-[15px] text-muted-foreground truncate">
+                        {t("stream.searchLocalLoadedHint", { n: total() })}
+                      </Text>
+                      <View
+                        testID="stream-search-load-all-btn"
+                        role="button"
+                        onPress={() => {
+                          const sid = curShowId();
+                          if (!sid) return;
+                          if (isBulkRunning()) {
+                            void cancelLoadAllShowHistory(sid);
+                          } else {
+                            void startLoadAllShowHistory(sid, activeChannel().label);
+                          }
+                        }}
+                        style={{ cursor: "pointer" }}
+                        class="flex-row items-center gap-1 rounded px-1.5 py-0.5 hover:bg-accent active:opacity-75 shrink-0"
+                      >
+                        <If when={isBulkRunning()}>
+                          <SipSpinner size={10.5} color={SIP_ACCENT.mark} />
+                        </If>
+                        <Text class="text-[11px] font-medium text-foreground">
+                          {isBulkRunning()
+                            ? t("stream.stopLoadAllHistoryShort")
+                            : t("stream.loadAllAndSearch")}
+                        </Text>
+                      </View>
+                    </View>
+                  </If>
+                );
+              })()}
+            </If>
           </View>
         </If>
 
@@ -3234,8 +3326,62 @@ export function StreamList(props: { width?: number; sidebarInline?: boolean; hid
                       compact
                       kind="media"
                       title={t("stream.emptyFilterMediaTitle")}
-                      hint={t("stream.emptyFilterHint")}
+                      hint={(() => {
+                        const ch = activeChannel();
+                        if (ch.mode === "media" && Boolean(ch.showId) && canLoadRemoteHistory()) {
+                          const total = mediaShowTotalEpisodes() ?? episodes().length;
+                          if (!remoteHistoryExhausted()) {
+                            return t("stream.emptySearchUnloadedHistoryHint", { n: total });
+                          }
+                          if (remoteHistoryLimit()) {
+                            return formatExhaustedHistoryText(total, remoteHistoryLimit());
+                          }
+                        }
+                        return t("stream.emptyFilterHint");
+                      })()}
                     >
+                      <If
+                        when={(() => {
+                          const ch = activeChannel();
+                          return (
+                            ch.mode === "media" &&
+                            Boolean(ch.showId) &&
+                            canLoadRemoteHistory() &&
+                            !remoteHistoryExhausted()
+                          );
+                        })()}
+                      >
+                        {(() => {
+                          const curShowId = () => {
+                            const ch = activeChannel();
+                            return ch.mode === "media" ? ch.showId ?? "" : "";
+                          };
+                          const isBulkRunning = () =>
+                            Boolean(curShowId()) && loadingAllHistoryShowId() === curShowId();
+                          return (
+                            <SipButton
+                              testID="stream-empty-load-all-history-btn"
+                              label={
+                                isBulkRunning()
+                                  ? t("stream.stopLoadAllHistoryShort")
+                                  : t("stream.loadAllAndSearch")
+                              }
+                              loading={isBulkRunning}
+                              size="sm"
+                              variant="primary"
+                              onPress={() => {
+                                const sid = curShowId();
+                                if (!sid) return;
+                                if (isBulkRunning()) {
+                                  void cancelLoadAllShowHistory(sid);
+                                } else {
+                                  void startLoadAllShowHistory(sid, activeChannel().label);
+                                }
+                              }}
+                            />
+                          );
+                        })()}
+                      </If>
                       <SipButton
                         label={t("stream.resetFilters")}
                         size="sm"
@@ -3286,8 +3432,11 @@ export function StreamList(props: { width?: number; sidebarInline?: boolean; hid
                             when={!remoteHistoryExhausted()}
                             else={
                               <View class="py-4 px-3 items-center">
-                                <Text class="text-[11.5px] text-muted-foreground/80">
-                                  {t("stream.allHistoryLoaded", { n: mediaShowTotalEpisodes() ?? episodes().length })}
+                                <Text class="text-[11.5px] leading-[17px] text-center text-muted-foreground/80">
+                                  {formatExhaustedHistoryText(
+                                    mediaShowTotalEpisodes() ?? episodes().length,
+                                    remoteHistoryLimit()
+                                  )}
                                 </Text>
                               </View>
                             }

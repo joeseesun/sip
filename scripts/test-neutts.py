@@ -47,6 +47,31 @@ class Staging(unittest.TestCase):
                 self.assertEqual(z.extractfile("Sip/libneutts.so").read(), b"linux")
                 self.assertTrue(z.getmember("Sip/Sip").mode & 0o111)
 
+    def test_linux_target_and_inject_arch(self):
+        seen = []
+
+        def fake_wheel(target):
+            seen.append(target)
+            return wheel(target)
+
+        with patch.object(neutts.py_platform, "machine", return_value="aarch64"):
+            self.assertEqual(neutts.linux_target(), "linux-arm64")
+        with patch.object(neutts.py_platform, "machine", return_value="x86_64"):
+            self.assertEqual(neutts.linux_target(), "linux")
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(neutts, "wheel", side_effect=fake_wheel), \
+                patch.dict(os.environ, {"SIP_NEUTTS_PACK": ""}):
+            base = Path(tmp)
+            tar = base / "arm64.tar.gz"
+            with tarfile.open(tar, "w:gz") as z:
+                entry = tarfile.TarInfo("Sip/Sip")
+                entry.mode = 0o755
+                z.addfile(entry)
+            with patch.object(neutts.py_platform, "machine", return_value="aarch64"):
+                neutts.inject(tar)
+            self.assertEqual(seen, ["linux-arm64"])
+
     def test_invalid_pack(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)/neutts.PACK

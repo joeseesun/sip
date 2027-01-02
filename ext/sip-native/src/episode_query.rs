@@ -1,6 +1,6 @@
 /**
  * [INPUT]: 媒体库提供单集和 episode_favorites。media_titles 提供标题与译名。RSS 库提供频道别名。
- * [OUTPUT]: unread_recommendations 返回未播完单集及收藏标记。list 和 mark_preview_favorites 返回收藏标记。list 支持 sortOrder（desc/asc）、playbackFilter（unread/watched/transcribed）、month（YYYY-MM + tzOffsetMinutes）并在首屏返回 monthCounts。collection="imported" 合并独立导入的链接与本地音视频并按 platform="local" 或链接平台精确筛选。收藏按保存时间续查。普通列表按发布时间与方向续查。favorite_count 只统计仍能打开的单集。
+ * [OUTPUT]: list also returns remoteHistoryLimit when a show's remote history source has a known retention cap. unread_recommendations 返回未播完单集及收藏标记。list 和 mark_preview_favorites 返回收藏标记。list 支持 sortOrder（desc/asc）、playbackFilter（unread/watched/transcribed）、month（YYYY-MM + tzOffsetMinutes）并在首屏返回 monthCounts。collection="imported" 合并独立导入的链接与本地音视频并按 platform="local" 或链接平台精确筛选。收藏按保存时间续查。普通列表按发布时间与方向续查。favorite_count 只统计仍能打开的单集。
  * [POS]: 推荐、/media/episodes 与 media 的 CLI 入口共用。所有筛选先于排序和分页。
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
@@ -163,10 +163,13 @@ pub(super) fn list(state: &SipState, query: EpisodeQuery) -> Result<Value> {
         page_from_db(&conn, &query, matches.as_ref())?
     };
     if let Some(sid) = query.source().0.filter(|_| !query.only_favorites) {
-        let (can_load, exhausted, total) = crate::show_history::show_history_status(state, sid);
+        let (can_load, exhausted, total, limit_kind) = crate::show_history::show_history_status(state, sid);
         page["canLoadRemoteHistory"] = json!(can_load);
         page["remoteHistoryExhausted"] = json!(exhausted);
         page["totalEpisodes"] = json!(total);
+        if let Some(limit) = limit_kind {
+            page["remoteHistoryLimit"] = json!(limit);
+        }
     }
     Ok(page)
 }

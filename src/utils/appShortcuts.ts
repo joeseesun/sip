@@ -1,6 +1,6 @@
 /**
  * [INPUT]: KeyEvent from NSH, SipSettings, and global shortcut normalization/formatting helpers.
- * [OUTPUT]: exports AppShortcutActionId, APP_SHORTCUT_DEFS, resolveAppShortcuts, areAppShortcutsAtDefault, findAppShortcutConflict, isSelectionShortcutCombo, isReadingShortcutCombo, buildAppShortcutsPatch, keyEventToAppShortcut, and isSelectionScopedShortcut.
+ * [OUTPUT]: exports AppShortcutActionId (including markAllRead), APP_SHORTCUT_DEFS, resolveAppShortcuts, areAppShortcutsAtDefault, findAppShortcutConflict, isSelectionShortcutCombo, isReadingShortcutCombo, buildAppShortcutsPatch, keyEventToAppShortcut, and isSelectionScopedShortcut.
  * [POS]: Customizable in-app reading, TOC, and selection shortcut registry shared by SipShell, ArticleReader, SettingsShortcutsPanel, and unit tests.
  * [PROTOCOL]: Update this header on change, then check ../GEMINI.md
  */
@@ -23,6 +23,7 @@ export type AppShortcutActionId =
   | "toggleBilingual"
   | "toggleBookmark"
   | "toggleRead"
+  | "markAllRead"
   | "readAloud"
   | "toggleSidebar"
   | "toggleCompanion";
@@ -118,6 +119,13 @@ export const APP_SHORTCUT_DEFS: readonly AppShortcutDef[] = [
     defaultShortcut: "m",
     titleKey: "appShortcuts.toggleRead",
     descKey: "appShortcuts.toggleReadDesc",
+  },
+  {
+    id: "markAllRead",
+    category: "reading",
+    defaultShortcut: "shift+a",
+    titleKey: "appShortcuts.markAllRead",
+    descKey: "appShortcuts.markAllReadDesc",
   },
   {
     id: "readAloud",

@@ -6,6 +6,39 @@
 
 ---
 
+## 0. 架构支持、最低系统要求与国产系统（UOS 20 / 飞腾）说明
+
+### 预编译架构与最低基线
+
+| 架构 | 安装包 | 构建与最低基线 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `x86_64` | `Sip-*-linux-x86_64.tar.gz` / `.AppImage` | Ubuntu 24.04 (`glibc >= 2.39`) | 官网下载页默认提供，CI 自动构建并验收启动与剪藏接口。 |
+| `aarch64` (ARM64) | `Sip-*-linux-aarch64.tar.gz` / `.AppImage` | Ubuntu 24.04 (`glibc >= 2.39`)，便携 ARMv8-A (`GGML_NATIVE=OFF`) | 通过独立工作流 `build-linux-arm64.yml` 构建并随稳定版 Release 上传，适配飞腾 D2000、鲲鹏、树莓派 5 与 Apple Silicon Linux 虚拟机。 |
+
+**最低运行库要求**：`glibc >= 2.39`（如 Ubuntu 24.04+、Arch Linux、Fedora 40+、Debian trixie 及更新版本）、GTK 4、WebKitGTK 6.0、GStreamer 1.x 及对应解码插件。
+
+### 统信 UOS Desktop 20（飞腾 D2000 / glibc 2.28）说明
+
+统信 UOS 20 专业版基于 Debian 10，系统自带 `glibc 2.28`，且官方软件源未提供 **GTK 4** 与 **WebKitGTK 6.0**，因此原生 `.tar.gz` 与 AppImage 无法直接在宿主机裸机运行（AppImage 同样依赖宿主机的 `glibc`、GTK 4 与 WebKitGTK 6.0）。
+
+如需在 UOS 20 ARM64 上运行 Sip 并通过 WebDAV 与其他设备同步，可在宿主机通过 **Podman / Docker / Distrobox** 启动 **Ubuntu 24.04 ARM64** 容器，并在容器内安装 GTK 4 / WebKitGTK 6.0 / GStreamer 后转发 X11 或 Wayland 显示：
+
+```sh
+# 示例：使用 Distrobox（基于 Podman/Docker）创建 Ubuntu 24.04 ARM64 环境
+distrobox create -n sip-u24 --image docker.io/library/ubuntu:24.04
+distrobox enter sip-u24
+
+# 在容器内安装运行依赖并启动 Sip-*-linux-aarch64.tar.gz
+sudo apt update && sudo apt install -y \
+  libgtk-4-1 libwebkitgtk-6.0-4 libasound2t64 libdbus-1-3 \
+  gstreamer1.0-libav gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+  gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly fonts-noto-cjk
+tar -xzf Sip-*-linux-aarch64.tar.gz
+cd Sip && GSK_RENDERER=cairo Malloc=1 ./Sip
+```
+
+---
+
 ## 1. 运行时依赖（含音视频解码器）
 
 Sip 在 Linux 端通过 **GTK 4 + WebKitGTK 6.0 + GStreamer (`libgstplay-1.0`)** 渲染界面与播放音视频。仅安装 `gtk4` 与 `webkitgtk-6.0` 可以启动主界面，但播放 YouTube / MP4 / HLS 时 GStreamer 会因缺少解码器报错（`Missing decoder: H.264 / MPEG-4 AAC`、`Missing element: application/x-hls`），界面表现为持续停在「正在解析高清视频流…」。
@@ -155,6 +188,7 @@ Categories=Office;Education;Network;Utility;
 
 ## English Summary
 
+- **Architectures, glibc baseline, and UOS 20 / Phytium D2000**: Prebuilt Linux packages target `x86_64` and `aarch64` (built on Ubuntu 24.04 with `glibc >= 2.39`, GTK 4, WebKitGTK 6.0, and portable ARMv8-A `GGML_NATIVE=OFF` for `aarch64` compatibility). Older `glibc 2.28` systems such as UOS Desktop 20 (Debian 10 baseline) lack GTK 4 and WebKitGTK 6.0 and cannot run the native package directly; use an Ubuntu 24.04 ARM64 container (Distrobox / Podman / Docker) with X11/Wayland forwarding instead.
 - **Required GStreamer codecs on Linux**: Installing only GTK 4 and WebKitGTK 6.0 allows Sip to launch, but YouTube/HLS/MP4 playback fails to preroll (`Missing decoder: H.264 / MPEG-4 AAC`). Install `gst-libav`, `gst-plugins-base`, `gst-plugins-good`, `gst-plugins-bad`, and `gst-plugins-ugly` (plus `gst-plugin-va` / `gstreamer1.0-vaapi` for hardware decode).
 - **Zero-copy H.264 VA-API on legacy Intel GPUs (Ivy Bridge / HD 4000)**: Setting `LIBVA_DRIVER_NAME=i965`, `GST_PLUGIN_FEATURE_RANK="vah264dec:300,vp9dec:NONE,avdec_vp9:NONE,vp9alphadecodebin:NONE,av1dec:NONE,avdec_av1:NONE,dav1ddec:NONE"`, `GSK_RENDERER=gl`, and `GDK_DISABLE=vulkan` shifts YouTube playback from CPU VP9 software decoding to zero-copy H.264 VA-API (`Sip` CPU `99.9% → 9.9–15.5%`, compositor `27.5% → 5.0–6.5%`, total 3-process CPU `145.4% → 57.5%`, host `78.6%` idle at 2880×1800 fullscreen).
 - **WebKitGTK 2.54 stability**: Setting `Malloc=1` bypasses `libpas`/`bmalloc` scavenger thread `SIGSEGV` crashes in `libjavascriptcoregtk-6.0.so.1` while keeping the `bwrap` sandbox intact.

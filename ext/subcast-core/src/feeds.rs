@@ -1103,11 +1103,12 @@ async fn xiaoyuzhou_show_limit_raw(url: &str, limit: usize) -> Result<(Show, Vec
 
 /// Fetches the full available history for a Xiaoyuzhou podcast, combining the web page,
 /// Apple Podcasts lookup (up to 200), and the official upstream RSS feed if exposed by Apple.
-/// The flag is false when Apple could not be reached, so older episodes may be missing.
-pub async fn xiaoyuzhou_all_history(url: &str) -> Result<(Show, Vec<Episode>, bool)> {
+/// The boolean is false when Apple could not be reached, so older episodes may be missing.
+/// The optional limit kind explains source-side retention limits when complete.
+pub async fn xiaoyuzhou_all_history(url: &str) -> Result<(Show, Vec<Episode>, bool, Option<&'static str>)> {
     let (show, web_eps) = xiaoyuzhou_web_show(url).await?;
     let Some(pid) = extract_xyz_pid(&show.feed_url) else {
-        return Ok((show, web_eps, true));
+        return Ok((show, web_eps, true, Some("xiaoyuzhou_web_only")));
     };
     let mut reached = true;
     let cached = XYZ_APPLE_ID.lock().ok().and_then(|m| m.get(&pid).copied());
@@ -1141,9 +1142,11 @@ pub async fn xiaoyuzhou_all_history(url: &str) -> Result<(Show, Vec<Episode>, bo
     let Some(rows) = apple_rows else {
         let mut episodes = merge_episodes_limit(web_eps, Vec::new(), usize::MAX);
         prefer_xyz_covers(&show, &mut episodes);
-        return Ok((show, episodes, reached));
+        let limit_kind = if reached { Some("xiaoyuzhou_web_only") } else { None };
+        return Ok((show, episodes, reached, limit_kind));
     };
     let mut combined = parse_apple_episodes(&show.id, &rows);
+    let mut used_rss = false;
     if let Some(rss_url) = rows
         .first()
         .and_then(|r| r["feedUrl"].as_str())
@@ -1153,18 +1156,59 @@ pub async fn xiaoyuzhou_all_history(url: &str) -> Result<(Show, Vec<Episode>, bo
         if let Ok(xml) = fetch_feed_text(rss_url).await {
             if !is_xyzfm_blocked(&xml) {
                 if let Ok((_, mut rss_eps)) = parse_feed_limit(&xml, rss_url, usize::MAX) {
-                    for ep in &mut rss_eps {
-                        ep.show_id = show.id.clone();
-                        ep.id = short_hash(&format!("{}:{}", show.id, ep.guid), 20);
+                    if !rss_eps.is_empty() {
+                        used_rss = true;
+                        for ep in &mut rss_eps {
+                            ep.show_id = show.id.clone();
+                            ep.id = short_hash(&format!("{}:{}", show.id, ep.guid), 20);
+                        }
+                        combined = merge_episodes_limit(rss_eps, combined, usize::MAX);
                     }
-                    combined = merge_episodes_limit(rss_eps, combined, usize::MAX);
                 }
             }
         }
     }
     let mut episodes = merge_episodes_limit(web_eps, combined, usize::MAX);
     prefer_xyz_covers(&show, &mut episodes);
-    Ok((show, episodes, true))
+    let limit_kind = Some(if used_rss { "rss_feed" } else { "xiaoyuzhou_apple_200" });
+    Ok((show, episodes, true, limit_kind))
+}
+
+/// Fetches the full available history for an Apple Podcasts subscription, merging the
+/// upstream public RSS feed when exposed and non-blocked.
+pub async fn apple_podcast_all_history(url: &str) -> Result<(Show, Vec<Episode>, Option<&'static str>)> {
+    let id_str = re(r"/id(\d+)").captures(url).map(|c| c[1].to_string())
+        .ok_or_else(|| anyhow!("无法识别 Apple Podcasts 链接"))?;
+    let id: i64 = id_str.parse().map_err(|_| anyhow!("无法识别 Apple Podcasts 链接"))?;
+    let country_hint = extract_apple_country(url);
+    let (rows, matched_cc) = fetch_apple_lookup_in(id, country_hint.as_deref(), 200, 8).await?;
+    let effective_cc = matched_cc.as_deref().or(country_hint.as_deref());
+    let feed_url = apple_podcast_url(id, effective_cc);
+    let show_id = short_hash(&feed_url, 16);
+    let (show, _) = apple_show_from_results(&show_id, "podcast", feed_url.clone(), Some(feed_url), &rows)?;
+    let mut combined = merge_episodes_limit(Vec::new(), parse_apple_episodes(&show_id, &rows), usize::MAX);
+    if let Some(rss_url) = rows
+        .first()
+        .and_then(|r| r["feedUrl"].as_str())
+        .map(str::trim)
+        .filter(|u| !u.is_empty() && !is_xyzfm_feed(u))
+    {
+        if let Ok(xml) = fetch_feed_text(rss_url).await {
+            if !is_xyzfm_blocked(&xml) {
+                if let Ok((_, mut rss_eps)) = parse_feed_limit(&xml, rss_url, usize::MAX) {
+                    if !rss_eps.is_empty() {
+                        for ep in &mut rss_eps {
+                            ep.show_id = show.id.clone();
+                            ep.id = short_hash(&format!("{}:{}", show.id, ep.guid), 20);
+                        }
+                        combined = merge_episodes_limit(rss_eps, combined, usize::MAX);
+                        return Ok((show, combined, Some("rss_feed")));
+                    }
+                }
+            }
+        }
+    }
+    Ok((show, combined, Some("apple_directory_200")))
 }
 
 async fn apple_podcast_by_id_in(id: i64, country_hint: Option<&str>) -> Result<(Show, Vec<Episode>)> {

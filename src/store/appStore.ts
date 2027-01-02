@@ -75,6 +75,7 @@ import type {
   MediaEpisode,
   MediaShow,
   MediaSortOrder,
+  RemoteHistoryLimit,
   ObsidianSource,
   PersonalFeed,
   PosterDraft,
@@ -1084,6 +1085,7 @@ export const moreEpisodes=signal(false);
 export const pagingEpisodes=signal(false);
 export const canLoadRemoteHistory = signal(false);
 export const remoteHistoryExhausted = signal(false);
+export const remoteHistoryLimit = signal<RemoteHistoryLimit | null>(null);
 export const loadingRemoteHistory = signal(false);
 export const loadingAllHistoryShowId = signal<string | null>(null);
 export const mediaSortOrder = signal<MediaSortOrder>("desc");
@@ -1171,13 +1173,21 @@ export async function loadMoreRemoteHistory(showId?: string, count = SHOW_LOAD_M
     const sameShow = active.mode === "media" && active.showId === targetShowId;
     if (sameShow) {
       remoteHistoryExhausted.set(Boolean(res.exhausted));
+      if (res.limitKind !== undefined) {
+        remoteHistoryLimit.set(res.limitKind ?? null);
+      }
       if (typeof res.total === "number") {
         mediaShowTotalEpisodes.set(res.total);
       }
     }
     if (res.added > 0) {
       if (sameShow) {
-        if (mediaSortOrder() === "desc" && !mediaMonthFilter()) {
+        const canAppendInPlace =
+          mediaSortOrder() === "desc" &&
+          !mediaMonthFilter() &&
+          !searchQuery().trim() &&
+          streamFilter() === "all";
+        if (canAppendInPlace) {
           await appendShowHistory(targetShowId, Math.max(SHOW_LOAD_MORE_PAGE_SIZE, res.added));
           void refreshMediaMonthCountsSilently(active);
         } else {
@@ -1466,6 +1476,12 @@ function appendEpisodePage(page: Awaited<ReturnType<typeof fetchEpisodeListPage>
   moreEpisodes.set(page.hasMore && fresh.length > 0);
   if (typeof page.remoteHistoryExhausted === "boolean") {
     remoteHistoryExhausted.set(page.remoteHistoryExhausted);
+  }
+  if (typeof page.totalEpisodes === "number") {
+    mediaShowTotalEpisodes.set(page.totalEpisodes);
+  }
+  if (page.remoteHistoryLimit !== undefined) {
+    remoteHistoryLimit.set(page.remoteHistoryLimit ?? null);
   }
   if (!fresh.length) return;
   episodes.update(prev => [...prev, ...fresh]);
@@ -2172,6 +2188,21 @@ export function startTaskPolling() {
             ? t.id.slice("show-history:".length)
             : t.id.slice("yt-history:".length)
           : "";
+        const refreshActiveShowHistory = (sid: string, forceReload = false) => {
+          const active = activeChannel();
+          if (active.mode !== "media" || active.showId !== sid) return;
+          const needsFilteredReload =
+            forceReload ||
+            Boolean(searchQuery().trim()) ||
+            streamFilter() !== "all" ||
+            Boolean(mediaMonthFilter()) ||
+            mediaSortOrder() !== "desc";
+          if (needsFilteredReload) {
+            void reloadFilteredStream().catch(() => {});
+          } else {
+            void appendShowHistory(sid).catch(() => {});
+          }
+        };
         if (isHistoryTask && !t.done) {
           const sid = historyShowId;
           const prevTask = prev.find((p) => p.id === t.id);
@@ -2179,7 +2210,7 @@ export function startTaskPolling() {
             loadingAllHistoryShowId.set(sid);
           }
           if (prevTask && prevTask.updatedAt !== t.updatedAt) {
-            void appendShowHistory(sid).catch(() => {});
+            refreshActiveShowHistory(sid, false);
           }
         }
         const wasDone = prev.find((p) => p.id === t.id)?.done;
@@ -2189,7 +2220,7 @@ export function startTaskPolling() {
             if (loadingAllHistoryShowId() === sid) {
               loadingAllHistoryShowId.set(null);
             }
-            void appendShowHistory(sid).catch(() => {});
+            refreshActiveShowHistory(sid, true);
             void sipApi.listShows().then((s) => {
               mediaShows.set(s.shows);
               if (s.collections) mediaCollections.set(s.collections);
@@ -4025,6 +4056,7 @@ export async function loadCurrentStream(remoteRefresh: boolean, preserveArticleI
       pagingEpisodes.set(false);
       canLoadRemoteHistory.set(false);
       remoteHistoryExhausted.set(false);
+      remoteHistoryLimit.set(null);
       const res = await fetchEpisodeListPage(ch, 0);
       if(generation!==mediaPage || isStale())return;
       mediaMonthCounts.set(Array.isArray(res.monthCounts) ? res.monthCounts : []);
@@ -4032,6 +4064,7 @@ export async function loadCurrentStream(remoteRefresh: boolean, preserveArticleI
       if (targetShowId && streamFilter() !== "bookmarked") {
         canLoadRemoteHistory.set(Boolean(res.canLoadRemoteHistory));
         remoteHistoryExhausted.set(Boolean(res.remoteHistoryExhausted));
+        remoteHistoryLimit.set(res.remoteHistoryLimit ?? null);
       }
       const scopedEpisodes = res.episodes;
       const scoped = ch.mode === "bookmarks" || ch.mode === "personal" || (ch.mode === "media" && Boolean(ch.collection));
@@ -5584,10 +5617,17 @@ export async function markCurrentAllRead(scope: "channel" | "listed" = "channel"
   const ch = activeChannel();
   if (isEffectiveMediaView()) return;
   try {
-    const filtered = searchQuery().trim() || streamFilter() !== "all" || streamModality() !== "all" ||
+    const filtered = searchQuery().trim() ||
+      (streamFilter() !== "all" && streamFilter() !== "unread") ||
+      streamModality() !== "all" ||
       (ch.mode === "social" && (socialPlatformFilter() !== "all" || sipSettings().socialOriginalOnly));
     if (scope === "listed" || filtered) {
-      await markArticlesReadById(listedUnreadIds());
+      const ids = listedUnreadIds();
+      if (ids.length === 0) {
+        notify(t("stream.noUnreadToMark"));
+        return;
+      }
+      await markArticlesReadById(ids);
       return;
     }
     if (ch.mode === "personal" && ch.groupName) {
@@ -5633,7 +5673,7 @@ export async function markCurrentAllRead(scope: "channel" | "listed" = "channel"
       const current = activeArticle();
       if (current && articles().some((a) => a.id === current.id)) activeArticle.set({ ...current, isRead: true });
       articles.update((list) => list.map((a) => ({ ...a, isRead: true })));
-      notify(`已将 ${count} 篇文章标记为已读`);
+      notify(count > 0 ? `已将 ${count} 篇文章标记为已读` : t("stream.noUnreadToMark"));
       return;
     }
     if (ch.mode === "x_bookmarks") {
@@ -5642,7 +5682,7 @@ export async function markCurrentAllRead(scope: "channel" | "listed" = "channel"
       const current = activeArticle();
       if (current && articles().some((a) => a.id === current.id)) activeArticle.set({ ...current, isRead: true });
       articles.update((list) => list.map((a) => ({ ...a, isRead: true })));
-      notify(`已将 ${count} 条书签标记为已读`);
+      notify(count > 0 ? `已将 ${count} 条书签标记为已读` : t("stream.noUnreadToMark"));
       return;
     }
     if (ch.mode !== "qiaomu" && ch.mode !== "personal" && ch.mode !== "obsidian" && ch.mode !== "social") return;
@@ -5675,7 +5715,7 @@ export async function markCurrentAllRead(scope: "channel" | "listed" = "channel"
     const current = activeArticle();
     if (current && articles().some(a => a.id === current.id)) activeArticle.set({...current, isRead:true});
     articles.update((list) => list.map((a) => ({ ...a, isRead: true })));
-    notify(`已将 ${count} 篇文章标记为已读`);
+    notify(count > 0 ? `已将 ${count} 篇文章标记为已读` : t("stream.noUnreadToMark"));
   } catch (e) {
     notify(`操作失败：${String(e)}`, "error");
   }

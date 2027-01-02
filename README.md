@@ -259,7 +259,7 @@ brew install --cask joeseesun/tap/sip
 
 - **macOS（推荐，macOS 14+）**：在「关于本机」查看芯片类型，M 系列选 [Apple Silicon](https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-macos-arm64.dmg)，Intel 处理器选 [Intel](https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-macos-x86_64.dmg)。打开 DMG，把 Sip 拖进「应用程序」。安装包已完成 Developer ID 签名与 Apple 公证。
 - **Windows（x86_64）**：前往 [Windows 下载页](https://sip.qiaomu.ai/download/#windows) 核对 SHA-256 并下载 `Sip-*-windows-x86_64.zip`，退出旧版后将整个压缩包解压到新目录，打开 `Sip.exe`。如果「设置 → 关于与更新」中有自动下载开关，Sip 默认在后台下载正式版，优先使用增量包，退出时安装，也可立即重启。没有开关的旧版需先手动升级一次。请将程序放在可写的独立文件夹中，个人文件存到别处。
-- **Linux x64 预览版**　[下载 tar.gz 并核对 SHA-256](https://sip.qiaomu.ai/download/#linux)。在 Ubuntu 24.04 x64 上验证了启动和剪藏接口。需要 GTK 4、WebKitGTK 6.0 及 GStreamer 音视频解码插件（如 `gst-libav`、`gst-plugins-bad` 等）。解压后进入 `Sip` 目录执行 `./Sip`。Linux 用户请手动下载新版本。macOS 专属的讲解视频渲染等功能在其他系统上不可用。完整依赖、视频硬解调优与稳定性排障见 [Linux 指南](docs/LINUX.md)。
+- **Linux（x86_64 预览版 / aarch64）**　[下载 x86_64 tar.gz 并核对 SHA-256](https://sip.qiaomu.ai/download/#linux)（官网下载页当前提供 x86_64 预览版）。ARM64 设备可从 [GitHub Releases](https://github.com/joeseesun/sip/releases) 下载 `Sip-*-linux-aarch64.tar.gz` / `.AppImage`。构建基线为 Ubuntu 24.04（**glibc 2.39+**），需要 GTK 4、WebKitGTK 6.0 及 GStreamer 音视频解码插件（如 `gst-libav`、`gst-plugins-bad` 等）；统信 UOS 20 / Debian 10 等 **glibc 2.28** 旧基线系统无法直接运行原生包，详见 [Linux 指南（含容器运行方案）](docs/LINUX.md)。解压后进入 `Sip` 目录执行 `./Sip`。Linux 用户请手动下载新版本。macOS 专属的讲解视频渲染等功能在其他系统上不可用。
 <!-- sip:appimage -->
 
 - **Linux x64 AppImage** · [下载 · Download](https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-0.5.18-linux-x86_64.AppImage) · [SHA-256](https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-0.5.18-linux-x86_64.AppImage.sha256)
@@ -301,6 +301,7 @@ shasum -a 256 Sip-macos-x86_64.dmg  # Intel
 | 选择文章侧栏标签 | 到「设置 → 阅读、双语与输出 → 文章侧栏标签」分别选择卡片和笔记。AI 对话始终保留。按 `H` 可临时查看已隐藏的笔记。 |
 | 选择伴读标签 | 点标签旁的下拉箭头，或到「设置 → 阅读、双语与输出 → 音视频伴读标签」。字幕和问答固定，精读、卡片、导读可分别开关，也可全开或全关。上下布局的字幕在播放器下方。 |
 | 连续翻篇 | 按 `J` 读下一篇，按 `K` 返回上一篇。专注时也能用。 |
+| 当前未读标为已读 | 按 `⇧A` 一键将当前分组或订阅源的未读标为已读（可在「设置 → 快捷键」自定义）。 |
 | 调出导航或笔记 | 按 `[` 切换左栏，按 `H` 打开笔记。`]` 切换伴读栏或字幕栏。 |
 | 查找当前列表或字幕 | 按 `⌘F`。在文章列表按回车可立即查找。 |
 | 查本地内容或在线来源 | 按 `⌘K`。用方向键选择，按回车打开。输入 `>` 可查命令。 |

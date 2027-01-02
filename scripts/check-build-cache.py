@@ -47,6 +47,7 @@ def native_key():
         "git", "ls-tree", "-r", "HEAD", "--", "ext/sip-native", "ext/subcast-core", "ext/nsh-platform-macos", "nsh.lock",
         "rust-toolchain.toml", ".cargo", "scripts/pack-hackerbooks.py", "scripts/sample-books.json",
         "scripts/cmake/ggml-portable-x86.cmake",
+        "scripts/cmake/ggml-portable-arm64.cmake",
     ])
     digest = hashlib.sha256(source)
     digest.update(json.dumps(config, sort_keys=True).encode())

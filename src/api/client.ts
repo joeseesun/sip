@@ -92,6 +92,7 @@ import type {
   LocalAsrModel,
   MacOsVoiceItem,
   EpisodeMonthCount,
+  RemoteHistoryLimit,
   ExternalMcpSavePayload,
   ExternalMcpServerView,
   ExternalMcpTestResult,
@@ -693,6 +694,7 @@ export const sipApi = {
       hasMore: boolean;
       canLoadRemoteHistory?: boolean;
       remoteHistoryExhausted?: boolean;
+      remoteHistoryLimit?: RemoteHistoryLimit | null;
       totalEpisodes?: number;
       monthCounts?: EpisodeMonthCount[];
     }>("/media/episodes", {
@@ -712,6 +714,7 @@ export const sipApi = {
       hasMore: boolean;
       exhausted: boolean;
       engine: string;
+      limitKind?: RemoteHistoryLimit | null;
     }>("/media/show/load-more", { showId, count }),
 
   loadAllShowHistory: (showId: string) =>

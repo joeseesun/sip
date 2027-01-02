@@ -52,6 +52,7 @@ import {
   lightboxActive,
   lightboxNavTick,
   loadCurrentStream,
+  markCurrentAllRead,
   mediaFullscreen,
   navigateStream,
   notify,
@@ -875,6 +876,12 @@ export function SipShell(props: PosterOptions = {}) {
       if (isRecordingShortcut() || overlayBlocked() || media("mute") || !isArticleReadingView()) return;
       const art = activeArticle();
       if (art) void toggleArticleRead(art);
+    });
+    addReading(bindings.markAllRead, () => {
+      if (isRecordingShortcut() || overlayBlocked() || !isStreamNavigableView()) return;
+      const ch = activeChannel();
+      if (isEffectiveMediaView() || ch.mode === "bookmarks") return;
+      void markCurrentAllRead();
     });
     addReading(bindings.readAloud, () => {
       if (isRecordingShortcut() || overlayBlocked() || !isArticleReadingView()) return;

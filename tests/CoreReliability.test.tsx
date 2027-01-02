@@ -32,6 +32,7 @@ import {
   selectedArticleId,
   searchQuery,
   socialPlatformFilter,
+  streamFilter,
   toggleArticleRead,
   unifiedSettings,
   visibleArticles,
@@ -796,4 +797,127 @@ test("双语对照统一文档：原文与中文译文合并到单一 TextViewDo
     inkColor: "#14161A",
   });
   expect(paperDoc.blocks[0]?.type).toBe("blockquote");
+});
+
+test("#150: markCurrentAllRead 在未读筛选下标记整组/整频道，在收藏或搜索筛选下仅标记当前列表", async () => {
+  const origBatchSources = sipApi.batchMarkSourcesRead;
+  const origBatchArticles = sipApi.batchMarkArticlesRead;
+  const origMarkAll = sipApi.markAllRead;
+  const prevFeeds = personalFeeds();
+  const prevChannel = activeChannel();
+  const prevArticles = articles();
+  const prevFilter = streamFilter();
+  const prevQuery = searchQuery();
+
+  const sourceCalls: string[][] = [];
+  const articleCalls: string[][] = [];
+  let markAllCalls = 0;
+
+  try {
+    sipApi.batchMarkSourcesRead = async (ids) => {
+      sourceCalls.push(ids);
+      return { count: 25, personalFeeds: personalFeeds() };
+    };
+    sipApi.batchMarkArticlesRead = async (ids) => {
+      articleCalls.push(ids);
+      return { count: ids.length, personalFeeds: personalFeeds() };
+    };
+    sipApi.markAllRead = async () => {
+      markAllCalls += 1;
+      return { count: 10 };
+    };
+
+    personalFeeds.set([
+      {
+        id: "feed-g1",
+        title: "Feed G1",
+        url: "https://example.com/g1.xml",
+        siteUrl: "https://example.com",
+        groupName: "AI",
+        feedKind: "rss",
+        unreadCount: 15,
+        updatedAt: 1,
+      },
+      {
+        id: "feed-g2",
+        title: "Feed G2",
+        url: "https://example.com/g2.xml",
+        siteUrl: "https://example.com",
+        groupName: "AI",
+        feedKind: "rss",
+        unreadCount: 10,
+        updatedAt: 1,
+      },
+    ]);
+    articles.set([
+      {
+        id: "a-u1",
+        sourceId: "feed-g1",
+        sourceName: "Feed G1",
+        origin: "personal",
+        title: "Alpha",
+        summary: "",
+        link: "https://example.com/1",
+        isRead: false,
+        isBookmarked: true,
+        published: "2027-01-01",
+        publishedTs: 1,
+        hasRewrite: false,
+        hasTranslation: false,
+      },
+      {
+        id: "a-u2",
+        sourceId: "feed-g2",
+        sourceName: "Feed G2",
+        origin: "personal",
+        title: "Beta",
+        summary: "",
+        link: "https://example.com/2",
+        isRead: false,
+        isBookmarked: false,
+        published: "2027-01-01",
+        publishedTs: 2,
+        hasRewrite: false,
+        hasTranslation: false,
+      },
+    ]);
+
+    activeChannel.set({ mode: "personal", groupName: "AI", label: "AI" });
+    searchQuery.set("");
+    streamFilter.set("unread");
+    await markCurrentAllRead();
+    expect(sourceCalls).toEqual([["feed-g1", "feed-g2"]]);
+    expect(articleCalls).toEqual([]);
+
+    // Re-seed unread rows and verify bookmarked filter narrows to listedUnreadIds()
+    articles.set(articles().map((a) => ({ ...a, isRead: false })));
+    streamFilter.set("bookmarked");
+    await markCurrentAllRead();
+    expect(articleCalls).toEqual([["a-u1"]]);
+
+    // Non-empty search query narrows to listedUnreadIds() (backend search populates articles)
+    const betaUnread = { ...articles().find((a) => a.id === "a-u2")!, isRead: false };
+    articles.set([betaUnread]);
+    streamFilter.set("unread");
+    searchQuery.set("Beta");
+    await markCurrentAllRead();
+    expect(articleCalls[1]).toEqual(["a-u2"]);
+    expect(sourceCalls.length).toBe(1);
+
+    // Channel "all" with unread filter invokes markAllRead({})
+    activeChannel.set({ mode: "all", label: "全部" });
+    searchQuery.set("");
+    streamFilter.set("unread");
+    await markCurrentAllRead();
+    expect(markAllCalls).toBe(1);
+  } finally {
+    sipApi.batchMarkSourcesRead = origBatchSources;
+    sipApi.batchMarkArticlesRead = origBatchArticles;
+    sipApi.markAllRead = origMarkAll;
+    personalFeeds.set(prevFeeds);
+    activeChannel.set(prevChannel);
+    articles.set(prevArticles);
+    streamFilter.set(prevFilter);
+    searchQuery.set(prevQuery);
+  }
 });

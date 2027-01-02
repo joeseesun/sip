@@ -1,8 +1,8 @@
 # scripts/
 > L2 | Parent: ../AGENTS.md
 
-test-neutts.py - 用合成归档核验运行库位置和离线包边界。
-neutts.py: 固定官方版本和摘要，生成授权包并为桌面提取原生库。
+test-neutts.py - 用合成归档核验运行库位置、x86_64/aarch64 架构映射和离线包边界。
+neutts.py: 固定官方版本和摘要，生成授权包并为桌面提取原生库（Linux 自动按架构选择 `linux` / `linux-arm64`，支持 `--target`）。
 sync-sip-sync-core.sh: 按显式路径复制协议源码。核对两仓清单与 Rust 文件。
 
 sip_work.py - 分层队列与进程锁：`check` 无锁直通，`quick`/`fast`/`retry`/`cargo` 走独立多槽局部池（默认按核数 2–4 槽）并在重锁忙时自适应限流，`full`/打包/安装独占 `build.lock` 并写入 `fg-want` 通知后台 `sip-ci` 让路。支持 `status` 查看持锁/槽位/后台 CI 状态，隔离测试目录，打包与安装前检查 Git 主干。

@@ -466,6 +466,13 @@ describe("appShortcuts", () => {
     expect(isSelectionShortcutCombo(resolved, "s")).toBe(false);
     expect(isReadingShortcutCombo(resolved, "s")).toBe(true);
     expect(isReadingShortcutCombo(resolved, "h")).toBe(false);
+    expect(resolved.markAllRead).toBe("shift+a");
+    expect(findAppShortcutConflict(resolved, "toggleToc", "shift+a")).toBe("markAllRead");
+    const markPatch = buildAppShortcutsPatch({}, { markAllRead: "g" });
+    expect(markPatch.appShortcuts).toEqual({ markAllRead: "g" });
+    expect(resolveAppShortcuts({ appShortcuts: markPatch.appShortcuts }).markAllRead).toBe("g");
+    const markReset = buildAppShortcutsPatch({ appShortcuts: markPatch.appShortcuts }, { markAllRead: "shift+a" });
+    expect(markReset.appShortcuts).toEqual({});
   });
 
   test("captures single keys and modifier combos", () => {

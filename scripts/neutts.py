@@ -8,6 +8,7 @@ import tarfile
 import hashlib
 import json
 import os
+import platform as py_platform
 import shutil
 import tempfile
 import urllib.request
@@ -89,11 +90,17 @@ def stage(target, dest, resources=None):
     return dest/name
 
 
-def inject(archive):
+def linux_target():
+    machine = py_platform.machine().lower()
+    return "linux-arm64" if machine in ("aarch64", "arm64") else "linux"
+
+
+def inject(archive, target=None):
     # 只处理本次工具链生成的归档。在计算安装包摘要之前加入运行库。
+    linux_tgt = target or linux_target()
     if archive.is_dir():
         exe, = (p for p in archive.rglob("Sip") if p.is_file() and not p.is_symlink())
-        stage("linux", exe.parent)
+        stage(linux_tgt, exe.parent)
         return
     with tempfile.TemporaryDirectory(dir=archive.parent) as tmp:
         root = Path(tmp)
@@ -109,7 +116,7 @@ def inject(archive):
                 z.extractall(root, filter="data")
             if not (root/"Sip/Sip").is_file():
                 raise ValueError("缺少 Sip/Sip")
-            stage("linux", root/"Sip")
+            stage(linux_tgt, root/"Sip")
             with tarfile.open(root/"new.tar.gz", "w:gz") as z:
                 z.add(root/"Sip", arcname="Sip")
             (root/"new.tar.gz").replace(archive)
@@ -119,10 +126,11 @@ if __name__ == "__main__":
     p=argparse.ArgumentParser()
     p.add_argument("models", type=Path, nargs="?")
     p.add_argument("--inject", type=Path)
+    p.add_argument("--target", choices=sorted(WHEELS))
     p.add_argument("--out", type=Path, default=Path(PACK))
     args=p.parse_args()
     if args.inject:
-        inject(args.inject)
+        inject(args.inject, target=args.target)
     elif args.models:
         pack(args.models, args.out)
     else:

@@ -2862,6 +2862,12 @@ export type StreamModality = "all" | "article" | "social" | "media";
 
 export type MediaSortOrder = "desc" | "asc";
 
+export type RemoteHistoryLimit =
+  | "rss_feed"
+  | "apple_directory_200"
+  | "xiaoyuzhou_apple_200"
+  | "xiaoyuzhou_web_only";
+
 export interface EpisodeMonthCount {
   month: string;
   count: number;

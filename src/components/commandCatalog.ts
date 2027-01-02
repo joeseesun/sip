@@ -5,6 +5,7 @@
  * [PROTOCOL]: Update this header on change, then check AGENTS.md
  */
 import { formatGlobalShortcutLabel } from "../utils/globalShortcuts";
+import { resolveAppShortcuts } from "../utils/appShortcuts";
 import { isNetBookSourcesEnabled, isQiaomuEbookEnabled } from "../utils/labs";
 import { openHistoryHub } from "../store/historyStore";
 import { Clipboard } from "nsh";
@@ -510,6 +511,7 @@ export function buildCommandCatalog(workspace: WorkspaceCommands): CommandAction
       id: "act-readall",
       label: t("command.readAll"),
       group: t("command.groupActions"),
+      shortcut: formatGlobalShortcutLabel(resolveAppShortcuts(sipSettings()).markAllRead) || undefined,
       icon: Inbox,
       run: () => void markCurrentAllRead(),
     },
