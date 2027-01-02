@@ -11,7 +11,7 @@
 </p>
 <p align="center">
   <a href="https://sip.qiaomu.ai/"><strong>官网 · Website</strong></a>　·　
-  <!-- sip:version --><a href="https://github.com/joeseesun/sip/releases/tag/v0.5.18">v0.5.18</a><!-- /sip:version -->　·　
+  <!-- sip:version --><a href="https://github.com/joeseesun/sip/releases/tag/v0.5.19">v0.5.19</a><!-- /sip:version -->　·　
   <a href="#feeds">订阅源</a>　·　
   <a href="#features">核心能力</a>　·　
   <a href="#tour">功能导览</a>　·　
@@ -23,8 +23,8 @@
 </p>
 <p align="center">
   <strong>下载 · Download</strong>　
-  <a href="https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-macos-arm64.dmg"><strong>macOS Apple Silicon ↓</strong></a>　·　
-  <a href="https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-macos-x86_64.dmg"><strong>macOS Intel ↓</strong></a>　·　
+  <a href="https://github.com/joeseesun/sip/releases/download/v0.5.19/Sip-macos-arm64.dmg"><strong>macOS Apple Silicon ↓</strong></a>　·　
+  <a href="https://github.com/joeseesun/sip/releases/download/v0.5.19/Sip-macos-x86_64.dmg"><strong>macOS Intel ↓</strong></a>　·　
   <a href="https://sip.qiaomu.ai/download/#windows"><strong>Windows x64 ↓</strong></a>　·　
   <a href="https://sip.qiaomu.ai/download/#linux"><strong>Linux x64 预览版 ↓</strong></a>　·　
   <a href="https://sip.qiaomu.ai/download/#homebrew"><strong>Homebrew</strong></a>　·　
@@ -38,7 +38,7 @@
 
 <!-- sip:notes -->
 
-[更新记录 · Release notes · v0.5.18](https://github.com/joeseesun/sip/releases/tag/v0.5.18) · [安装包校验 · SHA-256](https://github.com/joeseesun/sip/releases/tag/v0.5.18)
+[更新记录 · Release notes · v0.5.19](https://github.com/joeseesun/sip/releases/tag/v0.5.19) · [安装包校验 · SHA-256](https://github.com/joeseesun/sip/releases/tag/v0.5.19)
 
 <!-- /sip:notes -->
 
@@ -257,12 +257,12 @@ Sip 是一款基于 **Native Shell（NSH 0.11.1）+ Rust** 的原生桌面 AI �
 brew install --cask joeseesun/tap/sip
 ```
 
-- **macOS（推荐，macOS 14+）**：在「关于本机」查看芯片类型，M 系列选 [Apple Silicon](https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-macos-arm64.dmg)，Intel 处理器选 [Intel](https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-macos-x86_64.dmg)。打开 DMG，把 Sip 拖进「应用程序」。安装包已完成 Developer ID 签名与 Apple 公证。
+- **macOS（推荐，macOS 14+）**：在「关于本机」查看芯片类型，M 系列选 [Apple Silicon](https://github.com/joeseesun/sip/releases/download/v0.5.19/Sip-macos-arm64.dmg)，Intel 处理器选 [Intel](https://github.com/joeseesun/sip/releases/download/v0.5.19/Sip-macos-x86_64.dmg)。打开 DMG，把 Sip 拖进「应用程序」。安装包已完成 Developer ID 签名与 Apple 公证。
 - **Windows（x86_64）**：前往 [Windows 下载页](https://sip.qiaomu.ai/download/#windows) 核对 SHA-256 并下载 `Sip-*-windows-x86_64.zip`，退出旧版后将整个压缩包解压到新目录，打开 `Sip.exe`。如果「设置 → 关于与更新」中有自动下载开关，Sip 默认在后台下载正式版，优先使用增量包，退出时安装，也可立即重启。没有开关的旧版需先手动升级一次。请将程序放在可写的独立文件夹中，个人文件存到别处。
 - **Linux（x86_64 预览版 / aarch64）**　[下载 x86_64 tar.gz 并核对 SHA-256](https://sip.qiaomu.ai/download/#linux)（官网下载页当前提供 x86_64 预览版）。ARM64 设备可从 [GitHub Releases](https://github.com/joeseesun/sip/releases) 下载 `Sip-*-linux-aarch64.tar.gz` / `.AppImage`。构建基线为 Ubuntu 24.04（**glibc 2.39+**），需要 GTK 4、WebKitGTK 6.0 及 GStreamer 音视频解码插件（如 `gst-libav`、`gst-plugins-bad` 等）；统信 UOS 20 / Debian 10 等 **glibc 2.28** 旧基线系统无法直接运行原生包，详见 [Linux 指南（含容器运行方案）](docs/LINUX.md)。解压后进入 `Sip` 目录执行 `./Sip`。Linux 用户请手动下载新版本。macOS 专属的讲解视频渲染等功能在其他系统上不可用。
 <!-- sip:appimage -->
 
-- **Linux x64 AppImage** · [下载 · Download](https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-0.5.18-linux-x86_64.AppImage) · [SHA-256](https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-0.5.18-linux-x86_64.AppImage.sha256)
+- **Linux x64 AppImage** · [下载 · Download](https://github.com/joeseesun/sip/releases/download/v0.5.19/Sip-0.5.19-linux-x86_64.AppImage) · [SHA-256](https://github.com/joeseesun/sip/releases/download/v0.5.19/Sip-0.5.19-linux-x86_64.AppImage.sha256)
 
 <!-- /sip:appimage -->
 - **iOS（iPhone / iPad · TestFlight 公测）**：需要 iOS 15.0+。先在 App Store 安装 [Apple TestFlight](https://apps.apple.com/app/testflight/id899247664)，再用手机扫描下方二维码或点击 [加入 iOS TestFlight 公测](https://testflight.apple.com/join/33MzMYcD) 安装，后续更新由 TestFlight 自动推送。
@@ -436,7 +436,7 @@ Sip 自有代码使用 [AGPL-3.0-only](LICENSE)。第三方组件、字体、书
 
 ## English
 
-**Sip brings RSS, podcasts, videos, social feeds, local Markdown folders, and ebooks onto one native desktop reading desk.** [Visit the website](https://sip.qiaomu.ai/) or download the notarized macOS DMG for [Apple Silicon](https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-macos-arm64.dmg) (macOS 14+) or [Intel](https://github.com/joeseesun/sip/releases/download/v0.5.18/Sip-macos-x86_64.dmg), or grab the latest **Windows x86_64** build from [GitHub Releases](https://github.com/joeseesun/sip/releases/latest). Drag Sip to Applications on Mac. All six bundled starter books work offline with no AI key required.
+**Sip brings RSS, podcasts, videos, social feeds, local Markdown folders, and ebooks onto one native desktop reading desk.** [Visit the website](https://sip.qiaomu.ai/) or download the notarized macOS DMG for [Apple Silicon](https://github.com/joeseesun/sip/releases/download/v0.5.19/Sip-macos-arm64.dmg) (macOS 14+) or [Intel](https://github.com/joeseesun/sip/releases/download/v0.5.19/Sip-macos-x86_64.dmg), or grab the latest **Windows x86_64** build from [GitHub Releases](https://github.com/joeseesun/sip/releases/latest). Drag Sip to Applications on Mac. All six bundled starter books work offline with no AI key required.
 
 **Install.** On macOS 14+, run `brew install --cask joeseesun/tap/sip`. For [Windows x64](https://sip.qiaomu.ai/en/download/#windows) and [Ubuntu 24.04 x64 preview](https://sip.qiaomu.ai/en/download/#linux), verify SHA-256 and extract the archive. Run `Sip.exe` or `./Sip`. On Linux, install GStreamer codec plugins (`gst-libav` / `gst-plugins-bad` / `gst-plugins-ugly`) for YouTube/HLS/MP4 playback — see the [Linux runtime, video hardware decode & stability guide](docs/LINUX.md). Linux updates are manual. On Windows, keep Sip in a dedicated writable folder, separate from personal files. Builds with the automatic download switch in Settings download stable updates in the background, prefer smaller patches when available, and install on exit or restart. Older builds need one manual upgrade first.
 
